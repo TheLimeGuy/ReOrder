@@ -55,13 +55,14 @@ def normalize_for_search(text: str, config: dict[str, Any]) -> str:
 
 def normalize_for_grouping(
     normalized_search_text: str, config: dict[str, Any]
-) -> tuple[str, set[int], set[str]]:
+) -> tuple[str, set[int], set[str], set[str]]:
     """
     Produce a grouping signature by stripping ignored color tokens while keeping
-    sizes/capacities/lengths strict, and extract exclusive product-type tags and
-    size tokens so e.g. 8GB and 16GB or 1M and 2M items never merge.
+    sizes/capacities/lengths strict, and extract exclusive product-type tags,
+    size tokens, and brand tokens so different brands/capacities never merge.
     """
     ignored = set(w.lower() for w in config.get("ignoredForGrouping", []))
+    brand_vocab = set(w.lower() for w in config.get("brandTokens", []))
     size_re = re.compile(
         config.get(
             "sizePattern",
@@ -80,17 +81,20 @@ def normalize_for_grouping(
     kept_tokens: list[str] = []
     found_types: set[int] = set()
     size_tokens: set[str] = set()
+    brand_tokens: set[str] = set()
 
     for tok in tokens:
         if tok in type_map:
             found_types.add(type_map[tok])
         if size_re.match(tok):
             size_tokens.add(tok.lower())
+        if tok in brand_vocab:
+            brand_tokens.add(tok.lower())
         if tok in ignored:
             continue
         kept_tokens.append(tok)
 
-    return " ".join(kept_tokens), found_types, size_tokens
+    return " ".join(kept_tokens), found_types, size_tokens, brand_tokens
 
 
 class _UnionFind:
@@ -133,17 +137,19 @@ def assign_similarity_groups(
     group_sigs: list[str] = []
     type_sets: list[set[int]] = []
     size_sets: list[set[str]] = []
+    brand_sets: list[set[str]] = []
     itemno_to_idx: dict[str, int] = {}
 
     for idx, item in enumerate(items):
         item_no = str(item.get("itemNo", ""))
         itemno_to_idx[item_no] = idx
         norm_search = normalize_for_search(str(item.get("description", "")), config)
-        sig, tset, sset = normalize_for_grouping(norm_search, config)
+        sig, tset, sset, bset = normalize_for_grouping(norm_search, config)
         search_texts.append(norm_search)
         group_sigs.append(sig)
         type_sets.append(tset)
         size_sets.append(sset)
+        brand_sets.append(bset)
         item["normalizedDescription"] = norm_search
 
     # Build neverGroup pair set
@@ -184,6 +190,8 @@ def assign_similarity_groups(
                 if is_forbidden(i, j):
                     continue
                 if size_sets[i] != size_sets[j]:
+                    continue
+                if brand_sets[i] != brand_sets[j]:
                     continue
                 if not _types_compatible(type_sets[i], type_sets[j]):
                     continue

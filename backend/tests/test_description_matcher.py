@@ -68,3 +68,17 @@ def test_never_group_and_always_group_overrides() -> None:
     assert by_id["FD8_B"]["groupId"] is None
     assert by_id["X1"]["groupId"] is not None
     assert by_id["X1"]["groupId"] == by_id["X2"]["groupId"]
+
+
+def test_different_brand_chargers_never_group_together() -> None:
+    cfg = load_dictionary()
+    items = [
+        {"itemNo": "PNA0902215", "description": "90W ACER POWER ADAPTOR FSP"},
+        {"itemNo": "PNA0902216", "description": "90W ASUS POWER ADAPTOR FSP"},
+        {"itemNo": "PNA0902217", "description": "90W DELL POWER ADAPTOR FSP"},
+        {"itemNo": "PNA0902218", "description": "90W HP POWER ADAPTOR FSP"},
+        {"itemNo": "PNA0902219", "description": "90W LENOVO POWER ADAPTOR FSP"},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    for item in grouped:
+        assert item["groupId"] is None

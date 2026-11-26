@@ -36,7 +36,8 @@
     "ldinio": "ldnio",
     "sandiskk": "sandisk",
     "blutooth": "bluetooth",
-    "wireles": "wireless"
+    "wireles": "wireless",
+    "adapotr": "adapter"
   },
   "phraseReplacements": {
     "type c": "usb-c",
@@ -79,6 +80,17 @@
     ["ssd", "nvme", "m.2"],
     ["hdd"],
     ["ddr3", "ddr4", "ddr5"]
+  ],
+  "brandTokens": [
+    "acer", "amd", "antec", "aoc", "apple", "astrum", "asus", "benfei",
+    "brother", "canon", "corsair", "cudy", "dahua", "dell", "dlink", "d-link",
+    "epson", "fsp", "genius", "gigabyte", "gizzu", "hiksemi", "hikvision",
+    "hp", "huawei", "intel", "jabra", "kingston", "ldnio", "lenovo", "lg",
+    "logitech", "microsoft", "mikrotik", "msi", "netgear", "nvidia", "orico",
+    "philips", "port", "rapoo", "redragon", "ricoh", "samsung", "sandisk",
+    "seagate", "sony", "synology", "targus", "tenda", "toshiba", "tp-link",
+    "tplink", "transcend", "ubiquiti", "ugreen", "verbatim", "wd", "winx",
+    "xiaomi", "zyxel"
   ],
   "neverGroup": [],
   "alwaysGroup": []
