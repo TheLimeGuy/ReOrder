@@ -23,7 +23,7 @@ export interface DictionaryConfig {
   typos: Record<string, string>;
   phraseReplacements: Record<string, string>;
   ignoredForGrouping: string[];
-  capacityPattern: string;
+  sizePattern: string;
   exclusiveTypes: string[][];
   neverGroup: string[][];
   alwaysGroup: string[][];

@@ -72,7 +72,7 @@
     "orange",
     "purple"
   ],
-  "capacityPattern": "^\\d+(mb|gb|tb)$",
+  "sizePattern": "^\\d+(?:\\.\\d+)?(?:mb|gb|tb|m|cm|mm|w|v|mah|\")$",
   "exclusiveTypes": [
     ["sd", "sdcard", "microsd", "sdhc", "sdxc", "tf"],
     ["flash", "flashdrive"],

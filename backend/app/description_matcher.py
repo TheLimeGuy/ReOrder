@@ -55,14 +55,20 @@ def normalize_for_search(text: str, config: dict[str, Any]) -> str:
 
 def normalize_for_grouping(
     normalized_search_text: str, config: dict[str, Any]
-) -> tuple[str, set[int]]:
+) -> tuple[str, set[int], set[str]]:
     """
-    Produce a grouping signature by stripping ignored color/capacity tokens,
-    and extract exclusive product-type group indices so e.g. SD cards and
-    flash drives never merge even when capacities are stripped.
+    Produce a grouping signature by stripping ignored color tokens while keeping
+    sizes/capacities/lengths strict, and extract exclusive product-type tags and
+    size tokens so e.g. 8GB and 16GB or 1M and 2M items never merge.
     """
     ignored = set(w.lower() for w in config.get("ignoredForGrouping", []))
-    cap_re = re.compile(config.get("capacityPattern", r"^\d+(mb|gb|tb)$"), re.IGNORECASE)
+    size_re = re.compile(
+        config.get(
+            "sizePattern",
+            r'^\d+(?:\.\d+)?(?:mb|gb|tb|m|cm|mm|w|v|mah|")$',
+        ),
+        re.IGNORECASE,
+    )
     exclusive_types: list[list[str]] = config.get("exclusiveTypes", [])
 
     type_map: dict[str, int] = {}
@@ -73,15 +79,18 @@ def normalize_for_grouping(
     tokens = normalized_search_text.split()
     kept_tokens: list[str] = []
     found_types: set[int] = set()
+    size_tokens: set[str] = set()
 
     for tok in tokens:
         if tok in type_map:
             found_types.add(type_map[tok])
-        if tok in ignored or cap_re.match(tok):
+        if size_re.match(tok):
+            size_tokens.add(tok.lower())
+        if tok in ignored:
             continue
         kept_tokens.append(tok)
 
-    return " ".join(kept_tokens), found_types
+    return " ".join(kept_tokens), found_types, size_tokens
 
 
 class _UnionFind:
@@ -123,16 +132,18 @@ def assign_similarity_groups(
     search_texts: list[str] = []
     group_sigs: list[str] = []
     type_sets: list[set[int]] = []
+    size_sets: list[set[str]] = []
     itemno_to_idx: dict[str, int] = {}
 
     for idx, item in enumerate(items):
         item_no = str(item.get("itemNo", ""))
         itemno_to_idx[item_no] = idx
         norm_search = normalize_for_search(str(item.get("description", "")), config)
-        sig, tset = normalize_for_grouping(norm_search, config)
+        sig, tset, sset = normalize_for_grouping(norm_search, config)
         search_texts.append(norm_search)
         group_sigs.append(sig)
         type_sets.append(tset)
+        size_sets.append(sset)
         item["normalizedDescription"] = norm_search
 
     # Build neverGroup pair set
@@ -171,6 +182,8 @@ def assign_similarity_groups(
                 checked_pairs.add(pair)
 
                 if is_forbidden(i, j):
+                    continue
+                if size_sets[i] != size_sets[j]:
                     continue
                 if not _types_compatible(type_sets[i], type_sets[j]):
                     continue
