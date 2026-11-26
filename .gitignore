@@ -46,3 +46,15 @@ next-env.d.ts
 .eslintcache
 .turbo
 .swc
+
+# local data files
+STOCKLEVELINFO.TXT
+
+# python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# vite build
+dist/
