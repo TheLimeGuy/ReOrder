@@ -130,6 +130,7 @@ def export_reorder_csv(items: list[dict[str, Any]]) -> str:
     columns = [
         ("itemNo", "Itemno"),
         ("description", "Desc"),
+        ("recommendedQty", "Recommended Qty"),
         ("inStock", "In Stock"),
         ("averageSales", "Average Sales"),
         ("supplier", "Supplier"),
@@ -139,6 +140,13 @@ def export_reorder_csv(items: list[dict[str, Any]]) -> str:
         ("lastPurchased", "Last Purchased"),
         ("lastSold", "Last Sold"),
     ]
-    rows = [{label: item.get(key, "") for key, label in columns} for item in items]
+    rows = []
+    for item in items:
+        row_data = {label: item.get(key, "") for key, label in columns}
+        if row_data["Recommended Qty"] == "":
+            avg = float(item.get("averageSales", 0) or 0)
+            stock = float(item.get("inStock", 0) or 0)
+            row_data["Recommended Qty"] = max(0, round(avg - stock))
+        rows.append(row_data)
     export_df = pd.DataFrame(rows, columns=[label for _, label in columns])
     return export_df.to_csv(index=False)

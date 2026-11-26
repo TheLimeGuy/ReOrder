@@ -25,6 +25,7 @@ export interface AnalyzeResponse {
 export type SortKey =
   | "itemNo"
   | "description"
+  | "recommendedQty"
   | "inStock"
   | "averageSales"
   | "supplier"
@@ -33,5 +34,7 @@ export type SortKey =
   | "margin"
   | "lastPurchased"
   | "lastSold";
+
+export type PageSizeOption = number | "all";
 
 export type SortDirection = "asc" | "desc";

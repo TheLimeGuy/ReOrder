@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Spinner } from "flowbite-react";
 import { FilterBar } from "./components/FilterBar";
-import { StockTable } from "./components/StockTable";
+import { StockRowItem, StockTable } from "./components/StockTable";
 import {
   AnalyzeResponse,
+  PageSizeOption,
   SortDirection,
   SortKey,
-  StockItem,
 } from "./types/stock";
-
-const PAGE_SIZE = 50;
 
 export default function App() {
   const [data, setData] = useState<AnalyzeResponse | null>(null);
@@ -18,14 +16,19 @@ export default function App() {
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
 
   const [search, setSearch] = useState("");
-  const [supplier, setSupplier] = useState("");
+  const [selectedSuppliers, setSelectedSuppliers] = useState<string[]>([]);
   const [category, setCategory] = useState("");
   const [needsOrderOnly, setNeedsOrderOnly] = useState(true);
   const [coverMonths, setCoverMonths] = useState(1);
 
+  const [recommendedQtyOverrides, setRecommendedQtyOverrides] = useState<
+    Record<string, number>
+  >({});
+
   const [sortKey, setSortKey] = useState<SortKey>("averageSales");
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(50);
 
   const fetchStockData = useCallback(
     async (file: File | null, orderOnly: boolean, cover: number) => {
@@ -70,22 +73,32 @@ export default function App() {
     void fetchStockData(uploadedFile, needsOrderOnly, coverMonths);
   }, [fetchStockData, uploadedFile, needsOrderOnly, coverMonths]);
 
-  const filteredAndSortedItems = useMemo(() => {
+  const filteredAndSortedItems = useMemo((): StockRowItem[] => {
     if (!data) return [];
     const q = search.trim().toLowerCase();
+    const supplierSet = new Set(selectedSuppliers);
 
-    const filtered = data.items.filter((item) => {
-      if (supplier && item.supplier !== supplier) return false;
-      if (category && item.cat !== category) return false;
-      if (q) {
-        const matchesCode = item.itemNo.toLowerCase().includes(q);
-        const matchesDesc = item.description.toLowerCase().includes(q);
-        if (!matchesCode && !matchesDesc) return false;
-      }
-      return true;
-    });
+    const filtered = data.items
+      .filter((item) => {
+        if (supplierSet.size > 0 && !supplierSet.has(item.supplier)) {
+          return false;
+        }
+        if (category && item.cat !== category) return false;
+        if (q) {
+          const matchesCode = item.itemNo.toLowerCase().includes(q);
+          const matchesDesc = item.description.toLowerCase().includes(q);
+          if (!matchesCode && !matchesDesc) return false;
+        }
+        return true;
+      })
+      .map((item) => ({
+        ...item,
+        recommendedQty:
+          recommendedQtyOverrides[item.itemNo] ??
+          Math.max(0, Math.round(item.averageSales - item.inStock)),
+      }));
 
-    return [...filtered].sort((a: StockItem, b: StockItem) => {
+    return [...filtered].sort((a, b) => {
       const valA = a[sortKey];
       const valB = b[sortKey];
 
@@ -97,7 +110,15 @@ export default function App() {
       }
       return sortDir === "asc" ? cmp : -cmp;
     });
-  }, [data, search, supplier, category, sortKey, sortDir]);
+  }, [
+    data,
+    search,
+    selectedSuppliers,
+    category,
+    recommendedQtyOverrides,
+    sortKey,
+    sortDir,
+  ]);
 
   const handleSort = (key: SortKey) => {
     if (key === sortKey) {
@@ -106,6 +127,10 @@ export default function App() {
       setSortKey(key);
       setSortDir(key === "itemNo" || key === "description" ? "asc" : "desc");
     }
+  };
+
+  const handleRecommendedQtyChange = (itemNo: string, qty: number) => {
+    setRecommendedQtyOverrides((prev) => ({ ...prev, [itemNo]: qty }));
   };
 
   const handleExportCsv = async () => {
@@ -161,9 +186,9 @@ export default function App() {
           setSearch(v);
           setPage(1);
         }}
-        supplier={supplier}
-        onSupplierChange={(v) => {
-          setSupplier(v);
+        selectedSuppliers={selectedSuppliers}
+        onSelectedSuppliersChange={(v) => {
+          setSelectedSuppliers(v);
           setPage(1);
         }}
         suppliers={data?.suppliers ?? []}
@@ -177,8 +202,12 @@ export default function App() {
         onNeedsOrderOnlyChange={setNeedsOrderOnly}
         coverMonths={coverMonths}
         onCoverMonthsChange={setCoverMonths}
-        onFileUpload={(file) => setUploadedFile(file)}
+        onFileUpload={(file) => {
+          setRecommendedQtyOverrides({});
+          setUploadedFile(file);
+        }}
         onLoadDefault={() => {
+          setRecommendedQtyOverrides({});
           setUploadedFile(null);
           void fetchStockData(null, needsOrderOnly, coverMonths);
         }}
@@ -201,8 +230,13 @@ export default function App() {
         <StockTable
           items={filteredAndSortedItems}
           page={page}
-          pageSize={PAGE_SIZE}
+          pageSize={pageSize}
           onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+          onRecommendedQtyChange={handleRecommendedQtyChange}
           sortKey={sortKey}
           sortDir={sortDir}
           onSort={handleSort}

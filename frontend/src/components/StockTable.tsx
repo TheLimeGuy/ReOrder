@@ -1,12 +1,23 @@
-import { Badge, Pagination, Table } from "flowbite-react";
-import { SortDirection, SortKey, StockItem } from "../types/stock";
+import { Badge, Label, Pagination, Select, Table } from "flowbite-react";
+import {
+  PageSizeOption,
+  SortDirection,
+  SortKey,
+  StockItem,
+} from "../types/stock";
 import { SalesComparisonChart } from "./SalesComparisonChart";
 
+export interface StockRowItem extends StockItem {
+  recommendedQty: number;
+}
+
 interface StockTableProps {
-  items: StockItem[];
+  items: StockRowItem[];
   page: number;
-  pageSize: number;
+  pageSize: PageSizeOption;
   onPageChange: (page: number) => void;
+  onPageSizeChange: (size: PageSizeOption) => void;
+  onRecommendedQtyChange: (itemNo: string, qty: number) => void;
   sortKey: SortKey;
   sortDir: SortDirection;
   onSort: (key: SortKey) => void;
@@ -15,6 +26,7 @@ interface StockTableProps {
 const HEADERS: { label: string; key?: SortKey; align?: "right" | "left" }[] = [
   { label: "Itemno", key: "itemNo" },
   { label: "Desc", key: "description" },
+  { label: "Recommended Qty", key: "recommendedQty", align: "right" },
   { label: "In Stock", key: "inStock", align: "right" },
   { label: "Average Sales", key: "averageSales", align: "right" },
   { label: "Sales Graph" },
@@ -31,14 +43,19 @@ export function StockTable({
   page,
   pageSize,
   onPageChange,
+  onPageSizeChange,
+  onRecommendedQtyChange,
   sortKey,
   sortDir,
   onSort,
 }: StockTableProps) {
-  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const effectiveSize = pageSize === "all" ? Math.max(1, items.length) : pageSize;
+  const totalPages =
+    pageSize === "all" ? 1 : Math.max(1, Math.ceil(items.length / effectiveSize));
   const safePage = Math.min(page, totalPages);
-  const start = (safePage - 1) * pageSize;
-  const pageItems = items.slice(start, start + pageSize);
+  const start = pageSize === "all" ? 0 : (safePage - 1) * effectiveSize;
+  const pageItems =
+    pageSize === "all" ? items : items.slice(start, start + effectiveSize);
 
   return (
     <div className="space-y-4">
@@ -65,7 +82,7 @@ export function StockTable({
           <Table.Body className="divide-y">
             {pageItems.length === 0 ? (
               <Table.Row>
-                <Table.Cell colSpan={11} className="py-8 text-center text-gray-500">
+                <Table.Cell colSpan={12} className="py-8 text-center text-gray-500">
                   No stock items match the current filters.
                 </Table.Cell>
               </Table.Row>
@@ -77,6 +94,23 @@ export function StockTable({
                   </Table.Cell>
                   <Table.Cell className="max-w-xs truncate text-sm text-gray-800" title={item.description}>
                     {item.description}
+                  </Table.Cell>
+                  <Table.Cell className="whitespace-nowrap text-right">
+                    <input
+                      type="number"
+                      min={0}
+                      step={1}
+                      aria-label={`Recommended quantity for ${item.itemNo}`}
+                      value={item.recommendedQty}
+                      onChange={(e) => {
+                        const parsed = parseInt(e.target.value, 10);
+                        onRecommendedQtyChange(
+                          item.itemNo,
+                          Number.isNaN(parsed) ? 0 : Math.max(0, parsed)
+                        );
+                      }}
+                      className="w-20 rounded-lg border border-gray-300 bg-gray-50 px-2 py-1 text-right text-sm font-medium text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    />
                   </Table.Cell>
                   <Table.Cell className="whitespace-nowrap text-right">
                     <Badge
@@ -125,20 +159,45 @@ export function StockTable({
         </Table>
       </div>
 
-      {totalPages > 1 && (
-        <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
+      <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
+        <div className="flex items-center gap-3">
           <span className="text-sm text-gray-600">
-            Showing {start + 1}–{Math.min(start + pageSize, items.length)} of{" "}
-            {items.length} items
+            {items.length === 0
+              ? "Showing 0 items"
+              : `Showing ${start + 1}–${Math.min(
+                  start + effectiveSize,
+                  items.length
+                )} of ${items.length} items`}
           </span>
+          <div className="flex items-center gap-2">
+            <Label htmlFor="page-size-select" value="Per page:" className="text-xs text-gray-600" />
+            <Select
+              id="page-size-select"
+              sizing="sm"
+              value={String(pageSize)}
+              onChange={(e) => {
+                const val = e.target.value;
+                onPageSizeChange(val === "all" ? "all" : Number(val));
+              }}
+            >
+              <option value="25">25</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+              <option value="250">250</option>
+              <option value="all">All ({items.length})</option>
+            </Select>
+          </div>
+        </div>
+
+        {totalPages > 1 && (
           <Pagination
             currentPage={safePage}
             totalPages={totalPages}
             onPageChange={onPageChange}
             showIcons
           />
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

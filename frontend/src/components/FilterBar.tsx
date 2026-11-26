@@ -7,12 +7,13 @@ import {
   TextInput,
   ToggleSwitch,
 } from "flowbite-react";
+import { SupplierMultiSelect } from "./SupplierMultiSelect";
 
 interface FilterBarProps {
   search: string;
   onSearchChange: (value: string) => void;
-  supplier: string;
-  onSupplierChange: (value: string) => void;
+  selectedSuppliers: string[];
+  onSelectedSuppliersChange: (value: string[]) => void;
   suppliers: string[];
   category: string;
   onCategoryChange: (value: string) => void;
@@ -31,8 +32,8 @@ interface FilterBarProps {
 export function FilterBar({
   search,
   onSearchChange,
-  supplier,
-  onSupplierChange,
+  selectedSuppliers,
+  onSelectedSuppliersChange,
   suppliers,
   category,
   onCategoryChange,
@@ -86,18 +87,11 @@ export function FilterBar({
 
         <div>
           <Label htmlFor="supplier-select" value="Supplier" className="mb-1 block" />
-          <Select
-            id="supplier-select"
-            value={supplier}
-            onChange={(e) => onSupplierChange(e.target.value)}
-          >
-            <option value="">All Suppliers</option>
-            {suppliers.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </Select>
+          <SupplierMultiSelect
+            suppliers={suppliers}
+            selected={selectedSuppliers}
+            onChange={onSelectedSuppliersChange}
+          />
         </div>
 
         <div>

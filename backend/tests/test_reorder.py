@@ -58,6 +58,7 @@ def test_export_csv_has_requested_columns() -> None:
             {
                 "itemNo": "A1",
                 "description": "WIDGET",
+                "recommendedQty": 3,
                 "inStock": 2.0,
                 "averageSales": 5,
                 "supplier": "ACME",
@@ -70,7 +71,10 @@ def test_export_csv_has_requested_columns() -> None:
         ]
     )
     header = csv_out.splitlines()[0]
-    assert header == "Itemno,Desc,In Stock,Average Sales,Supplier,Cat,Cost,Margin,Last Purchased,Last Sold"
+    assert (
+        header
+        == "Itemno,Desc,Recommended Qty,In Stock,Average Sales,Supplier,Cat,Cost,Margin,Last Purchased,Last Sold"
+    )
 
 
 def test_api_analyze_and_export() -> None:
