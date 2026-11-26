@@ -55,39 +55,51 @@ def normalize_for_search(text: str, config: dict[str, Any]) -> str:
 
 def normalize_for_grouping(
     normalized_search_text: str, config: dict[str, Any]
-) -> tuple[str, set[int], set[str], set[str], set[str]]:
+) -> tuple[str, set[int], set[str], set[str], set[str], set[str], set[int]]:
     """
     Produce a grouping signature by stripping ignored color tokens while keeping
-    sizes/capacities/lengths, standalone numbers (e.g. 24 vs 5 port), and brands
-    strict so different specs or brands never merge.
+    sizes/capacities/lengths, standalone numbers (e.g. 24 vs 5 port), brands,
+    alphanumeric model/spec tokens, and strict spec modifiers so different
+    specs or brands never merge.
     """
     ignored = set(w.lower() for w in config.get("ignoredForGrouping", []))
     brand_vocab = set(w.lower() for w in config.get("brandTokens", []))
     size_re = re.compile(
         config.get(
             "sizePattern",
-            r'^\d+(?:\.\d+)?(?:mb|gb|tb|m|cm|mm|w|v|mah|")$',
+            r'^\d+(?:\.\d+)?(?:[-x]\d+(?:\.\d+)?)?(?:mb|gb|tb|m|cm|mm|w|v|mah|")$',
         ),
         re.IGNORECASE,
     )
     num_re = re.compile(r"^\d+(?:\.\d+)?$")
+    alnum_re = re.compile(r"^(?=.*[a-z])(?=.*\d).+$", re.IGNORECASE)
     exclusive_types: list[list[str]] = config.get("exclusiveTypes", [])
+    strict_types: list[list[str]] = config.get("strictTypes", [])
 
     type_map: dict[str, int] = {}
     for type_idx, keywords in enumerate(exclusive_types):
         for kw in keywords:
             type_map[kw.lower()] = type_idx
 
+    strict_map: dict[str, int] = {}
+    for strict_idx, keywords in enumerate(strict_types):
+        for kw in keywords:
+            strict_map[kw.lower()] = strict_idx
+
     tokens = normalized_search_text.split()
     kept_tokens: list[str] = []
     found_types: set[int] = set()
+    found_strict: set[int] = set()
     size_tokens: set[str] = set()
     brand_tokens: set[str] = set()
     num_tokens: set[str] = set()
+    alnum_tokens: set[str] = set()
 
     for tok in tokens:
         if tok in type_map:
             found_types.add(type_map[tok])
+        if tok in strict_map:
+            found_strict.add(strict_map[tok])
         if size_re.match(tok):
             size_tokens.add(tok.lower())
         elif num_re.match(tok):
@@ -95,13 +107,23 @@ def normalize_for_grouping(
             num_norm = tok.lstrip("0") or "0"
             num_tokens.add(num_norm)
             tok = num_norm
+        elif alnum_re.match(tok):
+            alnum_tokens.add(tok.lower())
         if tok in brand_vocab:
             brand_tokens.add(tok.lower())
         if tok in ignored:
             continue
         kept_tokens.append(tok)
 
-    return " ".join(kept_tokens), found_types, size_tokens, brand_tokens, num_tokens
+    return (
+        " ".join(kept_tokens),
+        found_types,
+        size_tokens,
+        brand_tokens,
+        num_tokens,
+        alnum_tokens,
+        found_strict,
+    )
 
 
 class _UnionFind:
@@ -123,14 +145,14 @@ class _UnionFind:
 def _types_compatible(t1: set[int], t2: set[int]) -> bool:
     if not t1 or not t2:
         return True
-    # If both have exclusive type tags, they must share at least one type
-    return not t1.isdisjoint(t2)
+    # If both have exclusive type tags, they must match exactly
+    return t1 == t2
 
 
 def assign_similarity_groups(
     items: list[dict[str, Any]],
     config: dict[str, Any],
-    threshold: int = 72,
+    threshold: int = 89,
 ) -> list[dict[str, Any]]:
     """
     Normalize item descriptions and cluster likely-same items using RapidFuzz
@@ -146,19 +168,25 @@ def assign_similarity_groups(
     size_sets: list[set[str]] = []
     brand_sets: list[set[str]] = []
     num_sets: list[set[str]] = []
+    alnum_sets: list[set[str]] = []
+    strict_sets: list[set[int]] = []
     itemno_to_idx: dict[str, int] = {}
 
     for idx, item in enumerate(items):
         item_no = str(item.get("itemNo", ""))
         itemno_to_idx[item_no] = idx
         norm_search = normalize_for_search(str(item.get("description", "")), config)
-        sig, tset, sset, bset, nset = normalize_for_grouping(norm_search, config)
+        sig, tset, sset, bset, nset, aset, stset = normalize_for_grouping(
+            norm_search, config
+        )
         search_texts.append(norm_search)
         group_sigs.append(sig)
         type_sets.append(tset)
         size_sets.append(sset)
         brand_sets.append(bset)
         num_sets.append(nset)
+        alnum_sets.append(aset)
+        strict_sets.append(stset)
         item["normalizedDescription"] = norm_search
 
     # Build neverGroup pair set
@@ -202,16 +230,21 @@ def assign_similarity_groups(
                     continue
                 if num_sets[i] != num_sets[j]:
                     continue
+                if alnum_sets[i] != alnum_sets[j]:
+                    continue
+                if strict_sets[i] != strict_sets[j]:
+                    continue
                 if brand_sets[i] != brand_sets[j]:
                     continue
                 if not _types_compatible(type_sets[i], type_sets[j]):
                     continue
-                if not group_sigs[i] or not group_sigs[j]:
+                if (
+                    len(group_sigs[i].split()) < 2
+                    or len(group_sigs[j].split()) < 2
+                ):
                     continue
 
-                sort_score = fuzz.token_sort_ratio(group_sigs[i], group_sigs[j])
-                set_score = fuzz.token_set_ratio(group_sigs[i], group_sigs[j])
-                score = 0.4 * sort_score + 0.6 * set_score
+                score = fuzz.token_sort_ratio(group_sigs[i], group_sigs[j])
                 if score >= threshold:
                     uf.union(i, j)
 
