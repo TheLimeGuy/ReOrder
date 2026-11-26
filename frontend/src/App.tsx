@@ -84,58 +84,118 @@ export default function App() {
     const q = search.trim();
     const supplierSet = new Set(selectedSuppliers);
 
-    const scored = data.items
-      .filter((item) => {
-        if (supplierSet.size > 0 && !supplierSet.has(item.supplier)) {
-          return false;
-        }
-        if (category && item.cat !== category) return false;
-        return true;
-      })
-      .map((item) => {
-        const score = q
-          ? fuzzyMatchScore(
-              q,
-              item.itemNo,
-              item.normalizedDescription,
-              item.description,
-              data.dictionary
-            )
-          : 100;
-        return {
-          row: {
-            ...item,
-            recommendedQty:
-              recommendedQtyOverrides[item.itemNo] ??
-              Math.max(0, Math.round(item.averageSales - item.inStock)),
-          },
-          score,
-        };
-      })
-      .filter(({ score }) => score >= 60);
+    const scoreMap = new Map<string, number>();
+    const directMatches = data.items.filter((item) => {
+      if (supplierSet.size > 0 && !supplierSet.has(item.supplier)) {
+        return false;
+      }
+      if (category && item.cat !== category) return false;
+      if (q) {
+        const s = fuzzyMatchScore(
+          q,
+          item.itemNo,
+          item.normalizedDescription,
+          item.description,
+          data.dictionary
+        );
+        scoreMap.set(item.itemNo, s);
+        if (s < 60) return false;
+      } else {
+        scoreMap.set(item.itemNo, 100);
+      }
+      return true;
+    });
 
-    return scored
-      .sort((a, b) => {
-        if (q && b.score !== a.score) {
-          return b.score - a.score;
-        }
-        const valA = a.row[sortKey];
-        const valB = b.row[sortKey];
+    let visibleItems = directMatches;
+    if (groupSimilar) {
+      const matchedGroupIds = new Set(
+        directMatches
+          .map((it) => it.groupId)
+          .filter((gid): gid is string => Boolean(gid))
+      );
+      if (matchedGroupIds.size > 0) {
+        const directIds = new Set(directMatches.map((it) => it.itemNo));
+        const extraGroupMembers = data.items.filter(
+          (it) =>
+            !directIds.has(it.itemNo) &&
+            it.groupId !== null &&
+            matchedGroupIds.has(it.groupId)
+        );
+        visibleItems = [...directMatches, ...extraGroupMembers];
+      }
+    }
 
-        let cmp = 0;
-        if (typeof valA === "number" && typeof valB === "number") {
-          cmp = valA - valB;
-        } else {
-          cmp = String(valA).localeCompare(String(valB));
+    // Compute group-level Recommended Qty: assign total needed to the most-sold item, 0 to the rest
+    const groupAutoQty = new Map<string, number>();
+    if (groupSimilar) {
+      const byGroup = new Map<string, typeof visibleItems>();
+      for (const item of visibleItems) {
+        if (item.groupId && item.groupSize > 1) {
+          const arr = byGroup.get(item.groupId) ?? [];
+          arr.push(item);
+          byGroup.set(item.groupId, arr);
         }
-        return sortDir === "asc" ? cmp : -cmp;
-      })
-      .map(({ row }) => row);
+      }
+      for (const members of byGroup.values()) {
+        if (members.length < 2) continue;
+        const totalAvg = members.reduce((acc, m) => acc + m.averageSales, 0);
+        const totalStock = members.reduce((acc, m) => acc + m.inStock, 0);
+        const totalRec = Math.max(0, Math.round(totalAvg - totalStock));
+
+        let topMember = members[0];
+        let topMonthlySum = topMember.monthlySales.reduce((a, b) => a + b, 0);
+        for (let idx = 1; idx < members.length; idx++) {
+          const candidate = members[idx];
+          const candMonthlySum = candidate.monthlySales.reduce((a, b) => a + b, 0);
+          if (
+            candidate.averageSales > topMember.averageSales ||
+            (candidate.averageSales === topMember.averageSales &&
+              candMonthlySum > topMonthlySum)
+          ) {
+            topMember = candidate;
+            topMonthlySum = candMonthlySum;
+          }
+        }
+
+        for (const m of members) {
+          groupAutoQty.set(m.itemNo, m.itemNo === topMember.itemNo ? totalRec : 0);
+        }
+      }
+    }
+
+    const rows: StockRowItem[] = visibleItems.map((item) => {
+      const defaultQty = groupAutoQty.has(item.itemNo)
+        ? (groupAutoQty.get(item.itemNo) ?? 0)
+        : Math.max(0, Math.round(item.averageSales - item.inStock));
+      return {
+        ...item,
+        recommendedQty: recommendedQtyOverrides[item.itemNo] ?? defaultQty,
+      };
+    });
+
+    return rows.sort((a, b) => {
+      if (q) {
+        const sA = scoreMap.get(a.itemNo) ?? 0;
+        const sB = scoreMap.get(b.itemNo) ?? 0;
+        if (sB !== sA) return sB - sA;
+      }
+      const valA = a[sortKey];
+      const valB = b[sortKey];
+
+      let cmp = 0;
+      if (typeof valA === "number" && typeof valB === "number") {
+        cmp = valA - valB;
+      } else {
+        cmp = String(valA).localeCompare(String(valB));
+      }
+      return sortDir === "asc" ? cmp : -cmp;
+    });
   }, [
     data,
     search,
     selectedSuppliers,
     category,
+    groupSimilar,
     recommendedQtyOverrides,
     sortKey,
     sortDir,

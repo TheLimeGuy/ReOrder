@@ -113,7 +113,14 @@ export function StockTable({
   const groupSummaryMap = useMemo(() => {
     const map = new Map<
       string,
-      { label: string; count: number; totalStock: number; totalAvg: number; memberNos: string[] }
+      {
+        label: string;
+        count: number;
+        totalRecommended: number;
+        totalStock: number;
+        totalAvg: number;
+        memberNos: string[];
+      }
     >();
     if (!groupSimilar) return map;
     for (const item of orderedItems) {
@@ -121,6 +128,7 @@ export function StockTable({
       const existing = map.get(item.groupId);
       if (existing) {
         existing.count += 1;
+        existing.totalRecommended += item.recommendedQty;
         existing.totalStock += item.inStock;
         existing.totalAvg += item.averageSales;
         existing.memberNos.push(item.itemNo);
@@ -128,6 +136,7 @@ export function StockTable({
         map.set(item.groupId, {
           label: item.groupLabel || item.normalizedDescription.toUpperCase(),
           count: 1,
+          totalRecommended: item.recommendedQty,
           totalStock: item.inStock,
           totalAvg: item.averageSales,
           memberNos: [item.itemNo],
@@ -198,17 +207,28 @@ export function StockTable({
                             </span>
                           </div>
                         </Table.Cell>
-                        <Table.Cell className="py-2 text-right text-xs font-semibold text-blue-900" colSpan={1}>
-                          {/* Aligns with Recommended Qty */}
+                        <Table.Cell className="py-2 text-right font-semibold text-gray-900">
+                          {summary.totalRecommended}
                         </Table.Cell>
-                        <Table.Cell className="py-2 text-right text-xs font-semibold text-blue-900">
-                          Σ {summary.totalStock.toFixed(0)}
+                        <Table.Cell className="py-2 text-right">
+                          <Badge
+                            color={
+                              summary.totalStock < summary.totalAvg
+                                ? "failure"
+                                : "success"
+                            }
+                            className="inline-flex"
+                          >
+                            {Number.isInteger(summary.totalStock)
+                              ? summary.totalStock
+                              : summary.totalStock.toFixed(2)}
+                          </Badge>
                         </Table.Cell>
-                        <Table.Cell className="py-2 text-right text-xs font-semibold text-blue-900">
-                          Σ {summary.totalAvg}
+                        <Table.Cell className="py-2 text-right font-semibold text-gray-900">
+                          {summary.totalAvg}
                         </Table.Cell>
                         <Table.Cell colSpan={7} className="py-2 text-xs text-blue-700">
-                          Combined stock vs. combined average sales across grouped items
+                          Group totals (recommended quantity assigned to highest-selling item)
                         </Table.Cell>
                       </Table.Row>
                     )}

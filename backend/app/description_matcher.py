@@ -55,11 +55,11 @@ def normalize_for_search(text: str, config: dict[str, Any]) -> str:
 
 def normalize_for_grouping(
     normalized_search_text: str, config: dict[str, Any]
-) -> tuple[str, set[int], set[str], set[str]]:
+) -> tuple[str, set[int], set[str], set[str], set[str]]:
     """
     Produce a grouping signature by stripping ignored color tokens while keeping
-    sizes/capacities/lengths strict, and extract exclusive product-type tags,
-    size tokens, and brand tokens so different brands/capacities never merge.
+    sizes/capacities/lengths, standalone numbers (e.g. 24 vs 5 port), and brands
+    strict so different specs or brands never merge.
     """
     ignored = set(w.lower() for w in config.get("ignoredForGrouping", []))
     brand_vocab = set(w.lower() for w in config.get("brandTokens", []))
@@ -70,6 +70,7 @@ def normalize_for_grouping(
         ),
         re.IGNORECASE,
     )
+    num_re = re.compile(r"^\d+(?:\.\d+)?$")
     exclusive_types: list[list[str]] = config.get("exclusiveTypes", [])
 
     type_map: dict[str, int] = {}
@@ -82,19 +83,25 @@ def normalize_for_grouping(
     found_types: set[int] = set()
     size_tokens: set[str] = set()
     brand_tokens: set[str] = set()
+    num_tokens: set[str] = set()
 
     for tok in tokens:
         if tok in type_map:
             found_types.add(type_map[tok])
         if size_re.match(tok):
             size_tokens.add(tok.lower())
+        elif num_re.match(tok):
+            # Normalize leading zeros (e.g. "05" -> "5")
+            num_norm = tok.lstrip("0") or "0"
+            num_tokens.add(num_norm)
+            tok = num_norm
         if tok in brand_vocab:
             brand_tokens.add(tok.lower())
         if tok in ignored:
             continue
         kept_tokens.append(tok)
 
-    return " ".join(kept_tokens), found_types, size_tokens, brand_tokens
+    return " ".join(kept_tokens), found_types, size_tokens, brand_tokens, num_tokens
 
 
 class _UnionFind:
@@ -138,18 +145,20 @@ def assign_similarity_groups(
     type_sets: list[set[int]] = []
     size_sets: list[set[str]] = []
     brand_sets: list[set[str]] = []
+    num_sets: list[set[str]] = []
     itemno_to_idx: dict[str, int] = {}
 
     for idx, item in enumerate(items):
         item_no = str(item.get("itemNo", ""))
         itemno_to_idx[item_no] = idx
         norm_search = normalize_for_search(str(item.get("description", "")), config)
-        sig, tset, sset, bset = normalize_for_grouping(norm_search, config)
+        sig, tset, sset, bset, nset = normalize_for_grouping(norm_search, config)
         search_texts.append(norm_search)
         group_sigs.append(sig)
         type_sets.append(tset)
         size_sets.append(sset)
         brand_sets.append(bset)
+        num_sets.append(nset)
         item["normalizedDescription"] = norm_search
 
     # Build neverGroup pair set
@@ -191,6 +200,8 @@ def assign_similarity_groups(
                     continue
                 if size_sets[i] != size_sets[j]:
                     continue
+                if num_sets[i] != num_sets[j]:
+                    continue
                 if brand_sets[i] != brand_sets[j]:
                     continue
                 if not _types_compatible(type_sets[i], type_sets[j]):
@@ -201,6 +212,17 @@ def assign_similarity_groups(
                 score = fuzz.token_sort_ratio(group_sigs[i], group_sigs[j])
                 if score >= threshold:
                     uf.union(i, j)
+
+    # Always group when one item's ItemNo (>= 4 chars) appears as a token in another's description
+    raw_descs_lower = [str(it.get("description", "")).lower() for it in items]
+    desc_token_sets = [set(re.findall(r"[a-z0-9\.\-\/]+", d)) for d in raw_descs_lower]
+    for i, item in enumerate(items):
+        ino = str(item.get("itemNo", "")).strip().lower()
+        if len(ino) < 4:
+            continue
+        for j, dtokens in enumerate(desc_token_sets):
+            if i != j and ino in dtokens and not is_forbidden(i, j):
+                uf.union(i, j)
 
     # Apply manual alwaysGroup overrides
     for group_list in config.get("alwaysGroup", []):

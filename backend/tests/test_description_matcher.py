@@ -82,3 +82,24 @@ def test_different_brand_chargers_never_group_together() -> None:
     grouped = assign_similarity_groups(items, cfg)
     for item in grouped:
         assert item["groupId"] is None
+
+
+def test_24_port_and_5_port_switches_never_group_but_itemno_in_desc_does() -> None:
+    cfg = load_dictionary()
+    items = [
+        {"itemNo": "GS1024", "description": "24 PORT GIGABIT SWITCH CUDY"},
+        {"itemNo": "GS105D", "description": "05 PORT GIGABIT SWITCH CUDY"},
+        {"itemNo": "GS105D-2", "description": "5 PORT GIGABIT SWITCH CUDY"},
+        {"itemNo": "SUP-123", "description": "ALTERNATIVE FOR GS1024 SWITCH"},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    by_id = {it["itemNo"]: it for it in grouped}
+
+    # 05 PORT and 5 PORT group together, but never with 24 PORT
+    assert by_id["GS105D"]["groupId"] is not None
+    assert by_id["GS105D"]["groupId"] == by_id["GS105D-2"]["groupId"]
+    assert by_id["GS1024"]["groupId"] != by_id["GS105D"]["groupId"]
+
+    # SUP-123 mentions GS1024 in description, so they always group
+    assert by_id["GS1024"]["groupId"] is not None
+    assert by_id["GS1024"]["groupId"] == by_id["SUP-123"]["groupId"]

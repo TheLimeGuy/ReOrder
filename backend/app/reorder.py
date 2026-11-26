@@ -119,24 +119,21 @@ def analyze_stock(
     config = load_dictionary()
     assign_similarity_groups(all_items, config)
 
-    items = [item for item in all_items if item["needsOrder"]] if needs_order_only else all_items
-
     if needs_order_only:
-        group_counts: dict[str, int] = {}
-        for item in items:
-            gid = item.get("groupId")
-            if gid:
-                group_counts[gid] = group_counts.get(gid, 0) + 1
-        for item in items:
-            gid = item.get("groupId")
-            if gid:
-                cnt = group_counts.get(gid, 1)
-                if cnt <= 1:
-                    item["groupId"] = None
-                    item["groupLabel"] = None
-                    item["groupSize"] = 1
-                else:
-                    item["groupSize"] = cnt
+        # Keep any item that needs ordering OR belongs to a group with an item needing ordering
+        groups_needing_order = {
+            item["groupId"]
+            for item in all_items
+            if item["needsOrder"] and item.get("groupId")
+        }
+        items = [
+            item
+            for item in all_items
+            if item["needsOrder"]
+            or (item.get("groupId") and item["groupId"] in groups_needing_order)
+        ]
+    else:
+        items = all_items
 
     return {
         "items": items,
