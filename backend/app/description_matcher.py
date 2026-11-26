@@ -130,7 +130,7 @@ def _types_compatible(t1: set[int], t2: set[int]) -> bool:
 def assign_similarity_groups(
     items: list[dict[str, Any]],
     config: dict[str, Any],
-    threshold: int = 84,
+    threshold: int = 72,
 ) -> list[dict[str, Any]]:
     """
     Normalize item descriptions and cluster likely-same items using RapidFuzz
@@ -179,8 +179,8 @@ def assign_similarity_groups(
             if len(tok) >= 2:
                 token_index[tok].append(idx)
 
-    # Ignore ultra-common tokens (>15% of catalog) as sole blocking keys
-    max_bucket = max(20, int(n * 0.15))
+    # Ignore ultra-common tokens (>25% of catalog) as sole blocking keys
+    max_bucket = max(40, int(n * 0.25))
     uf = _UnionFind(n)
 
     checked_pairs: set[tuple[int, int]] = set()
@@ -209,7 +209,9 @@ def assign_similarity_groups(
                 if not group_sigs[i] or not group_sigs[j]:
                     continue
 
-                score = fuzz.token_sort_ratio(group_sigs[i], group_sigs[j])
+                sort_score = fuzz.token_sort_ratio(group_sigs[i], group_sigs[j])
+                set_score = fuzz.token_set_ratio(group_sigs[i], group_sigs[j])
+                score = 0.4 * sort_score + 0.6 * set_score
                 if score >= threshold:
                     uf.union(i, j)
 

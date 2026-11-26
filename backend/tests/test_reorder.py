@@ -34,7 +34,7 @@ def test_strict_supplier_no_fallback_and_cp1252_decode() -> None:
         '"PERIOD 19","PERIOD 20","MARGIN","IN STOCK","COST","SUPPLIER","IMPORT SUPPLIER",'
         '"LAST PURCHASED","LAST SOLD"\n'
         '"A1","WIDGET™ PRO","CAT1",5,5,5,5,5,5,25.0,2,100.0,"","IMPORT ONLY CO","01/01/2026","02/01/2026"\n'
-        '"A2","WIDGET STD","CAT2",5,5,5,5,5,5,25.0,10,100.0,"LOCAL SUP","","01/01/2026","02/01/2026"\n'
+        '"A2","OTHER ITEM","CAT2",5,5,5,5,5,5,25.0,10,100.0,"LOCAL SUP","","01/01/2026","02/01/2026"\n'
     )
     df = load_stock_dataframe(csv_text.encode("cp1252"))
     result = analyze_stock(df, needs_order_only=True, cover_months=1.0)
