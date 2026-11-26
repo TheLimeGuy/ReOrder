@@ -20,11 +20,17 @@ interface FilterBarProps {
   categories: string[];
   needsOrderOnly: boolean;
   onNeedsOrderOnlyChange: (value: boolean) => void;
+  groupSimilar: boolean;
+  onGroupSimilarChange: (value: boolean) => void;
   coverMonths: number;
   onCoverMonthsChange: (value: number) => void;
   onFileUpload: (file: File) => void;
   onLoadDefault: () => void;
   onExportCsv: () => void;
+  onOpenDictionary: () => void;
+  selectedCount: number;
+  onGroupSelected: () => void;
+  onClearSelected: () => void;
   loading: boolean;
   exportDisabled: boolean;
 }
@@ -40,11 +46,17 @@ export function FilterBar({
   categories,
   needsOrderOnly,
   onNeedsOrderOnlyChange,
+  groupSimilar,
+  onGroupSimilarChange,
   coverMonths,
   onCoverMonthsChange,
   onFileUpload,
   onLoadDefault,
   onExportCsv,
+  onOpenDictionary,
+  selectedCount,
+  onGroupSelected,
+  onClearSelected,
   loading,
   exportDisabled,
 }: FilterBarProps) {
@@ -76,10 +88,14 @@ export function FilterBar({
         </div>
 
         <div>
-          <Label htmlFor="search-input" value="Search Itemno / Desc" className="mb-1 block" />
+          <Label
+            htmlFor="search-input"
+            value="Fuzzy Search (Itemno / Desc)"
+            className="mb-1 block"
+          />
           <TextInput
             id="search-input"
-            placeholder="Filter by code or description..."
+            placeholder="e.g. logitec bk adaptor..."
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
           />
@@ -137,6 +153,38 @@ export function FilterBar({
             onChange={onNeedsOrderOnlyChange}
           />
         </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-3">
+        <div className="flex flex-wrap items-center gap-4">
+          <ToggleSwitch
+            checked={groupSimilar}
+            label="Group Similar Items"
+            onChange={onGroupSimilarChange}
+          />
+          <Button size="xs" color="light" onClick={onOpenDictionary}>
+            Dictionary & Rules
+          </Button>
+        </div>
+
+        {selectedCount > 0 && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-gray-600">
+              {selectedCount} selected
+            </span>
+            <Button
+              size="xs"
+              color="success"
+              disabled={selectedCount < 2 || loading}
+              onClick={onGroupSelected}
+            >
+              Group These ({selectedCount})
+            </Button>
+            <Button size="xs" color="light" onClick={onClearSelected}>
+              Clear
+            </Button>
+          </div>
+        )}
       </div>
     </Card>
   );
