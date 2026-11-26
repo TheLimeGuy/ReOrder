@@ -1,6 +1,10 @@
 export interface StockItem {
   itemNo: string;
   description: string;
+  normalizedDescription: string;
+  groupId: string | null;
+  groupLabel: string | null;
+  groupSize: number;
   inStock: number;
   averageSales: number;
   monthlySales: number[];
@@ -14,12 +18,24 @@ export interface StockItem {
   needsOrder: boolean;
 }
 
+export interface DictionaryConfig {
+  synonyms: Record<string, string>;
+  typos: Record<string, string>;
+  phraseReplacements: Record<string, string>;
+  ignoredForGrouping: string[];
+  capacityPattern: string;
+  exclusiveTypes: string[][];
+  neverGroup: string[][];
+  alwaysGroup: string[][];
+}
+
 export interface AnalyzeResponse {
   items: StockItem[];
   totalCount: number;
   reorderCount: number;
   suppliers: string[];
   categories: string[];
+  dictionary: DictionaryConfig;
 }
 
 export type SortKey =
@@ -35,6 +51,6 @@ export type SortKey =
   | "lastPurchased"
   | "lastSold";
 
-export type PageSizeOption = number | "all";
-
 export type SortDirection = "asc" | "desc";
+
+export type PageSizeOption = number | "all";
