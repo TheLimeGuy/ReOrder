@@ -95,3 +95,14 @@ def test_api_analyze_and_export() -> None:
     assert data["reorderCount"] == 1
     assert data["items"][0]["averageSales"] == 4
     assert data["items"][0]["outlierIndices"] == [5]
+    assert "normalizedDescription" in data["items"][0]
+    assert "dictionary" in data
+
+
+def test_api_dictionary_endpoints() -> None:
+    client = TestClient(app)
+    res = client.get("/api/dictionary")
+    assert res.status_code == 200
+    cfg = res.json()
+    assert "synonyms" in cfg
+    assert cfg["synonyms"]["bk"] == "black"

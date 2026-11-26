@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
+from app.description_matcher import load_dictionary, save_dictionary
 from app.reorder import analyze_stock, export_reorder_csv, load_stock_dataframe
 
 app = FastAPI(title="ReOrder API", version="1.0.0")
@@ -24,6 +25,71 @@ DEFAULT_STOCK_FILE = Path(__file__).resolve().parents[2] / "STOCKLEVELINFO.TXT"
 
 class ExportRequest(BaseModel):
     items: list[dict[str, Any]]
+
+
+class NeverGroupRequest(BaseModel):
+    itemNo: str
+    otherItemNos: list[str]
+
+
+class AlwaysGroupRequest(BaseModel):
+    itemNos: list[str]
+
+
+@app.get("/api/dictionary")
+def get_dictionary() -> dict[str, Any]:
+    return load_dictionary()
+
+
+@app.put("/api/dictionary")
+def update_dictionary(config: dict[str, Any]) -> dict[str, Any]:
+    return save_dictionary(config)
+
+
+@app.post("/api/grouping/never-group")
+def add_never_group(payload: NeverGroupRequest) -> dict[str, Any]:
+    config = load_dictionary()
+    existing = {
+        (min(str(p[0]), str(p[1])), max(str(p[0]), str(p[1])))
+        for p in config.get("neverGroup", [])
+        if len(p) == 2
+    }
+    for other in payload.otherItemNos:
+        if other and other != payload.itemNo:
+            existing.add((min(payload.itemNo, other), max(payload.itemNo, other)))
+    config["neverGroup"] = [list(pair) for pair in sorted(existing)]
+
+    # Remove itemNo from any alwaysGroup entry
+    updated_always = []
+    for grp in config.get("alwaysGroup", []):
+        filtered = [ino for ino in grp if ino != payload.itemNo]
+        if len(filtered) >= 2:
+            updated_always.append(filtered)
+    config["alwaysGroup"] = updated_always
+
+    return save_dictionary(config)
+
+
+@app.post("/api/grouping/always-group")
+def add_always_group(payload: AlwaysGroupRequest) -> dict[str, Any]:
+    unique_items = list(dict.fromkeys(ino for ino in payload.itemNos if ino))
+    if len(unique_items) < 2:
+        raise HTTPException(status_code=400, detail="Select at least 2 items to group")
+
+    config = load_dictionary()
+    selected_set = set(unique_items)
+
+    # Remove any conflicting neverGroup pairs among the selected items
+    config["neverGroup"] = [
+        p
+        for p in config.get("neverGroup", [])
+        if not (len(p) == 2 and p[0] in selected_set and p[1] in selected_set)
+    ]
+
+    always_groups: list[list[str]] = config.get("alwaysGroup", [])
+    always_groups.append(unique_items)
+    config["alwaysGroup"] = always_groups
+    return save_dictionary(config)
 
 
 @app.get("/api/health")
