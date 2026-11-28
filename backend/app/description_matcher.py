@@ -10,6 +10,18 @@ from rapidfuzz import fuzz
 
 DICTIONARY_PATH = Path(__file__).resolve().parent / "dictionary.json"
 
+_COLOR_SUFFIX_RE = re.compile(
+    r"^([a-z0-9]*(?:[a-z]\d|\d[a-z])[a-z0-9]*)-(?:bk|blk|wh|wht|c|m|y)$",
+    re.IGNORECASE,
+)
+_SPEC_ALNUM_RE = re.compile(r"^\d+(?:\.\d+)?(?:ghz|mhz|k)$|^\d+-in-\d+$", re.IGNORECASE)
+_OMITTABLE_GROUPING_WORDS = frozenset(
+    {"ink", "cartridge", "toner", "cable", "mouse", "headset", "ergonomic", "w", "sling"}
+)
+_GENERIC_DESCRIPTOR_WORDS = frozenset(
+    {"to", "for", "with", "mobile", "docking", "station", "memory", "adapter", "supply", "power"}
+)
+
 
 def load_dictionary(path: Path = DICTIONARY_PATH) -> dict[str, Any]:
     with path.open("r", encoding="utf-8") as f:
@@ -40,13 +52,23 @@ def normalize_for_search(text: str, config: dict[str, Any]) -> str:
     typos = config.get("typos", {})
     synonyms = config.get("synonyms", {})
 
-    replaced = _apply_phrase_replacements(text, phrases)
+    # Fix single-word typos before phrase replacement so phrases like "usb to lightninng" match
+    pre_tokens = re.findall(r"[a-z0-9\.\-\+\"]+|[^a-z0-9\.\-\+\"]+", text.lower())
+    pre_fixed = "".join(typos.get(t, t) for t in pre_tokens)
+    pre_fixed = re.sub(r"\bug-(\d+)\b", r"ugreen \1", pre_fixed)
+
+    replaced = _apply_phrase_replacements(pre_fixed, phrases)
     # Keep alphanumeric, dots, hyphens, quotes, plus
     raw_tokens = re.findall(r"[a-z0-9\.\-\+\"]+", replaced)
 
     normalized: list[str] = []
     for tok in raw_tokens:
+        if not re.search(r"[a-z0-9]", tok):
+            continue
         tok = typos.get(tok, tok)
+        m = _COLOR_SUFFIX_RE.match(tok)
+        if m:
+            tok = typos.get(m.group(1), m.group(1))
         tok = synonyms.get(tok, tok)
         normalized.append(tok)
 
@@ -96,6 +118,8 @@ def normalize_for_grouping(
     alnum_tokens: set[str] = set()
 
     for tok in tokens:
+        if tok in ignored:
+            continue
         if tok in type_map:
             found_types.add(type_map[tok])
         if tok in strict_map:
@@ -111,8 +135,6 @@ def normalize_for_grouping(
             alnum_tokens.add(tok.lower())
         if tok in brand_vocab:
             brand_tokens.add(tok.lower())
-        if tok in ignored:
-            continue
         kept_tokens.append(tok)
 
     return (
@@ -200,6 +222,17 @@ def assign_similarity_groups(
         a, b = str(items[i].get("itemNo", "")), str(items[j].get("itemNo", ""))
         return (min(a, b), max(a, b)) in never_pairs
 
+    brand_vocab = {w.lower() for w in config.get("brandTokens", [])}
+    generic_type_words = (
+        {kw.lower() for g in config.get("exclusiveTypes", []) for kw in g}
+        | {kw.lower() for g in config.get("strictTypes", []) for kw in g}
+        | _OMITTABLE_GROUPING_WORDS
+        | _GENERIC_DESCRIPTOR_WORDS
+    )
+
+    def is_model_alnum(tok: str) -> bool:
+        return tok not in generic_type_words and not _SPEC_ALNUM_RE.match(tok)
+
     # Inverted index blocking on tokens >= 2 chars to keep clustering fast
     token_index: dict[str, list[int]] = defaultdict(list)
     for idx, sig in enumerate(group_sigs):
@@ -230,25 +263,65 @@ def assign_similarity_groups(
                     continue
                 if num_sets[i] != num_sets[j]:
                     continue
+
+                alnum_compat_subset = False
                 if alnum_sets[i] != alnum_sets[j]:
-                    continue
+                    if (
+                        alnum_sets[i]
+                        and alnum_sets[j]
+                        and (alnum_sets[i] <= alnum_sets[j] or alnum_sets[j] <= alnum_sets[i])
+                    ):
+                        adiff = alnum_sets[i] ^ alnum_sets[j]
+                        ashared = {t for t in (alnum_sets[i] & alnum_sets[j]) if is_model_alnum(t)}
+                        if ashared and all(len(t) >= 5 for t in ashared) and all(len(t) >= 5 for t in adiff):
+                            alnum_compat_subset = True
+                        else:
+                            continue
+                    else:
+                        continue
+
+                model_alnums = {t for t in (alnum_sets[i] & alnum_sets[j]) if is_model_alnum(t)}
                 if strict_sets[i] != strict_sets[j]:
-                    continue
-                if brand_sets[i] != brand_sets[j]:
-                    continue
+                    if not (model_alnums and (not strict_sets[i] or not strict_sets[j])):
+                        continue
                 if not _types_compatible(type_sets[i], type_sets[j]):
                     continue
-                if (
-                    len(group_sigs[i].split()) < 2
-                    or len(group_sigs[j].split()) < 2
-                ):
+
+                ti = set(group_sigs[i].split())
+                tj = set(group_sigs[j].split())
+                if len(ti) < 2 or len(tj) < 2:
                     continue
+
+                if brand_sets[i] != brand_sets[j]:
+                    if brand_sets[i] and brand_sets[j]:
+                        continue
+                    shared = ti & tj
+                    distinctive = {
+                        t for t in (shared - size_sets[i] - generic_type_words) if not _SPEC_ALNUM_RE.match(t)
+                    }
+                    ino_i = str(items[i].get("itemNo", "")).strip().lower()
+                    ino_j = str(items[j].get("itemNo", "")).strip().lower()
+                    same_prefix = len(ino_i) >= 5 and len(ino_j) >= 5 and ino_i[:5] == ino_j[:5]
+                    if not (
+                        model_alnums
+                        or num_sets[i]
+                        or len(distinctive) >= 2
+                        or (same_prefix and len(distinctive) >= 1)
+                    ):
+                        continue
 
                 score = fuzz.token_sort_ratio(group_sigs[i], group_sigs[j])
                 if score >= threshold:
                     uf.union(i, j)
+                else:
+                    diff = ti ^ tj
+                    if alnum_compat_subset and diff <= (alnum_sets[i] ^ alnum_sets[j]):
+                        uf.union(i, j)
+                    elif diff and diff <= (_OMITTABLE_GROUPING_WORDS | brand_vocab) and len(ti & tj) >= 2:
+                        uf.union(i, j)
 
-    # Always group when one item's ItemNo (>= 4 chars) appears as a token in another's description
+    # Always group when one item's ItemNo (>= 4 chars) appears as a token in another's description,
+    # unless both have disjoint exclusiveTypes (e.g. printer vs ink bottle / maintenance box / drum).
     raw_descs_lower = [str(it.get("description", "")).lower() for it in items]
     desc_token_sets = [set(re.findall(r"[a-z0-9\.\-\/]+", d)) for d in raw_descs_lower]
     for i, item in enumerate(items):
@@ -256,8 +329,11 @@ def assign_similarity_groups(
         if len(ino) < 4:
             continue
         for j, dtokens in enumerate(desc_token_sets):
-            if i != j and ino in dtokens and not is_forbidden(i, j):
-                uf.union(i, j)
+            if i == j or ino not in dtokens or is_forbidden(i, j):
+                continue
+            if type_sets[i] and type_sets[j] and not (type_sets[i] & type_sets[j]):
+                continue
+            uf.union(i, j)
 
     # Apply manual alwaysGroup overrides
     for group_list in config.get("alwaysGroup", []):

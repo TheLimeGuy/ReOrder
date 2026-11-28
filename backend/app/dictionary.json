@@ -45,7 +45,21 @@
     "fd": "flashdrive",
     "pendrive": "flashdrive",
     "thumbdrive": "flashdrive",
-    "micro": "micro"
+    "micro": "micro",
+    "blu": "blue",
+    "rd": "red",
+    "ms": "mouse",
+    "charger": "adapter",
+    "inkbottle": "ink",
+    "6641": "664",
+    "6642": "664",
+    "6643": "664",
+    "6644": "664",
+    "pg-445": "445",
+    "cl-446": "446",
+    "3.0": "3",
+    "2.4": "2.4ghz",
+    "clr": "colour"
   },
   "typos": {
     "logitec": "logitech",
@@ -62,7 +76,16 @@
     "genric": "generic",
     "asdtrum": "astrum",
     "astru": "astrum",
-    "astr": "astrum"
+    "astr": "astrum",
+    "inky": "ink",
+    "lightninng": "lightning",
+    "extention": "extension",
+    "3.o": "3.0",
+    "cjic42p": "sjic42p",
+    "lc-40": "gi-40",
+    "cl-40": "gi-40",
+    "gl-40": "gi-40",
+    "7-150u": "u7-150"
   },
   "phraseReplacements": {
     "type c": "usb-c",
@@ -81,7 +104,7 @@
     "thumb drive": "flashdrive",
     "power bank": "powerbank",
     "hard drive": "hdd",
-    "ink bottle": "inkbottle",
+    "ink bottle": "ink",
     "m to m": "male-to-male",
     "mouse pad": "mousepad",
     "range extender": "range-extender",
@@ -113,7 +136,22 @@
     "c to c": "usb-c to usb-c",
     "usb c to c": "usb-c to usb-c",
     "type c to c": "usb-c to usb-c",
-    "type-c to c": "usb-c to usb-c"
+    "type-c to c": "usb-c to usb-c",
+    "apple green": "green",
+    "jade green": "green",
+    "display port": "displayport",
+    "usb to lightning": "usb-a to lightning",
+    "usb/c": "usb-c",
+    "port connect": "port",
+    "hdmi to hdmi": "hdmi",
+    "130r ps": "130r pz",
+    "2.4&bt": "2.4ghz bluetooth",
+    "dual drive type c": "dual-drive",
+    "dual drive type-c": "dual-drive",
+    "dual drive usb-c": "dual-drive",
+    "dual usb/c": "dual-drive",
+    "dual usb-c": "dual-drive",
+    "dual drive": "dual-drive"
   },
   "ignoredForGrouping": [
     "black",
@@ -129,9 +167,15 @@
     "silver",
     "gold",
     "orange",
-    "purple"
+    "purple",
+    "storm",
+    "rose",
+    "onyx",
+    "lavender",
+    "gaming",
+    "300d"
   ],
-  "sizePattern": "^\\d+(?:\\.\\d+)?(?:[-x]\\d+(?:\\.\\d+)?)?(?:mb|gb|tb|m|cm|mm|w|v|mah|\")$",
+  "sizePattern": "^\\.?\\d+(?:\\.\\d+)?(?:[-x]\\d+(?:\\.\\d+)?)?(?:mb|gb|tb|m|cm|mm|w|v|mah|\")$",
   "exclusiveTypes": [
     [
       "sd",
@@ -196,7 +240,12 @@
       "lan"
     ],
     [
-      "printer"
+      "printer",
+      "laser",
+      "ecotank"
+    ],
+    [
+      "drum"
     ],
     [
       "label-roll",
@@ -249,9 +298,6 @@
       "lte"
     ],
     [
-      "xl"
-    ],
-    [
       "sc-sc"
     ],
     [
@@ -270,13 +316,6 @@
     ],
     [
       "micro-b"
-    ],
-    [
-      "wired"
-    ],
-    [
-      "wireless",
-      "2.4ghz"
     ],
     [
       "latitude"
@@ -534,14 +573,6 @@
     ],
     [
       "910-004424",
-      "910-004640"
-    ],
-    [
-      "910-004424",
-      "910-004641"
-    ],
-    [
-      "910-004424",
       "910-006390"
     ],
     [
@@ -555,10 +586,6 @@
     [
       "910-004424",
       "MK120"
-    ],
-    [
-      "910-004640",
-      "910-004641"
     ],
     [
       "910-004640",
@@ -739,10 +766,6 @@
     [
       "R-LE240-WHAMMN-G-2",
       "R-LM240-BKDMMC-1"
-    ],
-    [
-      "A21110-N",
-      "A21111-C"
     ]
   ],
   "alwaysGroup": []

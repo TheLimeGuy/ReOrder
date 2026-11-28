@@ -103,3 +103,97 @@ def test_24_port_and_5_port_switches_never_group_but_itemno_in_desc_does() -> No
     # SUP-123 mentions GS1024 in description, so they always group
     assert by_id["GS1024"]["groupId"] is not None
     assert by_id["GS1024"]["groupId"] == by_id["SUP-123"]["groupId"]
+
+
+def test_pre_phrase_typos_punctuation_and_color_suffix_stripping() -> None:
+    cfg = load_dictionary()
+    assert normalize_for_search("1M USB TO LIGHTNINNG UGREEN CAB", cfg) == "1m usb-a to lightning ugreen cable"
+    assert normalize_for_search("2.4GHZ + BT RED UGREEN MOUSE", cfg) == "2.4ghz bluetooth red ugreen mouse"
+    assert normalize_for_search("CJIC42P-BK C4000 BLACK INK", cfg) == "sjic42p c4000 black ink"
+    assert normalize_for_search("SJIC42P-C C4000 CYAN INK", cfg) == "sjic42p c4000 cyan ink"
+
+
+def test_shade_and_compound_phrase_replacements_avoid_false_brands() -> None:
+    cfg = load_dictionary()
+    items = [
+        {"itemNo": "FIL1", "description": "PLA 1KG BLUE CREALITY FILAMENT"},
+        {"itemNo": "FIL2", "description": "PLA 1KG APPLE GREEN CREALITY FILAMENT"},
+        {"itemNo": "MDP1", "description": "UGREEN MINI DP TO HDMI 4K"},
+        {"itemNo": "MDP2", "description": "MINI DISPLAY PORT TO HDMI 4K UGREEN"},
+        {"itemNo": "DD1", "description": "64GB DUAL DRIVE TYPE C GREEN SANDISK"},
+        {"itemNo": "DD2", "description": "64GB DUAL DRIVE BLUE SANDISK"},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    by_id = {it["itemNo"]: it for it in grouped}
+
+    assert by_id["FIL1"]["groupId"] is not None
+    assert by_id["FIL1"]["groupId"] == by_id["FIL2"]["groupId"]
+    assert by_id["MDP1"]["groupId"] is not None
+    assert by_id["MDP1"]["groupId"] == by_id["MDP2"]["groupId"]
+    assert by_id["DD1"]["groupId"] is not None
+    assert by_id["DD1"]["groupId"] == by_id["DD2"]["groupId"]
+
+
+def test_model_sharing_allows_omitted_brand_or_modifier_but_blocks_generic_ram() -> None:
+    cfg = load_dictionary()
+    items = [
+        {"itemNo": "GI490C", "description": "490 CYAN INK BOTTLE"},
+        {"itemNo": "CGI490B", "description": "CANON 490 BLK INK BOTTLE"},
+        {"itemNo": "CX300B", "description": "ANTEC CX300 ATX BK CHASSIS"},
+        {"itemNo": "CX300W", "description": "ANTEC CHASSIS CX300 ATX ARGB WH"},
+        {"itemNo": "EXV48C", "description": "CANON IR CYAN C1325IF TONER"},
+        {"itemNo": "EXV48K", "description": "CANON IR BLACK TONER C1325IF/C1335IF"},
+        {"itemNo": "CPG445_1", "description": "CANON PG-445 XL BLK"},
+        {"itemNo": "CPG445_2", "description": "CANON 445 XL BLACK CARTRIDGE"},
+        {"itemNo": "RAM_GEN", "description": "DK DDR4 8GB 3200MHZ"},
+        {"itemNo": "RAM_ADA", "description": "DK DDR4 8GB 3200MHZ ADATA"},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    by_id = {it["itemNo"]: it for it in grouped}
+
+    assert by_id["GI490C"]["groupId"] is not None
+    assert by_id["GI490C"]["groupId"] == by_id["CGI490B"]["groupId"]
+    assert by_id["CX300B"]["groupId"] is not None
+    assert by_id["CX300B"]["groupId"] == by_id["CX300W"]["groupId"]
+    assert by_id["EXV48C"]["groupId"] is not None
+    assert by_id["EXV48C"]["groupId"] == by_id["EXV48K"]["groupId"]
+    assert by_id["CPG445_1"]["groupId"] is not None
+    assert by_id["CPG445_1"]["groupId"] == by_id["CPG445_2"]["groupId"]
+    assert by_id["RAM_GEN"]["groupId"] is None
+    assert by_id["RAM_ADA"]["groupId"] is None
+
+
+def test_printer_vs_consumables_itemno_in_desc_and_ug_prefix_hub() -> None:
+    cfg = load_dictionary()
+    items = [
+        {"itemNo": "L15150", "description": "L15150 ECO TANK 4-IN-1 A3/A4 PRINTER"},
+        {"itemNo": "C934591", "description": "EPSON L15150 MAINTENANCE BOX"},
+        {"itemNo": "T06C14A", "description": "112 BLACK INK BOTTLE EPSON (L15150)"},
+        {"itemNo": "T06C24A", "description": "112 CYAN INK BOTTLE EPSON (L15150)"},
+        {"itemNo": "HL1210W", "description": "BROTHER SINGLE FUNCTION MONO LASER"},
+        {"itemNo": "DR-1000", "description": "DRUM DCP1610W HL1210W MFC1910W"},
+        {"itemNo": "MC-G04", "description": "G4000 MAINTENANCE BOX CANON"},
+        {"itemNo": "CMC-G04", "description": "CANON MAINTENANCE BOX CARTRIDGE MC-G04"},
+        {"itemNo": "UG-USBC-30316", "description": "UG-4 PORT USB-C HUB"},
+        {"itemNo": "UG-USBC-70336", "description": "4 PORT USB C HUB UGREEN"},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    by_id = {it["itemNo"]: it for it in grouped}
+
+    # L15150 printer and maintenance box stay ungrouped; 112 ink bottles group with each other
+    assert by_id["L15150"]["groupId"] is None
+    assert by_id["C934591"]["groupId"] is None
+    assert by_id["T06C14A"]["groupId"] is not None
+    assert by_id["T06C14A"]["groupId"] == by_id["T06C24A"]["groupId"]
+
+    # Brother mono laser printer and drum unit stay ungrouped
+    assert by_id["HL1210W"]["groupId"] is None
+    assert by_id["DR-1000"]["groupId"] is None
+
+    # Maintenance box sharing itemNo in description still groups when types intersect
+    assert by_id["MC-G04"]["groupId"] is not None
+    assert by_id["MC-G04"]["groupId"] == by_id["CMC-G04"]["groupId"]
+
+    # UG-4 prefix expands to ugreen 4 so both hubs group together
+    assert by_id["UG-USBC-30316"]["groupId"] is not None
+    assert by_id["UG-USBC-30316"]["groupId"] == by_id["UG-USBC-70336"]["groupId"]
