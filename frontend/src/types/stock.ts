@@ -54,3 +54,5 @@ export type SortKey =
 export type SortDirection = "asc" | "desc";
 
 export type PageSizeOption = number | "all";
+
+export type GroupPlacement = "natural" | "groups-first";

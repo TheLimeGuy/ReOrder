@@ -7,6 +7,7 @@ import { fuzzyMatchScore } from "./lib/fuzzySearch";
 import {
   AnalyzeResponse,
   DictionaryConfig,
+  GroupPlacement,
   PageSizeOption,
   SortDirection,
   SortKey,
@@ -23,6 +24,8 @@ export default function App() {
   const [category, setCategory] = useState("");
   const [needsOrderOnly, setNeedsOrderOnly] = useState(true);
   const [groupSimilar, setGroupSimilar] = useState(true);
+  const [groupPlacement, setGroupPlacement] = useState<GroupPlacement>("natural");
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const [coverMonths, setCoverMonths] = useState(1);
 
   const [recommendedQtyOverrides, setRecommendedQtyOverrides] = useState<
@@ -201,6 +204,43 @@ export default function App() {
     sortDir,
   ]);
 
+  const visibleGroupIds = useMemo(() => {
+    if (!groupSimilar) return [];
+    const counts = new Map<string, number>();
+    for (const item of filteredAndSortedItems) {
+      if (item.groupId && item.groupSize > 1) {
+        counts.set(item.groupId, (counts.get(item.groupId) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .filter(([, count]) => count > 1)
+      .map(([gid]) => gid);
+  }, [filteredAndSortedItems, groupSimilar]);
+
+  const allGroupsExpanded =
+    visibleGroupIds.length > 0 &&
+    visibleGroupIds.every((gid) => expandedGroups.has(gid));
+
+  const handleToggleGroupExpand = (groupId: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupId)) {
+        next.delete(groupId);
+      } else {
+        next.add(groupId);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleExpandAll = () => {
+    if (allGroupsExpanded) {
+      setExpandedGroups(new Set());
+    } else {
+      setExpandedGroups(new Set(visibleGroupIds));
+    }
+  };
+
   const handleSort = (key: SortKey) => {
     if (key === sortKey) {
       setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
@@ -334,6 +374,14 @@ export default function App() {
           setGroupSimilar(v);
           setPage(1);
         }}
+        groupPlacement={groupPlacement}
+        onGroupPlacementChange={(v) => {
+          setGroupPlacement(v);
+          setPage(1);
+        }}
+        groupCount={visibleGroupIds.length}
+        allGroupsExpanded={allGroupsExpanded}
+        onToggleExpandAll={handleToggleExpandAll}
         coverMonths={coverMonths}
         onCoverMonthsChange={setCoverMonths}
         onFileUpload={(file) => {
@@ -381,6 +429,9 @@ export default function App() {
           sortDir={sortDir}
           onSort={handleSort}
           groupSimilar={groupSimilar}
+          groupPlacement={groupPlacement}
+          expandedGroups={expandedGroups}
+          onToggleGroupExpand={handleToggleGroupExpand}
           selectedItemNos={selectedItemNos}
           onToggleSelect={handleToggleSelect}
           onSplitItem={handleSplitItem}

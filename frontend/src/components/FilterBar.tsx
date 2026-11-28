@@ -8,6 +8,7 @@ import {
   ToggleSwitch,
 } from "flowbite-react";
 import { SupplierMultiSelect } from "./SupplierMultiSelect";
+import { GroupPlacement } from "../types/stock";
 
 interface FilterBarProps {
   search: string;
@@ -22,6 +23,11 @@ interface FilterBarProps {
   onNeedsOrderOnlyChange: (value: boolean) => void;
   groupSimilar: boolean;
   onGroupSimilarChange: (value: boolean) => void;
+  groupPlacement: GroupPlacement;
+  onGroupPlacementChange: (value: GroupPlacement) => void;
+  groupCount: number;
+  allGroupsExpanded: boolean;
+  onToggleExpandAll: () => void;
   coverMonths: number;
   onCoverMonthsChange: (value: number) => void;
   onFileUpload: (file: File) => void;
@@ -48,6 +54,11 @@ export function FilterBar({
   onNeedsOrderOnlyChange,
   groupSimilar,
   onGroupSimilarChange,
+  groupPlacement,
+  onGroupPlacementChange,
+  groupCount,
+  allGroupsExpanded,
+  onToggleExpandAll,
   coverMonths,
   onCoverMonthsChange,
   onFileUpload,
@@ -162,6 +173,28 @@ export function FilterBar({
             label="Group Similar Items"
             onChange={onGroupSimilarChange}
           />
+          {groupSimilar && (
+            <>
+              <Select
+                aria-label="Group ordering"
+                sizing="sm"
+                value={groupPlacement}
+                onChange={(e) =>
+                  onGroupPlacementChange(e.target.value as GroupPlacement)
+                }
+              >
+                <option value="natural">Natural order</option>
+                <option value="groups-first">Groups first</option>
+              </Select>
+              {groupCount > 0 && (
+                <Button size="xs" color="light" onClick={onToggleExpandAll}>
+                  {allGroupsExpanded
+                    ? "Collapse all"
+                    : `Expand all (${groupCount})`}
+                </Button>
+              )}
+            </>
+          )}
           <Button size="xs" color="light" onClick={onOpenDictionary}>
             Dictionary & Rules
           </Button>
