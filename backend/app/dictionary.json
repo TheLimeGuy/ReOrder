@@ -1,0 +1,772 @@
+{
+  "synonyms": {
+    "bk": "black",
+    "blk": "black",
+    "wh": "white",
+    "wht": "white",
+    "gry": "grey",
+    "gray": "grey",
+    "slv": "silver",
+    "bt": "bluetooth",
+    "adaptor": "adapter",
+    "mice": "mouse",
+    "hs": "headset",
+    "cab": "cable",
+    "cbl": "cable",
+    "kb": "keyboard",
+    "pwr": "power",
+    "dp": "displayport",
+    "dk": "desktop",
+    "nb": "notebook",
+    "batt": "battery",
+    "ext": "external",
+    "int": "internal",
+    "orig": "original",
+    "w11h": "win11home",
+    "win11h": "win11home",
+    "11home": "win11home",
+    "11h": "win11home",
+    "w11p": "win11pro",
+    "win11p": "win11pro",
+    "11pro": "win11pro",
+    "11p": "win11pro",
+    "w10p": "win10pro",
+    "gy": "grey",
+    "headsets": "headset",
+    "laptop": "notebook",
+    "pgi-1400": "1400",
+    "pgi1400": "1400",
+    "op": "optiplex",
+    "lat": "latitude",
+    "dbl": "double",
+    "microb": "micro-b",
+    "2.4g": "2.4ghz",
+    "poe+": "poe",
+    "fd": "flashdrive",
+    "pendrive": "flashdrive",
+    "thumbdrive": "flashdrive",
+    "micro": "micro",
+    "blu": "blue",
+    "rd": "red",
+    "ms": "mouse",
+    "charger": "adapter",
+    "inkbottle": "ink",
+    "6641": "664",
+    "6642": "664",
+    "6643": "664",
+    "6644": "664",
+    "pg-445": "445",
+    "cl-446": "446",
+    "3.0": "3",
+    "2.4": "2.4ghz",
+    "clr": "colour"
+  },
+  "typos": {
+    "logitec": "logitech",
+    "usiversal": "universal",
+    "ldinio": "ldnio",
+    "sandiskk": "sandisk",
+    "blutooth": "bluetooth",
+    "wireles": "wireless",
+    "adapotr": "adapter",
+    "reddragon": "redragon",
+    "catridge": "cartridge",
+    "benfe": "benfei",
+    "hikisemi": "hiksemi",
+    "genric": "generic",
+    "asdtrum": "astrum",
+    "astru": "astrum",
+    "astr": "astrum",
+    "inky": "ink",
+    "lightninng": "lightning",
+    "extention": "extension",
+    "3.o": "3.0",
+    "cjic42p": "sjic42p",
+    "lc-40": "gi-40",
+    "cl-40": "gi-40",
+    "gl-40": "gi-40",
+    "7-150u": "u7-150"
+  },
+  "phraseReplacements": {
+    "type c": "usb-c",
+    "type-c": "usb-c",
+    "usb c": "usb-c",
+    "usbc": "usb-c",
+    "usb a": "usb-a",
+    "type a": "usb-a",
+    "type-a": "usb-a",
+    "micro sd": "microsd",
+    "sd card": "sdcard",
+    "usb flash drive": "flashdrive",
+    "usb flashdrive": "flashdrive",
+    "flash drive": "flashdrive",
+    "flash disk": "flashdrive",
+    "thumb drive": "flashdrive",
+    "power bank": "powerbank",
+    "hard drive": "hdd",
+    "ink bottle": "ink",
+    "m to m": "male-to-male",
+    "mouse pad": "mousepad",
+    "range extender": "range-extender",
+    "label roll": "label-roll",
+    "maintenance box": "maintenance-box",
+    "cooler master": "coolermaster",
+    "team group": "teamgroup",
+    "tp link": "tp-link",
+    "win 11 pro": "win11pro",
+    "win 11 home": "win11home",
+    "windows 11 pro": "win11pro",
+    "windows 11 home": "win11home",
+    "11 pro": "win11pro",
+    "11 home": "win11home",
+    "to c": "to usb-c",
+    "to a": "to usb-a",
+    "usb mini": "mini-usb",
+    "micro usb": "micro-usb",
+    "mini usb": "mini-usb",
+    "micro b": "micro-b",
+    "usb to type c": "usb-a to usb-c",
+    "usb to type-c": "usb-a to usb-c",
+    "usb to usb-c": "usb-a to usb-c",
+    "usb to usbc": "usb-a to usb-c",
+    "usb-a to type c": "usb-a to usb-c",
+    "usb-a to type-c": "usb-a to usb-c",
+    "usb a to c": "usb-a to usb-c",
+    "a to c": "usb-a to usb-c",
+    "c to c": "usb-c to usb-c",
+    "usb c to c": "usb-c to usb-c",
+    "type c to c": "usb-c to usb-c",
+    "type-c to c": "usb-c to usb-c",
+    "apple green": "green",
+    "jade green": "green",
+    "display port": "displayport",
+    "usb to lightning": "usb-a to lightning",
+    "usb/c": "usb-c",
+    "port connect": "port",
+    "hdmi to hdmi": "hdmi",
+    "130r ps": "130r pz",
+    "2.4&bt": "2.4ghz bluetooth",
+    "dual drive type c": "dual-drive",
+    "dual drive type-c": "dual-drive",
+    "dual drive usb-c": "dual-drive",
+    "dual usb/c": "dual-drive",
+    "dual usb-c": "dual-drive",
+    "dual drive": "dual-drive"
+  },
+  "ignoredForGrouping": [
+    "black",
+    "white",
+    "blue",
+    "red",
+    "yellow",
+    "cyan",
+    "magenta",
+    "green",
+    "pink",
+    "grey",
+    "silver",
+    "gold",
+    "orange",
+    "purple",
+    "storm",
+    "rose",
+    "onyx",
+    "lavender",
+    "gaming",
+    "300d"
+  ],
+  "sizePattern": "^\\.?\\d+(?:\\.\\d+)?(?:[-x]\\d+(?:\\.\\d+)?)?(?:mb|gb|tb|m|cm|mm|w|v|mah|\")$",
+  "exclusiveTypes": [
+    [
+      "sd",
+      "sdcard",
+      "microsd",
+      "sdhc",
+      "sdxc",
+      "tf"
+    ],
+    [
+      "flash",
+      "flashdrive"
+    ],
+    [
+      "ssd",
+      "nvme",
+      "m.2"
+    ],
+    [
+      "hdd"
+    ],
+    [
+      "ddr3",
+      "ddr4",
+      "ddr5"
+    ],
+    [
+      "mouse",
+      "mice"
+    ],
+    [
+      "mousepad"
+    ],
+    [
+      "combo"
+    ],
+    [
+      "router"
+    ],
+    [
+      "mesh"
+    ],
+    [
+      "extender",
+      "range-extender"
+    ],
+    [
+      "cat6"
+    ],
+    [
+      "cat5",
+      "cat5e"
+    ],
+    [
+      "vga"
+    ],
+    [
+      "hdmi"
+    ],
+    [
+      "ethernet",
+      "lan"
+    ],
+    [
+      "printer",
+      "laser",
+      "ecotank"
+    ],
+    [
+      "drum"
+    ],
+    [
+      "label-roll",
+      "labels"
+    ],
+    [
+      "toner",
+      "cartridge",
+      "ink",
+      "inkbottle"
+    ],
+    [
+      "maintenance-box"
+    ],
+    [
+      "win11pro"
+    ],
+    [
+      "win11home"
+    ],
+    [
+      "standard"
+    ],
+    [
+      "plus"
+    ],
+    [
+      "notebook"
+    ],
+    [
+      "desktop"
+    ],
+    [
+      "usb-c"
+    ],
+    [
+      "usb-a"
+    ],
+    [
+      "lightning"
+    ],
+    [
+      "micro-usb"
+    ],
+    [
+      "mini-usb",
+      "mini"
+    ],
+    [
+      "lte"
+    ],
+    [
+      "sc-sc"
+    ],
+    [
+      "sc-lc"
+    ],
+    [
+      "lc-lc"
+    ],
+    [
+      "rx",
+      "receiver"
+    ],
+    [
+      "tx",
+      "transmitter"
+    ],
+    [
+      "micro-b"
+    ],
+    [
+      "latitude"
+    ],
+    [
+      "optiplex"
+    ],
+    [
+      "double"
+    ],
+    [
+      "single"
+    ],
+    [
+      "switch"
+    ],
+    [
+      "mifi"
+    ],
+    [
+      "indoor"
+    ],
+    [
+      "outdoor"
+    ],
+    [
+      "hydronaut"
+    ],
+    [
+      "kryonaut"
+    ]
+  ],
+  "strictTypes": [
+    [
+      "poe"
+    ],
+    [
+      "double"
+    ],
+    [
+      "single"
+    ],
+    [
+      "outdoor"
+    ],
+    [
+      "indoor"
+    ],
+    [
+      "rgb",
+      "argb"
+    ],
+    [
+      "lte"
+    ],
+    [
+      "xl"
+    ],
+    [
+      "generic",
+      "compatible"
+    ],
+    [
+      "original",
+      "oem"
+    ],
+    [
+      "wired"
+    ],
+    [
+      "wireless",
+      "2.4ghz"
+    ],
+    [
+      "usb-c"
+    ],
+    [
+      "usb-a"
+    ],
+    [
+      "lightning"
+    ],
+    [
+      "micro-b"
+    ],
+    [
+      "mini-usb",
+      "mini"
+    ],
+    [
+      "rx",
+      "receiver"
+    ],
+    [
+      "tx",
+      "transmitter"
+    ],
+    [
+      "sc-sc"
+    ],
+    [
+      "sc-lc"
+    ],
+    [
+      "lc-lc"
+    ],
+    [
+      "latitude"
+    ],
+    [
+      "optiplex"
+    ],
+    [
+      "hydronaut"
+    ],
+    [
+      "kryonaut"
+    ],
+    [
+      "ultra"
+    ],
+    [
+      "mifi"
+    ],
+    [
+      "otg"
+    ],
+    [
+      "metal"
+    ],
+    [
+      "clock"
+    ]
+  ],
+  "brandTokens": [
+    "acer",
+    "adata",
+    "aerocool",
+    "amd",
+    "anker",
+    "antec",
+    "aoc",
+    "apple",
+    "arktek",
+    "arora",
+    "astrum",
+    "asus",
+    "belkin",
+    "benfei",
+    "bixolon",
+    "brother",
+    "canon",
+    "canyon",
+    "coolermaster",
+    "corsair",
+    "crucial",
+    "cudy",
+    "dahua",
+    "decibell",
+    "deepcool",
+    "dell",
+    "dlink",
+    "d-link",
+    "doomax",
+    "endorfy",
+    "epson",
+    "everki",
+    "fsp",
+    "funko",
+    "geil",
+    "generic",
+    "genius",
+    "gigabyte",
+    "gizzu",
+    "hiksemi",
+    "hikvision",
+    "hoko",
+    "hp",
+    "huawei",
+    "huntkey",
+    "intel",
+    "jabra",
+    "jbl",
+    "kaspersky",
+    "kingmax",
+    "kingston",
+    "kioxia",
+    "klevv",
+    "ldnio",
+    "lenovo",
+    "lexar",
+    "lg",
+    "logitech",
+    "lorgar",
+    "maxwell",
+    "microlab",
+    "microsoft",
+    "mikrotik",
+    "msi",
+    "netgear",
+    "niimbot",
+    "nvidia",
+    "orico",
+    "pantum",
+    "patriot",
+    "pcbuilder",
+    "philips",
+    "port",
+    "pxn",
+    "rapoo",
+    "razer",
+    "redragon",
+    "ricoh",
+    "rogueware",
+    "samsung",
+    "sandisk",
+    "seagate",
+    "snug",
+    "sony",
+    "synology",
+    "tapo",
+    "targus",
+    "teamgroup",
+    "tenda",
+    "titan",
+    "toshiba",
+    "tp-link",
+    "tplink",
+    "transcend",
+    "ubiquiti",
+    "ugreen",
+    "verbatim",
+    "volkano",
+    "wd",
+    "winx",
+    "xiaomi",
+    "zyxel"
+  ],
+  "neverGroup": [
+    [
+      "910-001793",
+      "910-004424"
+    ],
+    [
+      "910-001793",
+      "910-004640"
+    ],
+    [
+      "910-001793",
+      "910-004641"
+    ],
+    [
+      "910-001793",
+      "920-002562"
+    ],
+    [
+      "910-004424",
+      "910-006390"
+    ],
+    [
+      "910-004424",
+      "920-002562"
+    ],
+    [
+      "910-004424",
+      "LOGITECH MK345"
+    ],
+    [
+      "910-004424",
+      "MK120"
+    ],
+    [
+      "910-004640",
+      "910-006390"
+    ],
+    [
+      "910-004640",
+      "920-002562"
+    ],
+    [
+      "910-004640",
+      "LOGITECH MK345"
+    ],
+    [
+      "910-004640",
+      "MK120"
+    ],
+    [
+      "910-004641",
+      "910-006390"
+    ],
+    [
+      "910-004641",
+      "920-002562"
+    ],
+    [
+      "910-004641",
+      "LOGITECH MK345"
+    ],
+    [
+      "910-004641",
+      "MK120"
+    ],
+    [
+      "920-002562",
+      "LOGITECH MK345"
+    ],
+    [
+      "920-002562",
+      "MK120"
+    ],
+    [
+      "CAB-RJ45B-GR",
+      "RJ45"
+    ],
+    [
+      "CAB-RJ45B-GR",
+      "RJ45BOOT"
+    ],
+    [
+      "CAB-T-C-RJ45A-B",
+      "RJ45"
+    ],
+    [
+      "CAB-T-C-RJ45A-B",
+      "RJ45BOOT"
+    ],
+    [
+      "RJ45",
+      "RJ45 PASS THROUGH"
+    ],
+    [
+      "RJ45",
+      "RJ45BOOT"
+    ],
+    [
+      "RJ45",
+      "UG-RJ45-15117"
+    ],
+    [
+      "RJ45",
+      "UG-RJ45-20333"
+    ],
+    [
+      "RJ45",
+      "UG-RJ45-20390"
+    ],
+    [
+      "RJ45",
+      "UG-RJ45-50961"
+    ],
+    [
+      "RJ45",
+      "UG-RJ45-50962"
+    ],
+    [
+      "RJ45",
+      "UG-RJ45-80433"
+    ],
+    [
+      "RJ45",
+      "UG-USB-50773"
+    ],
+    [
+      "RJ45",
+      "WALLBOX DBL"
+    ],
+    [
+      "RJ45",
+      "WALLBOXES"
+    ],
+    [
+      "RJ45 PASS THROUGH",
+      "RJ45BOOT"
+    ],
+    [
+      "RJ45BOOT",
+      "UG-RJ45-15117"
+    ],
+    [
+      "RJ45BOOT",
+      "UG-RJ45-20333"
+    ],
+    [
+      "RJ45BOOT",
+      "UG-RJ45-20390"
+    ],
+    [
+      "RJ45BOOT",
+      "UG-RJ45-50961"
+    ],
+    [
+      "RJ45BOOT",
+      "UG-RJ45-50962"
+    ],
+    [
+      "RJ45BOOT",
+      "UG-RJ45-80433"
+    ],
+    [
+      "RJ45BOOT",
+      "UG-USB-50773"
+    ],
+    [
+      "RJ45BOOT",
+      "WALLBOX DBL"
+    ],
+    [
+      "RJ45BOOT",
+      "WALLBOXES"
+    ],
+    [
+      "WALLBOX DBL",
+      "WALLBOXES"
+    ],
+    [
+      "TL-M7000",
+      "TL-MR100"
+    ],
+    [
+      "TL-M7010",
+      "TL-MR100"
+    ],
+    [
+      "T12*40-160WHITE",
+      "T12.5*74+35-65YELLOW CABL"
+    ],
+    [
+      "ARORAPC210",
+      "PC210"
+    ],
+    [
+      "O-PC210",
+      "PC210"
+    ],
+    [
+      "TL-SG1016",
+      "TL-SG1016D"
+    ],
+    [
+      "WU1300S",
+      "WU1400"
+    ],
+    [
+      "L3211",
+      "L3560"
+    ],
+    [
+      "R-LE240-WHAMMN-G-2",
+      "R-LM240-BKDMMC-1"
+    ]
+  ],
+  "alwaysGroup": []
+}

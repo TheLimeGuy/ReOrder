@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Spinner } from "flowbite-react";
+import { DictionaryModal } from "./components/DictionaryModal";
 import { FilterBar } from "./components/FilterBar";
 import { StockRowItem, StockTable } from "./components/StockTable";
+import { fuzzyMatchScore } from "./lib/fuzzySearch";
 import {
   AnalyzeResponse,
+  DictionaryConfig,
+  GroupPlacement,
   PageSizeOption,
   SortDirection,
   SortKey,
@@ -19,11 +23,16 @@ export default function App() {
   const [selectedSuppliers, setSelectedSuppliers] = useState<string[]>([]);
   const [category, setCategory] = useState("");
   const [needsOrderOnly, setNeedsOrderOnly] = useState(true);
+  const [groupSimilar, setGroupSimilar] = useState(true);
+  const [groupPlacement, setGroupPlacement] = useState<GroupPlacement>("natural");
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const [coverMonths, setCoverMonths] = useState(1);
 
   const [recommendedQtyOverrides, setRecommendedQtyOverrides] = useState<
     Record<string, number>
   >({});
+  const [selectedItemNos, setSelectedItemNos] = useState<string[]>([]);
+  const [dictionaryModalOpen, setDictionaryModalOpen] = useState(false);
 
   const [sortKey, setSortKey] = useState<SortKey>("averageSales");
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
@@ -75,30 +84,104 @@ export default function App() {
 
   const filteredAndSortedItems = useMemo((): StockRowItem[] => {
     if (!data) return [];
-    const q = search.trim().toLowerCase();
+    const q = search.trim();
     const supplierSet = new Set(selectedSuppliers);
 
-    const filtered = data.items
-      .filter((item) => {
-        if (supplierSet.size > 0 && !supplierSet.has(item.supplier)) {
-          return false;
-        }
-        if (category && item.cat !== category) return false;
-        if (q) {
-          const matchesCode = item.itemNo.toLowerCase().includes(q);
-          const matchesDesc = item.description.toLowerCase().includes(q);
-          if (!matchesCode && !matchesDesc) return false;
-        }
-        return true;
-      })
-      .map((item) => ({
-        ...item,
-        recommendedQty:
-          recommendedQtyOverrides[item.itemNo] ??
-          Math.max(0, Math.round(item.averageSales - item.inStock)),
-      }));
+    const scoreMap = new Map<string, number>();
+    const directMatches = data.items.filter((item) => {
+      if (supplierSet.size > 0 && !supplierSet.has(item.supplier)) {
+        return false;
+      }
+      if (category && item.cat !== category) return false;
+      if (q) {
+        const s = fuzzyMatchScore(
+          q,
+          item.itemNo,
+          item.normalizedDescription,
+          item.description,
+          data.dictionary
+        );
+        scoreMap.set(item.itemNo, s);
+        if (s < 60) return false;
+      } else {
+        scoreMap.set(item.itemNo, 100);
+      }
+      return true;
+    });
 
-    return [...filtered].sort((a, b) => {
+    let visibleItems = directMatches;
+    if (groupSimilar) {
+      const matchedGroupIds = new Set(
+        directMatches
+          .map((it) => it.groupId)
+          .filter((gid): gid is string => Boolean(gid))
+      );
+      if (matchedGroupIds.size > 0) {
+        const directIds = new Set(directMatches.map((it) => it.itemNo));
+        const extraGroupMembers = data.items.filter(
+          (it) =>
+            !directIds.has(it.itemNo) &&
+            it.groupId !== null &&
+            matchedGroupIds.has(it.groupId)
+        );
+        visibleItems = [...directMatches, ...extraGroupMembers];
+      }
+    }
+
+    // Compute group-level Recommended Qty: assign total needed to the most-sold item, 0 to the rest
+    const groupAutoQty = new Map<string, number>();
+    if (groupSimilar) {
+      const byGroup = new Map<string, typeof visibleItems>();
+      for (const item of visibleItems) {
+        if (item.groupId && item.groupSize > 1) {
+          const arr = byGroup.get(item.groupId) ?? [];
+          arr.push(item);
+          byGroup.set(item.groupId, arr);
+        }
+      }
+      for (const members of byGroup.values()) {
+        if (members.length < 2) continue;
+        const totalAvg = members.reduce((acc, m) => acc + m.averageSales, 0);
+        const totalStock = members.reduce((acc, m) => acc + m.inStock, 0);
+        const totalRec = Math.max(0, Math.round(totalAvg - totalStock));
+
+        let topMember = members[0];
+        let topMonthlySum = topMember.monthlySales.reduce((a, b) => a + b, 0);
+        for (let idx = 1; idx < members.length; idx++) {
+          const candidate = members[idx];
+          const candMonthlySum = candidate.monthlySales.reduce((a, b) => a + b, 0);
+          if (
+            candidate.averageSales > topMember.averageSales ||
+            (candidate.averageSales === topMember.averageSales &&
+              candMonthlySum > topMonthlySum)
+          ) {
+            topMember = candidate;
+            topMonthlySum = candMonthlySum;
+          }
+        }
+
+        for (const m of members) {
+          groupAutoQty.set(m.itemNo, m.itemNo === topMember.itemNo ? totalRec : 0);
+        }
+      }
+    }
+
+    const rows: StockRowItem[] = visibleItems.map((item) => {
+      const defaultQty = groupAutoQty.has(item.itemNo)
+        ? (groupAutoQty.get(item.itemNo) ?? 0)
+        : Math.max(0, Math.round(item.averageSales - item.inStock));
+      return {
+        ...item,
+        recommendedQty: recommendedQtyOverrides[item.itemNo] ?? defaultQty,
+      };
+    });
+
+    return rows.sort((a, b) => {
+      if (q) {
+        const sA = scoreMap.get(a.itemNo) ?? 0;
+        const sB = scoreMap.get(b.itemNo) ?? 0;
+        if (sB !== sA) return sB - sA;
+      }
       const valA = a[sortKey];
       const valB = b[sortKey];
 
@@ -115,10 +198,48 @@ export default function App() {
     search,
     selectedSuppliers,
     category,
+    groupSimilar,
     recommendedQtyOverrides,
     sortKey,
     sortDir,
   ]);
+
+  const visibleGroupIds = useMemo(() => {
+    if (!groupSimilar) return [];
+    const counts = new Map<string, number>();
+    for (const item of filteredAndSortedItems) {
+      if (item.groupId && item.groupSize > 1) {
+        counts.set(item.groupId, (counts.get(item.groupId) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .filter(([, count]) => count > 1)
+      .map(([gid]) => gid);
+  }, [filteredAndSortedItems, groupSimilar]);
+
+  const allGroupsExpanded =
+    visibleGroupIds.length > 0 &&
+    visibleGroupIds.every((gid) => expandedGroups.has(gid));
+
+  const handleToggleGroupExpand = (groupId: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupId)) {
+        next.delete(groupId);
+      } else {
+        next.add(groupId);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleExpandAll = () => {
+    if (allGroupsExpanded) {
+      setExpandedGroups(new Set());
+    } else {
+      setExpandedGroups(new Set(visibleGroupIds));
+    }
+  };
 
   const handleSort = (key: SortKey) => {
     if (key === sortKey) {
@@ -131,6 +252,54 @@ export default function App() {
 
   const handleRecommendedQtyChange = (itemNo: string, qty: number) => {
     setRecommendedQtyOverrides((prev) => ({ ...prev, [itemNo]: qty }));
+  };
+
+  const handleToggleSelect = (itemNo: string) => {
+    setSelectedItemNos((prev) =>
+      prev.includes(itemNo)
+        ? prev.filter((id) => id !== itemNo)
+        : [...prev, itemNo]
+    );
+  };
+
+  const handleSaveDictionary = async (updated: DictionaryConfig) => {
+    const res = await fetch("/api/dictionary", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updated),
+    });
+    if (!res.ok) throw new Error("Failed to save dictionary");
+    await fetchStockData(uploadedFile, needsOrderOnly, coverMonths);
+  };
+
+  const handleGroupSelected = async () => {
+    if (selectedItemNos.length < 2) return;
+    try {
+      const res = await fetch("/api/grouping/always-group", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemNos: selectedItemNos }),
+      });
+      if (!res.ok) throw new Error("Failed to group selected items");
+      setSelectedItemNos([]);
+      await fetchStockData(uploadedFile, needsOrderOnly, coverMonths);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Grouping failed");
+    }
+  };
+
+  const handleSplitItem = async (itemNo: string, otherItemNos: string[]) => {
+    try {
+      const res = await fetch("/api/grouping/never-group", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemNo, otherItemNos }),
+      });
+      if (!res.ok) throw new Error("Failed to split item from group");
+      await fetchStockData(uploadedFile, needsOrderOnly, coverMonths);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Split failed");
+    }
   };
 
   const handleExportCsv = async () => {
@@ -162,7 +331,7 @@ export default function App() {
             ReOrder — Stock Replenishment
           </h1>
           <p className="text-sm text-gray-600">
-            Outlier-adjusted monthly sales average (1.5× IQR) vs. current stock
+            Outlier-adjusted monthly sales average (1.5× IQR) with dictionary fuzzy search & grouping
           </p>
         </div>
         {data && (
@@ -200,18 +369,37 @@ export default function App() {
         categories={data?.categories ?? []}
         needsOrderOnly={needsOrderOnly}
         onNeedsOrderOnlyChange={setNeedsOrderOnly}
+        groupSimilar={groupSimilar}
+        onGroupSimilarChange={(v) => {
+          setGroupSimilar(v);
+          setPage(1);
+        }}
+        groupPlacement={groupPlacement}
+        onGroupPlacementChange={(v) => {
+          setGroupPlacement(v);
+          setPage(1);
+        }}
+        groupCount={visibleGroupIds.length}
+        allGroupsExpanded={allGroupsExpanded}
+        onToggleExpandAll={handleToggleExpandAll}
         coverMonths={coverMonths}
         onCoverMonthsChange={setCoverMonths}
         onFileUpload={(file) => {
           setRecommendedQtyOverrides({});
+          setSelectedItemNos([]);
           setUploadedFile(file);
         }}
         onLoadDefault={() => {
           setRecommendedQtyOverrides({});
+          setSelectedItemNos([]);
           setUploadedFile(null);
           void fetchStockData(null, needsOrderOnly, coverMonths);
         }}
         onExportCsv={handleExportCsv}
+        onOpenDictionary={() => setDictionaryModalOpen(true)}
+        selectedCount={selectedItemNos.length}
+        onGroupSelected={handleGroupSelected}
+        onClearSelected={() => setSelectedItemNos([])}
         loading={loading}
         exportDisabled={filteredAndSortedItems.length === 0}
       />
@@ -240,8 +428,22 @@ export default function App() {
           sortKey={sortKey}
           sortDir={sortDir}
           onSort={handleSort}
+          groupSimilar={groupSimilar}
+          groupPlacement={groupPlacement}
+          expandedGroups={expandedGroups}
+          onToggleGroupExpand={handleToggleGroupExpand}
+          selectedItemNos={selectedItemNos}
+          onToggleSelect={handleToggleSelect}
+          onSplitItem={handleSplitItem}
         />
       )}
+
+      <DictionaryModal
+        open={dictionaryModalOpen}
+        onClose={() => setDictionaryModalOpen(false)}
+        dictionary={data?.dictionary ?? null}
+        onSave={handleSaveDictionary}
+      />
     </div>
   );
 }

@@ -6,6 +6,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from app.description_matcher import assign_similarity_groups, load_dictionary
+
 PERIOD_COLS = [
     "PERIOD 15",
     "PERIOD 16",
@@ -114,7 +116,24 @@ def analyze_stock(
             }
         )
 
-    items = [item for item in all_items if item["needsOrder"]] if needs_order_only else all_items
+    config = load_dictionary()
+    assign_similarity_groups(all_items, config)
+
+    if needs_order_only:
+        # Keep any item that needs ordering OR belongs to a group with an item needing ordering
+        groups_needing_order = {
+            item["groupId"]
+            for item in all_items
+            if item["needsOrder"] and item.get("groupId")
+        }
+        items = [
+            item
+            for item in all_items
+            if item["needsOrder"]
+            or (item.get("groupId") and item["groupId"] in groups_needing_order)
+        ]
+    else:
+        items = all_items
 
     return {
         "items": items,
@@ -122,6 +141,7 @@ def analyze_stock(
         "reorderCount": reorder_count,
         "suppliers": sorted(suppliers_set),
         "categories": sorted(categories_set),
+        "dictionary": config,
     }
 
 

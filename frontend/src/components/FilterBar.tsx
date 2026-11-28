@@ -8,6 +8,7 @@ import {
   ToggleSwitch,
 } from "flowbite-react";
 import { SupplierMultiSelect } from "./SupplierMultiSelect";
+import { GroupPlacement } from "../types/stock";
 
 interface FilterBarProps {
   search: string;
@@ -20,11 +21,22 @@ interface FilterBarProps {
   categories: string[];
   needsOrderOnly: boolean;
   onNeedsOrderOnlyChange: (value: boolean) => void;
+  groupSimilar: boolean;
+  onGroupSimilarChange: (value: boolean) => void;
+  groupPlacement: GroupPlacement;
+  onGroupPlacementChange: (value: GroupPlacement) => void;
+  groupCount: number;
+  allGroupsExpanded: boolean;
+  onToggleExpandAll: () => void;
   coverMonths: number;
   onCoverMonthsChange: (value: number) => void;
   onFileUpload: (file: File) => void;
   onLoadDefault: () => void;
   onExportCsv: () => void;
+  onOpenDictionary: () => void;
+  selectedCount: number;
+  onGroupSelected: () => void;
+  onClearSelected: () => void;
   loading: boolean;
   exportDisabled: boolean;
 }
@@ -40,11 +52,22 @@ export function FilterBar({
   categories,
   needsOrderOnly,
   onNeedsOrderOnlyChange,
+  groupSimilar,
+  onGroupSimilarChange,
+  groupPlacement,
+  onGroupPlacementChange,
+  groupCount,
+  allGroupsExpanded,
+  onToggleExpandAll,
   coverMonths,
   onCoverMonthsChange,
   onFileUpload,
   onLoadDefault,
   onExportCsv,
+  onOpenDictionary,
+  selectedCount,
+  onGroupSelected,
+  onClearSelected,
   loading,
   exportDisabled,
 }: FilterBarProps) {
@@ -76,10 +99,14 @@ export function FilterBar({
         </div>
 
         <div>
-          <Label htmlFor="search-input" value="Search Itemno / Desc" className="mb-1 block" />
+          <Label
+            htmlFor="search-input"
+            value="Fuzzy Search (Itemno / Desc)"
+            className="mb-1 block"
+          />
           <TextInput
             id="search-input"
-            placeholder="Filter by code or description..."
+            placeholder="e.g. logitec bk adaptor..."
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
           />
@@ -137,6 +164,60 @@ export function FilterBar({
             onChange={onNeedsOrderOnlyChange}
           />
         </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-3">
+        <div className="flex flex-wrap items-center gap-4">
+          <ToggleSwitch
+            checked={groupSimilar}
+            label="Group Similar Items"
+            onChange={onGroupSimilarChange}
+          />
+          {groupSimilar && (
+            <>
+              <Select
+                aria-label="Group ordering"
+                sizing="sm"
+                value={groupPlacement}
+                onChange={(e) =>
+                  onGroupPlacementChange(e.target.value as GroupPlacement)
+                }
+              >
+                <option value="natural">Natural order</option>
+                <option value="groups-first">Groups first</option>
+              </Select>
+              {groupCount > 0 && (
+                <Button size="xs" color="light" onClick={onToggleExpandAll}>
+                  {allGroupsExpanded
+                    ? "Collapse all"
+                    : `Expand all (${groupCount})`}
+                </Button>
+              )}
+            </>
+          )}
+          <Button size="xs" color="light" onClick={onOpenDictionary}>
+            Dictionary & Rules
+          </Button>
+        </div>
+
+        {selectedCount > 0 && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-gray-600">
+              {selectedCount} selected
+            </span>
+            <Button
+              size="xs"
+              color="success"
+              disabled={selectedCount < 2 || loading}
+              onClick={onGroupSelected}
+            >
+              Group These ({selectedCount})
+            </Button>
+            <Button size="xs" color="light" onClick={onClearSelected}>
+              Clear
+            </Button>
+          </div>
+        )}
       </div>
     </Card>
   );

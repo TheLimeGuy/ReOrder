@@ -34,7 +34,7 @@ def test_strict_supplier_no_fallback_and_cp1252_decode() -> None:
         '"PERIOD 19","PERIOD 20","MARGIN","IN STOCK","COST","SUPPLIER","IMPORT SUPPLIER",'
         '"LAST PURCHASED","LAST SOLD"\n'
         '"A1","WIDGET™ PRO","CAT1",5,5,5,5,5,5,25.0,2,100.0,"","IMPORT ONLY CO","01/01/2026","02/01/2026"\n'
-        '"A2","WIDGET STD","CAT2",5,5,5,5,5,5,25.0,10,100.0,"LOCAL SUP","","01/01/2026","02/01/2026"\n'
+        '"A2","OTHER ITEM","CAT2",5,5,5,5,5,5,25.0,10,100.0,"LOCAL SUP","","01/01/2026","02/01/2026"\n'
     )
     df = load_stock_dataframe(csv_text.encode("cp1252"))
     result = analyze_stock(df, needs_order_only=True, cover_months=1.0)
@@ -95,3 +95,14 @@ def test_api_analyze_and_export() -> None:
     assert data["reorderCount"] == 1
     assert data["items"][0]["averageSales"] == 4
     assert data["items"][0]["outlierIndices"] == [5]
+    assert "normalizedDescription" in data["items"][0]
+    assert "dictionary" in data
+
+
+def test_api_dictionary_endpoints() -> None:
+    client = TestClient(app)
+    res = client.get("/api/dictionary")
+    assert res.status_code == 200
+    cfg = res.json()
+    assert "synonyms" in cfg
+    assert cfg["synonyms"]["bk"] == "black"

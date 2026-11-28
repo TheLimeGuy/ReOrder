@@ -1,0 +1,199 @@
+from app.description_matcher import (
+    assign_similarity_groups,
+    load_dictionary,
+    normalize_for_search,
+)
+
+
+def test_dictionary_normalization_synonyms_and_typos() -> None:
+    cfg = load_dictionary()
+    norm = normalize_for_search("LOGITEC BK BT ADAPTOR TYPE-C", cfg)
+    assert norm == "logitech black bluetooth adapter usb-c"
+
+
+def test_same_size_flash_drives_group_but_different_sizes_and_sd_cards_never_merge() -> None:
+    cfg = load_dictionary()
+    items = [
+        {"itemNo": "FD8_A", "description": "8GB USB FLASH DRIVE BLACK"},
+        {"itemNo": "FD8_B", "description": "8GB FLASH DRIVE BLUE"},
+        {"itemNo": "FD16", "description": "16GB USB FLASH DRIVE"},
+        {"itemNo": "SD8", "description": "8GB SD CARD"},
+        {"itemNo": "CAB1M", "description": "HDMI CABLE 1M BLACK"},
+        {"itemNo": "CAB2M", "description": "HDMI CABLE 2M BLACK"},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    by_id = {it["itemNo"]: it for it in grouped}
+
+    # Same-size 8GB flash drives (different colors) group together
+    assert by_id["FD8_A"]["groupId"] is not None
+    assert by_id["FD8_A"]["groupId"] == by_id["FD8_B"]["groupId"]
+
+    # 8GB vs 16GB flash drives never group together
+    assert by_id["FD16"]["groupId"] is None
+
+    # 8GB SD card never groups with 8GB flash drive
+    assert by_id["SD8"]["groupId"] is None
+
+    # 1M vs 2M cables never group together
+    assert by_id["CAB1M"]["groupId"] is None
+    assert by_id["CAB2M"]["groupId"] is None
+
+
+def test_color_variants_group_together() -> None:
+    cfg = load_dictionary()
+    items = [
+        {"itemNo": "M1", "description": "LOGITECH M171 BLUE WIRELESS MICE"},
+        {"itemNo": "M2", "description": "LOGITECH M171 RED WIRELESS MOUSE"},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    assert grouped[0]["groupId"] is not None
+    assert grouped[0]["groupId"] == grouped[1]["groupId"]
+    assert grouped[0]["groupSize"] == 2
+
+
+def test_never_group_and_always_group_overrides() -> None:
+    cfg = load_dictionary()
+    cfg["neverGroup"] = [["FD8_A", "FD8_B"]]
+    cfg["alwaysGroup"] = [["X1", "X2"]]
+    items = [
+        {"itemNo": "FD8_A", "description": "8GB USB FLASH DRIVE BLACK"},
+        {"itemNo": "FD8_B", "description": "8GB USB FLASH DRIVE BLUE"},
+        {"itemNo": "X1", "description": "COMPLETELY DIFFERENT ITEM A"},
+        {"itemNo": "X2", "description": "UNRELATED PRODUCT B"},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    by_id = {it["itemNo"]: it for it in grouped}
+
+    assert by_id["FD8_A"]["groupId"] is None
+    assert by_id["FD8_B"]["groupId"] is None
+    assert by_id["X1"]["groupId"] is not None
+    assert by_id["X1"]["groupId"] == by_id["X2"]["groupId"]
+
+
+def test_different_brand_chargers_never_group_together() -> None:
+    cfg = load_dictionary()
+    items = [
+        {"itemNo": "PNA0902215", "description": "90W ACER POWER ADAPTOR FSP"},
+        {"itemNo": "PNA0902216", "description": "90W ASUS POWER ADAPTOR FSP"},
+        {"itemNo": "PNA0902217", "description": "90W DELL POWER ADAPTOR FSP"},
+        {"itemNo": "PNA0902218", "description": "90W HP POWER ADAPTOR FSP"},
+        {"itemNo": "PNA0902219", "description": "90W LENOVO POWER ADAPTOR FSP"},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    for item in grouped:
+        assert item["groupId"] is None
+
+
+def test_24_port_and_5_port_switches_never_group_but_itemno_in_desc_does() -> None:
+    cfg = load_dictionary()
+    items = [
+        {"itemNo": "GS1024", "description": "24 PORT GIGABIT SWITCH CUDY"},
+        {"itemNo": "GS105D", "description": "05 PORT GIGABIT SWITCH CUDY"},
+        {"itemNo": "GS105D-2", "description": "5 PORT GIGABIT SWITCH CUDY"},
+        {"itemNo": "SUP-123", "description": "ALTERNATIVE FOR GS1024 SWITCH"},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    by_id = {it["itemNo"]: it for it in grouped}
+
+    # 05 PORT and 5 PORT group together, but never with 24 PORT
+    assert by_id["GS105D"]["groupId"] is not None
+    assert by_id["GS105D"]["groupId"] == by_id["GS105D-2"]["groupId"]
+    assert by_id["GS1024"]["groupId"] != by_id["GS105D"]["groupId"]
+
+    # SUP-123 mentions GS1024 in description, so they always group
+    assert by_id["GS1024"]["groupId"] is not None
+    assert by_id["GS1024"]["groupId"] == by_id["SUP-123"]["groupId"]
+
+
+def test_pre_phrase_typos_punctuation_and_color_suffix_stripping() -> None:
+    cfg = load_dictionary()
+    assert normalize_for_search("1M USB TO LIGHTNINNG UGREEN CAB", cfg) == "1m usb-a to lightning ugreen cable"
+    assert normalize_for_search("2.4GHZ + BT RED UGREEN MOUSE", cfg) == "2.4ghz bluetooth red ugreen mouse"
+    assert normalize_for_search("CJIC42P-BK C4000 BLACK INK", cfg) == "sjic42p c4000 black ink"
+    assert normalize_for_search("SJIC42P-C C4000 CYAN INK", cfg) == "sjic42p c4000 cyan ink"
+
+
+def test_shade_and_compound_phrase_replacements_avoid_false_brands() -> None:
+    cfg = load_dictionary()
+    items = [
+        {"itemNo": "FIL1", "description": "PLA 1KG BLUE CREALITY FILAMENT"},
+        {"itemNo": "FIL2", "description": "PLA 1KG APPLE GREEN CREALITY FILAMENT"},
+        {"itemNo": "MDP1", "description": "UGREEN MINI DP TO HDMI 4K"},
+        {"itemNo": "MDP2", "description": "MINI DISPLAY PORT TO HDMI 4K UGREEN"},
+        {"itemNo": "DD1", "description": "64GB DUAL DRIVE TYPE C GREEN SANDISK"},
+        {"itemNo": "DD2", "description": "64GB DUAL DRIVE BLUE SANDISK"},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    by_id = {it["itemNo"]: it for it in grouped}
+
+    assert by_id["FIL1"]["groupId"] is not None
+    assert by_id["FIL1"]["groupId"] == by_id["FIL2"]["groupId"]
+    assert by_id["MDP1"]["groupId"] is not None
+    assert by_id["MDP1"]["groupId"] == by_id["MDP2"]["groupId"]
+    assert by_id["DD1"]["groupId"] is not None
+    assert by_id["DD1"]["groupId"] == by_id["DD2"]["groupId"]
+
+
+def test_model_sharing_allows_omitted_brand_or_modifier_but_blocks_generic_ram() -> None:
+    cfg = load_dictionary()
+    items = [
+        {"itemNo": "GI490C", "description": "490 CYAN INK BOTTLE"},
+        {"itemNo": "CGI490B", "description": "CANON 490 BLK INK BOTTLE"},
+        {"itemNo": "CX300B", "description": "ANTEC CX300 ATX BK CHASSIS"},
+        {"itemNo": "CX300W", "description": "ANTEC CHASSIS CX300 ATX ARGB WH"},
+        {"itemNo": "EXV48C", "description": "CANON IR CYAN C1325IF TONER"},
+        {"itemNo": "EXV48K", "description": "CANON IR BLACK TONER C1325IF/C1335IF"},
+        {"itemNo": "CPG445_1", "description": "CANON PG-445 XL BLK"},
+        {"itemNo": "CPG445_2", "description": "CANON 445 XL BLACK CARTRIDGE"},
+        {"itemNo": "RAM_GEN", "description": "DK DDR4 8GB 3200MHZ"},
+        {"itemNo": "RAM_ADA", "description": "DK DDR4 8GB 3200MHZ ADATA"},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    by_id = {it["itemNo"]: it for it in grouped}
+
+    assert by_id["GI490C"]["groupId"] is not None
+    assert by_id["GI490C"]["groupId"] == by_id["CGI490B"]["groupId"]
+    assert by_id["CX300B"]["groupId"] is not None
+    assert by_id["CX300B"]["groupId"] == by_id["CX300W"]["groupId"]
+    assert by_id["EXV48C"]["groupId"] is not None
+    assert by_id["EXV48C"]["groupId"] == by_id["EXV48K"]["groupId"]
+    assert by_id["CPG445_1"]["groupId"] is not None
+    assert by_id["CPG445_1"]["groupId"] == by_id["CPG445_2"]["groupId"]
+    assert by_id["RAM_GEN"]["groupId"] is None
+    assert by_id["RAM_ADA"]["groupId"] is None
+
+
+def test_printer_vs_consumables_itemno_in_desc_and_ug_prefix_hub() -> None:
+    cfg = load_dictionary()
+    items = [
+        {"itemNo": "L15150", "description": "L15150 ECO TANK 4-IN-1 A3/A4 PRINTER"},
+        {"itemNo": "C934591", "description": "EPSON L15150 MAINTENANCE BOX"},
+        {"itemNo": "T06C14A", "description": "112 BLACK INK BOTTLE EPSON (L15150)"},
+        {"itemNo": "T06C24A", "description": "112 CYAN INK BOTTLE EPSON (L15150)"},
+        {"itemNo": "HL1210W", "description": "BROTHER SINGLE FUNCTION MONO LASER"},
+        {"itemNo": "DR-1000", "description": "DRUM DCP1610W HL1210W MFC1910W"},
+        {"itemNo": "MC-G04", "description": "G4000 MAINTENANCE BOX CANON"},
+        {"itemNo": "CMC-G04", "description": "CANON MAINTENANCE BOX CARTRIDGE MC-G04"},
+        {"itemNo": "UG-USBC-30316", "description": "UG-4 PORT USB-C HUB"},
+        {"itemNo": "UG-USBC-70336", "description": "4 PORT USB C HUB UGREEN"},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    by_id = {it["itemNo"]: it for it in grouped}
+
+    # L15150 printer and maintenance box stay ungrouped; 112 ink bottles group with each other
+    assert by_id["L15150"]["groupId"] is None
+    assert by_id["C934591"]["groupId"] is None
+    assert by_id["T06C14A"]["groupId"] is not None
+    assert by_id["T06C14A"]["groupId"] == by_id["T06C24A"]["groupId"]
+
+    # Brother mono laser printer and drum unit stay ungrouped
+    assert by_id["HL1210W"]["groupId"] is None
+    assert by_id["DR-1000"]["groupId"] is None
+
+    # Maintenance box sharing itemNo in description still groups when types intersect
+    assert by_id["MC-G04"]["groupId"] is not None
+    assert by_id["MC-G04"]["groupId"] == by_id["CMC-G04"]["groupId"]
+
+    # UG-4 prefix expands to ugreen 4 so both hubs group together
+    assert by_id["UG-USBC-30316"]["groupId"] is not None
+    assert by_id["UG-USBC-30316"]["groupId"] == by_id["UG-USBC-70336"]["groupId"]
