@@ -1,0 +1,488 @@
+from __future__ import annotations
+
+import io
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.description_matcher import load_dictionary, match_catalog_to_supplier_items
+from app.xml_feeds import parse_xml_feed
+
+
+def test_parse_syntech_xml() -> None:
+    xml = b"""<?xml version="1.0"?>
+    <syntechstock>
+      <stock>
+        <product>
+          <sku>HD101-10115</sku>
+          <name>UGREEN HD101-10115 HDMI 4K Cable Male to Male 1m - Black</name>
+          <price>99.00</price>
+          <cptstock>2</cptstock>
+          <jhbstock>5</jhbstock>
+          <dbnstock>1</dbnstock>
+          <nextshipmenteta>2026-12-15</nextshipmenteta>
+          <url>https://www.syntech.co.za/p/hd101</url>
+        </product>
+      </stock>
+    </syntechstock>"""
+    supplier, items = parse_xml_feed(io.BytesIO(xml), "feedhandler.php.xml")
+    assert supplier == "Syntech"
+    assert len(items) == 1
+    assert items[0]["sku"] == "HD101-10115"
+    assert items[0]["stockQty"] == 8
+    assert items[0]["stockBreakdown"] == "CPT: 2, JHB: 5, DBN: 1"
+    assert items[0]["price"] == 99.0
+
+
+def test_parse_pinnacle_rct_and_asbis_xml() -> None:
+    pinnacle_xml = b"""<Pinnacle>
+      <PTH_XaltPL_Feed_SPMRH001>
+        <StockCode>LS1005G</StockCode>
+        <Brand>TP-Link</Brand>
+        <ProdName>TP-Link 5 Port Gigabit Switch</ProdName>
+        <ProdPriceExclVAT>195.50</ProdPriceExclVAT>
+        <ProdQty>12</ProdQty>
+        <ProdExternalURL>https://www.pinnacle.co.za/ls1005g</ProdExternalURL>
+      </PTH_XaltPL_Feed_SPMRH001>
+    </Pinnacle>"""
+    sup_p, items_p = parse_xml_feed(io.BytesIO(pinnacle_xml), "www.pinnacle.co.za.xml")
+    assert sup_p == "Pinnacle"
+    assert items_p[0]["stockQty"] == 12
+    assert items_p[0]["price"] == 195.5
+
+    rct_xml = b"""<CollectionOfProductDto>
+      <Value>
+        <ProductDto>
+          <Code>TP LS1005</Code>
+          <Title>TP-Link LiteWave 5-Port Fast Ethernet Desktop Switch</Title>
+          <SellingPrice>120.00</SellingPrice>
+          <OnHand>0</OnHand>
+          <ProductLine>TP-Link</ProductLine>
+          <VendorCode>LS1005</VendorCode>
+        </ProductDto>
+      </Value>
+    </CollectionOfProductDto>"""
+    sup_r, items_r = parse_xml_feed(io.BytesIO(rct_xml), "Products.xml")
+    assert sup_r == "Rectron"
+    assert items_r[0]["stockQty"] == 0
+    assert items_r[0]["vendorCode"] == "LS1005"
+
+    asbis_xml = b"""<ProductCatalog>
+      <Product>
+        <ProductCode>MHFF4ZE/A</ProductCode>
+        <Vendor>APPLE</Vendor>
+        <ProductDescription>13-inch MacBook Neo A18 Pro 8GB 256GB</ProductDescription>
+        <ProductCard>https://content.it4profit.com/item</ProductCard>
+      </Product>
+    </ProductCatalog>"""
+    sup_a, items_a = parse_xml_feed(io.BytesIO(asbis_xml), "itemList.xml")
+    assert sup_a == "Asbis"
+    assert items_a[0]["stockQty"] is None
+    assert items_a[0]["price"] is None
+
+
+def test_cross_catalog_matching_exact_ugreen_apple_and_fuzzy() -> None:
+    config = load_dictionary()
+    catalog = [
+        {
+            "itemNo": "UG-HDMI-10115",
+            "description": "HDMI M TO M 1 METER UGREEN",
+            "supplier": "SYNTECH",
+            "cost": 120.0,
+        },
+        {
+            "itemNo": "ZAMHFF4ZEA",
+            "description": "13-INCH MACBOOK NEO A18 PRO 8GB 256GB",
+            "supplier": "ASBIS AFRICA (PTY) LTD",
+            "cost": 15000.0,
+        },
+        {
+            "itemNo": "HSC404U26Z1-4GB",
+            "description": "DK DDR4 4GB 2666MHZ HIKSEMI",
+            "supplier": "SYNTECH",
+            "cost": 250.0,
+        },
+        {
+            "itemNo": "TL-LS1005G",
+            "description": "05 PORT GIGABIT SWITCH TP-LINK",
+            "supplier": "PINNACLE MICRO",
+            "cost": 220.0,
+        },
+    ]
+    supplier_items = [
+        {
+            "supplierName": "Syntech",
+            "sku": "HD101-10115",
+            "vendorCode": "HD101-10115",
+            "brand": None,
+            "description": "UGREEN HD101-10115 HDMI 4K Cable Male to Male 1m - Black",
+            "price": 99.0,
+            "stockQty": 8,
+            "stockBreakdown": "CPT: 2, JHB: 5, DBN: 1",
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Asbis",
+            "sku": "MHFF4ZE/A",
+            "vendorCode": "MHFF4ZE/A",
+            "brand": "APPLE",
+            "description": "13-inch MacBook Neo A18 Pro 8GB 256GB",
+            "price": None,
+            "stockQty": None,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Syntech",
+            "sku": "HSC404U26Z1-4G",
+            "vendorCode": "HSC404U26Z1-4G",
+            "brand": None,
+            "description": "Hiksemi Hiker 4GB DDR4 2666MHz Desktop Memory",
+            "price": 210.0,
+            "stockQty": 0,
+            "stockBreakdown": "CPT: 0, JHB: 0, DBN: 0",
+            "eta": "2026-12-20",
+            "url": None,
+        },
+        {
+            "supplierName": "Pinnacle",
+            "sku": "TL-SG105E",
+            "vendorCode": "TL-SG105E",
+            "brand": "TP-Link",
+            "description": "TP-Link 5 Port Gigabit Smart Switch",
+            "price": 350.0,
+            "stockQty": 10,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+    ]
+
+    match_catalog_to_supplier_items(catalog, supplier_items, config)
+
+    assert len(catalog[0]["supplierMatches"]) == 1
+    assert catalog[0]["supplierMatches"][0]["sku"] == "HD101-10115"
+    assert catalog[0]["supplierMatches"][0]["priceRelation"] == "cheaper"
+
+    assert len(catalog[1]["supplierMatches"]) == 1
+    assert catalog[1]["supplierMatches"][0]["sku"] == "MHFF4ZE/A"
+
+    assert len(catalog[2]["supplierMatches"]) == 1
+    assert catalog[2]["supplierMatches"][0]["sku"] == "HSC404U26Z1-4G"
+    assert catalog[2]["supplierMatches"][0]["stockQty"] == 0
+
+    # TL-LS1005G (unmanaged) must NOT false-positive with TL-SG105E (smart switch)
+    assert catalog[3]["supplierMatches"] == []
+
+
+def test_cross_brand_alternatives_for_power_adapter() -> None:
+    config = load_dictionary()
+    catalog = [
+        {
+            "itemNo": "900097",
+            "description": "65W TYPE-C POWER ADAPTER PORT",
+            "supplier": "SYNTECH",
+            "cost": 350.0,
+        }
+    ]
+    supplier_items = [
+        {
+            "supplierName": "Syntech",
+            "sku": "WX-WC105",
+            "vendorCode": "WX-WC105",
+            "brand": "WINX",
+            "description": "WINX POWER Pro Type-C 65W GaN Wall Charger",
+            "price": 273.0,
+            "stockQty": 240,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Syntech",
+            "sku": "FSP065-A1MP3",
+            "vendorCode": "FSP065-A1MP3",
+            "brand": "FSP",
+            "description": "FSP 65W PD 2-Prong USB Type-C Power Adapter",
+            "price": 432.0,
+            "stockQty": 78,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Rectron",
+            "sku": "AOC-AG326UZD",
+            "vendorCode": "AOC-AG326UZD",
+            "brand": "AOC",
+            "description": "AOC AG326UZD AGON 31.5 inch 4K OLED UHD 240Hz USB-C 65W Monitor",
+            "price": 15999.0,
+            "stockQty": 9,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Rectron",
+            "sku": "LENOVO 40AW150BEU",
+            "vendorCode": "40AW150BEU",
+            "brand": "LENOVO",
+            "description": "LENOVO Multi-port USB-C 150W GaN Charger Black 3 x USB-C port 140W Max C3 65W Max",
+            "price": 1199.0,
+            "stockQty": 5,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+    ]
+
+    match_catalog_to_supplier_items(catalog, supplier_items, config)
+    matched_skus = {m["sku"]: m for m in catalog[0]["supplierMatches"]}
+    assert "WX-WC105" in matched_skus
+    assert matched_skus["WX-WC105"]["matchType"] == "alternative"
+    assert matched_skus["WX-WC105"]["priceRelation"] == "cheaper"
+    assert "FSP065-A1MP3" in matched_skus
+    assert matched_skus["FSP065-A1MP3"]["matchType"] == "alternative"
+    assert matched_skus["FSP065-A1MP3"]["priceRelation"] == "higher"
+    assert "AOC-AG326UZD" not in matched_skus
+    assert "LENOVO 40AW150BEU" not in matched_skus
+
+
+def test_cross_brand_alternatives_block_connector_and_direction_mismatches() -> None:
+    config = load_dictionary()
+    catalog = [
+        {
+            "itemNo": "HD101-10129",
+            "description": "HDMI 2M 4K CABLE UGREEN",
+            "supplier": "SYNTECH",
+            "cost": 150.0,
+        },
+        {
+            "itemNo": "UG-HDMI-40253",
+            "description": "HDMI TO VGA NO AUDIO UGREEN",
+            "supplier": "SYNTECH",
+            "cost": 150.0,
+        },
+    ]
+    supplier_items = [
+        {
+            "supplierName": "Syntech",
+            "sku": "DP101-10202",
+            "vendorCode": "DP101-10202",
+            "brand": "UGREEN",
+            "description": "UGREEN DP101 DisplayPort to 4K HDMI Cable 2m",
+            "price": 163.0,
+            "stockQty": 134,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Syntech",
+            "sku": "GAPHVA",
+            "vendorCode": "GAPHVA",
+            "brand": "GIZZU",
+            "description": "Gizzu 1080P HDMI to VGA Adapter with Audio",
+            "price": 27.0,
+            "stockQty": 300,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Syntech",
+            "sku": "GAPVHA",
+            "vendorCode": "GAPVHA",
+            "brand": "GIZZU",
+            "description": "Gizzu 1080P VGA to HDMI Adapter with Audio",
+            "price": 46.0,
+            "stockQty": 256,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+    ]
+
+    match_catalog_to_supplier_items(catalog, supplier_items, config)
+    assert catalog[0]["supplierMatches"] == []
+    matched_vga = {m["sku"] for m in catalog[1]["supplierMatches"]}
+    assert "GAPHVA" in matched_vga
+    assert "GAPVHA" not in matched_vga
+
+
+def test_cross_brand_alternatives_monitors_cables_ssds_and_flash_drives() -> None:
+    config = load_dictionary()
+    catalog = [
+        {
+            "itemNo": "SE2725HM",
+            "description": '27" FHD 100HZ DELL MONITOR',
+            "supplier": "PC WORX",
+            "cost": 1889.97,
+        },
+        {
+            "itemNo": "BNF-CAT6-0701K20",
+            "description": "20M CAT 6 CABLE BENFEI ROUND",
+            "supplier": "SYNTECH",
+            "cost": 120.0,
+        },
+        {
+            "itemNo": "LU202W032GG4",
+            "description": "32GB USB2 TRANSMEMORY KIOXIA",
+            "supplier": "SYNTECH",
+            "cost": 80.0,
+        },
+        {
+            "itemNo": "CT1000BX500SSD1",
+            "description": '2.5" 1TB CRUCIAL BX500 SSD',
+            "supplier": "SYNTECH",
+            "cost": 950.0,
+        },
+    ]
+    supplier_items = [
+        {
+            "supplierName": "Rectron",
+            "sku": "AOC-27E40L",
+            "vendorCode": "AOC-27E40L",
+            "brand": "AOC",
+            "description": "AOC-27E40L E40 Monitor|27 Inch|0.5ms MPRT|IPS|1920*1080 144Hz|300nits|HDMI+DP",
+            "price": 1799.0,
+            "stockQty": 12,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Pinnacle",
+            "sku": "HP-27-QHD",
+            "vendorCode": "HP-27-QHD",
+            "brand": "HP",
+            "description": 'HP 27" QHD 144Hz IPS Monitor',
+            "price": 3200.0,
+            "stockQty": 5,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Pinnacle",
+            "sku": "LB-CAT6-20M",
+            "vendorCode": "LB-CAT6-20M",
+            "brand": "LINKBASIC",
+            "description": "Linkbasic 20m Cat6 UTP Patch Lead Grey",
+            "price": 95.0,
+            "stockQty": 25,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Syntech",
+            "sku": "SD-32GB-FD",
+            "vendorCode": "SD-32GB-FD",
+            "brand": "SANDISK",
+            "description": "SanDisk 32GB USB 2.0 Flash Drive Black",
+            "price": 75.0,
+            "stockQty": 40,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Syntech",
+            "sku": "SD-64GB-FD",
+            "vendorCode": "SD-64GB-FD",
+            "brand": "SANDISK",
+            "description": "SanDisk 64GB USB 2.0 Flash Drive Black",
+            "price": 110.0,
+            "stockQty": 40,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Syntech",
+            "sku": "KIN-1TB-25",
+            "vendorCode": "KIN-1TB-25",
+            "brand": "KINGSTON",
+            "description": "Kingston A400 2.5 inch 1TB SATA Solid State Drive 500MB/s",
+            "price": 899.0,
+            "stockQty": 15,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Syntech",
+            "sku": "KIN-500GB-25",
+            "vendorCode": "KIN-500GB-25",
+            "brand": "KINGSTON",
+            "description": "Kingston A400 2.5 inch 500GB SATA Solid State Drive",
+            "price": 599.0,
+            "stockQty": 15,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+    ]
+
+    match_catalog_to_supplier_items(catalog, supplier_items, config)
+
+    mon_skus = {m["sku"] for m in catalog[0]["supplierMatches"]}
+    assert "AOC-27E40L" in mon_skus
+    assert "HP-27-QHD" not in mon_skus
+
+    cab_skus = {m["sku"] for m in catalog[1]["supplierMatches"]}
+    assert "LB-CAT6-20M" in cab_skus
+
+    fd_skus = {m["sku"] for m in catalog[2]["supplierMatches"]}
+    assert "SD-32GB-FD" in fd_skus
+    assert "SD-64GB-FD" not in fd_skus
+
+    ssd_skus = {m["sku"] for m in catalog[3]["supplierMatches"]}
+    assert "KIN-1TB-25" in ssd_skus
+    assert "KIN-500GB-25" not in ssd_skus
+
+
+def test_cross_brand_alternatives_2m_hdmi_with_ethernet() -> None:
+    config = load_dictionary()
+    catalog = [
+        {
+            "itemNo": "HD101-10129",
+            "description": "HDMI 2M 4K CABLE UGREEN",
+            "supplier": "SYNTECH",
+            "cost": 55.0,
+        }
+    ]
+    supplier_items = [
+        {
+            "supplierName": "Pinnacle",
+            "sku": "2L-7D02H-1",
+            "vendorCode": "2L-7D02H-1",
+            "brand": "ATEN",
+            "description": "Aten 2M High Speed True 4K HDMI Cable with Ethernet",
+            "price": 60.0,
+            "stockQty": 82,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Rectron",
+            "sku": "2L-7D02H-1",
+            "vendorCode": "2L-7D02H-1",
+            "brand": "ATEN",
+            "description": "2 m High Speed True 4K HDMI Cable with Ethernet",
+            "price": 58.0,
+            "stockQty": 1000,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+    ]
+
+    match_catalog_to_supplier_items(catalog, supplier_items, config)
+    matched = [m for m in catalog[0]["supplierMatches"] if m["matchType"] == "alternative"]
+    assert len(matched) == 2

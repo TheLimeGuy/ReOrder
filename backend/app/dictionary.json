@@ -59,7 +59,26 @@
     "cl-446": "446",
     "3.0": "3",
     "2.4": "2.4ghz",
-    "clr": "colour"
+    "clr": "colour",
+    "ug": "ugreen",
+    "org": "original",
+    "enclosures": "enclosure",
+    "unshield": "unshielded",
+    "braid": "braided",
+    "2in1": "2-in-1",
+    "dvdrw": "dvd-rw",
+    "so-dimm": "sodimm",
+    "udimm": "desktop",
+    "logi": "logitech",
+    "cordless": "wireless",
+    "mups": "ups",
+    "transmemory": "flashdrive",
+    "usb2": "usb 2",
+    "1440p": "qhd",
+    "2160p": "4k",
+    "uhd": "4k",
+    "corded": "wired",
+    "pci-e": "pcie"
   },
   "typos": {
     "logitec": "logitech",
@@ -85,7 +104,11 @@
     "lc-40": "gi-40",
     "cl-40": "gi-40",
     "gl-40": "gi-40",
-    "7-150u": "u7-150"
+    "7-150u": "u7-150",
+    "hyniz": "hynix",
+    "expertb": "expertbook",
+    "xpbook": "expertbook",
+    "offlineups": "offline ups"
   },
   "phraseReplacements": {
     "type c": "usb-c",
@@ -151,7 +174,34 @@
     "dual drive usb-c": "dual-drive",
     "dual usb/c": "dual-drive",
     "dual usb-c": "dual-drive",
-    "dual drive": "dual-drive"
+    "dual drive": "dual-drive",
+    "3 in 1": "3-in-1",
+    "so dimm": "sodimm",
+    "deskset": "keyboard mouse combo",
+    "keyboard combo": "keyboard mouse combo",
+    "keyboard and mouse": "keyboard mouse combo",
+    "kb and mouse": "keyboard mouse combo",
+    "access point": "access-point",
+    "office 365": "microsoft 365",
+    "fast ethernet": "10/100",
+    "with ethernet support": "hec",
+    "with ethernet": "hec",
+    "cat 6": "cat6",
+    "cat 5e": "cat5e",
+    "cat 5": "cat5",
+    "patch lead": "cable",
+    "patch cord": "cable",
+    "wall charger": "adapter",
+    "power supply": "adapter",
+    "solid state drive": "ssd",
+    "mini ups": "ups",
+    "usb 2.0": "usb 2",
+    "1920*1080": "fhd",
+    "1920x1080": "fhd",
+    "2560*1440": "qhd",
+    "2560x1440": "qhd",
+    "3840*2160": "4k",
+    "3840x2160": "4k"
   },
   "ignoredForGrouping": [
     "black",
@@ -173,16 +223,22 @@
     "onyx",
     "lavender",
     "gaming",
-    "300d"
+    "300d",
+    "hiker",
+    "olive",
+    "azura",
+    "saphir"
   ],
   "sizePattern": "^\\.?\\d+(?:\\.\\d+)?(?:[-x]\\d+(?:\\.\\d+)?)?(?:mb|gb|tb|m|cm|mm|w|v|mah|\")$",
   "exclusiveTypes": [
     [
       "sd",
       "sdcard",
-      "microsd",
       "sdhc",
-      "sdxc",
+      "sdxc"
+    ],
+    [
+      "microsd",
       "tf"
     ],
     [
@@ -198,8 +254,12 @@
       "hdd"
     ],
     [
-      "ddr3",
-      "ddr4",
+      "ddr3"
+    ],
+    [
+      "ddr4"
+    ],
+    [
       "ddr5"
     ],
     [
@@ -346,6 +406,27 @@
     ],
     [
       "kryonaut"
+    ],
+    [
+      "monitor"
+    ],
+    [
+      "ups"
+    ],
+    [
+      "lock"
+    ],
+    [
+      "stylus"
+    ],
+    [
+      "pcie"
+    ],
+    [
+      "access-point"
+    ],
+    [
+      "controller"
     ]
   ],
   "strictTypes": [
@@ -388,6 +469,21 @@
     [
       "wireless",
       "2.4ghz"
+    ],
+    [
+      "bluetooth"
+    ],
+    [
+      "external",
+      "pocket",
+      "portable"
+    ],
+    [
+      "nvme",
+      "m.2"
+    ],
+    [
+      "business"
     ],
     [
       "usb-c"
@@ -448,6 +544,15 @@
     ],
     [
       "clock"
+    ],
+    [
+      "smart"
+    ],
+    [
+      "managed"
+    ],
+    [
+      "unmanaged"
     ]
   ],
   "brandTokens": [
@@ -552,7 +657,16 @@
     "wd",
     "winx",
     "xiaomi",
-    "zyxel"
+    "zyxel",
+    "aten",
+    "connex",
+    "fellowes",
+    "hynix",
+    "kingspec",
+    "linkqnet",
+    "mecer",
+    "pny",
+    "rct"
   ],
   "neverGroup": [
     [
@@ -768,5 +882,19 @@
       "R-LM240-BKDMMC-1"
     ]
   ],
-  "alwaysGroup": []
+  "alwaysGroup": [
+    [
+      "DC-GA",
+      "DP-MCAL-GA"
+    ],
+    [
+      "LOGITECH V220",
+      "LOGI MK220 920-003161"
+    ],
+    [
+      "QQ2-01403",
+      "FPP-M365-PERSONAL-V1",
+      "EP2-32403"
+    ]
+  ]
 }
