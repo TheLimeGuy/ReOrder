@@ -1,3 +1,6 @@
+import io
+import zipfile
+
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -5,6 +8,7 @@ from app.reorder import (
     analyze_stock,
     compute_outlier_adjusted_average,
     export_reorder_csv,
+    export_reorder_zip,
     load_stock_dataframe,
 )
 
@@ -67,14 +71,85 @@ def test_export_csv_has_requested_columns() -> None:
                 "margin": 20.0,
                 "lastPurchased": "01/01/2026",
                 "lastSold": "02/01/2026",
-            }
+            },
+            {
+                "itemNo": "A2",
+                "recommendedQty": 0,
+                "supplier": "ACME",
+                "cost": 25.0,
+            },
+            {
+                "itemNo": "A3",
+                "recommendedQty": 2,
+                "supplier": "ACME",
+                "cost": None,
+            },
         ]
     )
-    header = csv_out.splitlines()[0]
-    assert (
-        header
-        == "Itemno,Desc,Recommended Qty,In Stock,Average Sales,Supplier,Cat,Cost,Margin,Last Purchased,Last Sold"
-    )
+    lines = csv_out.splitlines()
+    assert lines[0] == "Item Number,Quantity,Unit Price"
+    assert lines[1] == "A1,3,10.5"
+    assert lines[2] == "A3,2,0.0"
+    assert len(lines) == 3
+
+
+def test_export_zip_groups_by_supplier_and_excludes_zero_qty() -> None:
+    payload = [
+        {"itemNo": "A1", "recommendedQty": 3, "supplier": "ACME", "cost": 10.5},
+        {"itemNo": "A2", "recommendedQty": 0, "supplier": "ZERO ONLY SUP", "cost": 5.0},
+        {"itemNo": "ALT-1", "recommendedQty": 4, "supplier": "Syntech/Alt", "cost": 0},
+    ]
+    zip_bytes = export_reorder_zip(payload)
+    with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+        names = sorted(zf.namelist())
+        assert names == ["ACME.csv", "Syntech_Alt.csv"]
+        acme_lines = zf.read("ACME.csv").decode("utf-8").splitlines()
+        assert acme_lines == ["Item Number,Quantity,Unit Price", "A1,3,10.5"]
+        alt_lines = zf.read("Syntech_Alt.csv").decode("utf-8").splitlines()
+        assert alt_lines == ["Item Number,Quantity,Unit Price", "ALT-1,4,0"]
+
+    client = TestClient(app)
+    res = client.post("/api/export", json={"items": payload})
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "application/zip"
+    assert 'filename="reorder-export.zip"' in res.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(res.content), "r") as zf:
+        assert sorted(zf.namelist()) == ["ACME.csv", "Syntech_Alt.csv"]
+
+
+def test_export_zip_groups_like_suppliers() -> None:
+    payload = [
+        {"itemNo": "S1", "recommendedQty": 1, "supplier": "SYNTECH DISTRIBUTION (PTY) LTD", "cost": 10},
+        {"itemNo": "S2", "recommendedQty": 2, "supplier": "SYNTECH DISTRIBUTION CONSIGNMENT", "cost": 20},
+        {"itemNo": "S3", "recommendedQty": 3, "supplier": "Syntech", "cost": 30},
+        {"itemNo": "N1", "recommendedQty": 1, "supplier": "SONIC INFORMED (PTY) LTD", "cost": 15},
+        {"itemNo": "N2", "recommendedQty": 2, "supplier": "SONIC INFORMED", "cost": 25},
+        {"itemNo": "T1", "recommendedQty": 1, "supplier": "TUDOR TECH", "cost": 5},
+        {"itemNo": "T2", "recommendedQty": 1, "supplier": "TUDORTECH", "cost": 6},
+    ]
+    zip_bytes = export_reorder_zip(payload)
+    with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+        names = sorted(zf.namelist())
+        assert names == ["SONIC INFORMED.csv", "SYNTECH.csv", "TUDORTECH.csv"]
+        syntech_lines = zf.read("SYNTECH.csv").decode("utf-8").splitlines()
+        assert syntech_lines == [
+            "Item Number,Quantity,Unit Price",
+            "S1,1,10.0",
+            "S2,2,20.0",
+            "S3,3,30.0",
+        ]
+        sonic_lines = zf.read("SONIC INFORMED.csv").decode("utf-8").splitlines()
+        assert sonic_lines == [
+            "Item Number,Quantity,Unit Price",
+            "N1,1,15.0",
+            "N2,2,25.0",
+        ]
+        tudor_lines = zf.read("TUDORTECH.csv").decode("utf-8").splitlines()
+        assert tudor_lines == [
+            "Item Number,Quantity,Unit Price",
+            "T1,1,5.0",
+            "T2,1,6.0",
+        ]
 
 
 def test_api_analyze_and_export() -> None:
