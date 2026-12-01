@@ -34,6 +34,8 @@ interface FilterBarProps {
   onLoadDefault: () => void;
   onExportCsv: () => void;
   onOpenDictionary: () => void;
+  onOpenImportSupplier: () => void;
+  loadedFeedCount: number;
   loading: boolean;
   exportDisabled: boolean;
 }
@@ -62,6 +64,8 @@ export function FilterBar({
   onLoadDefault,
   onExportCsv,
   onOpenDictionary,
+  onOpenImportSupplier,
+  loadedFeedCount,
   loading,
   exportDisabled,
 }: FilterBarProps) {
@@ -196,6 +200,9 @@ export function FilterBar({
           )}
           <Button size="xs" color="light" onClick={onOpenDictionary}>
             Dictionary & Rules
+          </Button>
+          <Button size="xs" color="light" onClick={onOpenImportSupplier}>
+            Import supplier products{loadedFeedCount > 0 ? ` (${loadedFeedCount})` : ""}
           </Button>
         </div>
       </div>

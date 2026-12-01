@@ -2,7 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Spinner } from "flowbite-react";
 import { DictionaryModal } from "./components/DictionaryModal";
 import { FilterBar } from "./components/FilterBar";
-import { StockRowItem, StockTable } from "./components/StockTable";
+import { ImportSupplierProductsModal } from "./components/ImportSupplierProductsModal";
+import {
+  buildSupplierTags,
+  getAltOverrideKey,
+  isAsbisMatch,
+  StockRowItem,
+  StockTable,
+} from "./components/StockTable";
 import { fuzzyMatchScore } from "./lib/fuzzySearch";
 import {
   AnalyzeResponse,
@@ -26,12 +33,19 @@ export default function App() {
   const [groupSimilar, setGroupSimilar] = useState(true);
   const [groupPlacement, setGroupPlacement] = useState<GroupPlacement>("natural");
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
+  const [expandedSupplierItems, setExpandedSupplierItems] = useState<Set<string>>(
+    () => new Set()
+  );
   const [coverMonths, setCoverMonths] = useState(1);
 
   const [recommendedQtyOverrides, setRecommendedQtyOverrides] = useState<
     Record<string, number>
   >({});
+  const [altQtyOverrides, setAltQtyOverrides] = useState<
+    Record<string, number>
+  >({});
   const [dictionaryModalOpen, setDictionaryModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
   const [sortKey, setSortKey] = useState<SortKey>("averageSales");
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
@@ -223,17 +237,26 @@ export default function App() {
     visibleGroupIds.length > 0 &&
     visibleGroupIds.every((gid) => expandedGroups.has(gid));
 
-  const handleToggleGroupExpand = (groupId: string) => {
-    setExpandedGroups((prev) => {
+  const toggleSetKey = (
+    setter: React.Dispatch<React.SetStateAction<Set<string>>>,
+    key: string
+  ) => {
+    setter((prev) => {
       const next = new Set(prev);
-      if (next.has(groupId)) {
-        next.delete(groupId);
+      if (next.has(key)) {
+        next.delete(key);
       } else {
-        next.add(groupId);
+        next.add(key);
       }
       return next;
     });
   };
+
+  const handleToggleGroupExpand = (groupId: string) =>
+    toggleSetKey(setExpandedGroups, groupId);
+
+  const handleToggleSupplierExpand = (itemNo: string) =>
+    toggleSetKey(setExpandedSupplierItems, itemNo);
 
   const handleToggleExpandAll = () => {
     if (allGroupsExpanded) {
@@ -254,6 +277,10 @@ export default function App() {
 
   const handleRecommendedQtyChange = (itemNo: string, qty: number) => {
     setRecommendedQtyOverrides((prev) => ({ ...prev, [itemNo]: qty }));
+  };
+
+  const handleAltRecommendedQtyChange = (altKey: string, qty: number) => {
+    setAltQtyOverrides((prev) => ({ ...prev, [altKey]: qty }));
   };
 
   const handleSaveDictionary = async (updated: DictionaryConfig) => {
@@ -283,10 +310,58 @@ export default function App() {
   const handleExportCsv = async () => {
     if (filteredAndSortedItems.length === 0) return;
     try {
+      const exportItems: StockRowItem[] = [];
+      for (const item of filteredAndSortedItems) {
+        const { isOutOfStockAtSupplier, sortedAlternatives } = buildSupplierTags(
+          item.supplierMatches,
+          item.cost
+        );
+        const bestAlternative =
+          isOutOfStockAtSupplier && sortedAlternatives.length > 0
+            ? sortedAlternatives.find(
+                (m) => m.stockQty !== null && m.stockQty > 0
+              ) ??
+              sortedAlternatives.find((m) => isAsbisMatch(m)) ??
+              null
+            : null;
+
+        exportItems.push(
+          isOutOfStockAtSupplier ? { ...item, recommendedQty: 0 } : item
+        );
+
+        for (const alt of sortedAlternatives) {
+          const isInStock = alt.stockQty !== null && alt.stockQty > 0;
+          if (!isInStock && !isAsbisMatch(alt)) continue;
+          const isBest = Boolean(
+            isOutOfStockAtSupplier &&
+              bestAlternative &&
+              alt.supplierName === bestAlternative.supplierName &&
+              alt.sku === bestAlternative.sku &&
+              item.recommendedQty > 0
+          );
+          const autoQty = isBest ? item.recommendedQty : 0;
+          const altQty =
+            altQtyOverrides[getAltOverrideKey(item.itemNo, alt)] ?? autoQty;
+          if (altQty > 0) {
+            exportItems.push({
+              ...item,
+              itemNo: alt.sku,
+              description: alt.description,
+              recommendedQty: altQty,
+              inStock: 0,
+              supplier: alt.supplierName,
+              cost: alt.price ?? item.cost,
+              lastPurchased: "",
+              lastSold: "",
+            });
+          }
+        }
+      }
+
       const response = await fetch("/api/export", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items: filteredAndSortedItems }),
+        body: JSON.stringify({ items: exportItems }),
       });
       if (!response.ok) throw new Error("Failed to export CSV");
       const blob = await response.blob();
@@ -373,6 +448,8 @@ export default function App() {
         }}
         onExportCsv={handleExportCsv}
         onOpenDictionary={() => setDictionaryModalOpen(true)}
+        onOpenImportSupplier={() => setImportModalOpen(true)}
+        loadedFeedCount={data?.loadedFeeds?.length ?? 0}
         loading={loading}
         exportDisabled={filteredAndSortedItems.length === 0}
       />
@@ -405,7 +482,12 @@ export default function App() {
           groupPlacement={groupPlacement}
           expandedGroups={expandedGroups}
           onToggleGroupExpand={handleToggleGroupExpand}
+          expandedSupplierItems={expandedSupplierItems}
+          onToggleSupplierExpand={handleToggleSupplierExpand}
           onSplitItem={handleSplitItem}
+          hasSupplierFeeds={(data?.loadedFeeds?.length ?? 0) > 0}
+          altQtyOverrides={altQtyOverrides}
+          onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
         />
       )}
 
@@ -414,6 +496,15 @@ export default function App() {
         onClose={() => setDictionaryModalOpen(false)}
         dictionary={data?.dictionary ?? null}
         onSave={handleSaveDictionary}
+      />
+
+      <ImportSupplierProductsModal
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        feeds={data?.loadedFeeds ?? []}
+        onFeedsUpdated={() =>
+          void fetchStockData(uploadedFile, needsOrderOnly, coverMonths)
+        }
       />
     </div>
   );
