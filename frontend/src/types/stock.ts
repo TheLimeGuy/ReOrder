@@ -1,3 +1,28 @@
+export interface SupplierMatch {
+  supplierName: string;
+  sku: string;
+  description: string;
+  price: number | null;
+  stockQty: number | null;
+  stockBreakdown: string | null;
+  eta: string | null;
+  url: string | null;
+  matchType: "exact" | "fuzzy" | "alternative";
+  matchScore: number;
+  priceRelation: "cheaper" | "higher" | "equal" | "unknown";
+  isPrimarySupplier: boolean;
+}
+
+export interface XmlFeedSummary {
+  feedId: string;
+  name: string;
+  supplierName: string;
+  source: "local" | "upload" | "url";
+  itemCount: number;
+  hasStock: boolean;
+  hasPrice: boolean;
+}
+
 export interface StockItem {
   itemNo: string;
   description: string;
@@ -16,6 +41,7 @@ export interface StockItem {
   lastPurchased: string;
   lastSold: string;
   needsOrder: boolean;
+  supplierMatches?: SupplierMatch[];
 }
 
 export interface DictionaryConfig {
@@ -36,6 +62,7 @@ export interface AnalyzeResponse {
   suppliers: string[];
   categories: string[];
   dictionary: DictionaryConfig;
+  loadedFeeds?: XmlFeedSummary[];
 }
 
 export type SortKey =
