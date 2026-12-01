@@ -92,6 +92,44 @@ function getStockBadgeColor(stock: number): "failure" | "success" {
   return stock <= 0 ? "failure" : "success";
 }
 
+const STALE_SOLD_DAYS = 120;
+
+function getDaysSinceDate(dateStr: string): number | null {
+  const trimmed = dateStr.trim();
+  if (!trimmed) return null;
+
+  let year: number;
+  let month: number;
+  let day: number;
+
+  const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
+  if (dmy) {
+    day = Number(dmy[1]);
+    month = Number(dmy[2]);
+    year = Number(dmy[3]);
+  } else {
+    const ymd = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(trimmed);
+    if (!ymd) return null;
+    year = Number(ymd[1]);
+    month = Number(ymd[2]);
+    day = Number(ymd[3]);
+  }
+
+  const parsed = new Date(year, month - 1, day);
+  if (
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1 ||
+    parsed.getDate() !== day
+  ) {
+    return null;
+  }
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffMs = today.getTime() - parsed.getTime();
+  return Math.floor(diffMs / (1000 * 60 * 60 * 24));
+}
+
 interface SupplierTag {
   key: "sup-oos" | "sup-price-increase" | "sup-alternatives";
   label: string;
@@ -552,7 +590,20 @@ export function StockTable({
           {item.lastPurchased || "—"}
         </Table.Cell>
         <Table.Cell className="whitespace-nowrap text-xs text-gray-600 dark:text-neutral-400">
-          {item.lastSold || "—"}
+          {(() => {
+            const daysSince = getDaysSinceDate(item.lastSold);
+            const isStale = daysSince !== null && daysSince > STALE_SOLD_DAYS;
+            if (!item.lastSold) return "—";
+            if (!isStale) return item.lastSold;
+            return (
+              <span
+                className="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
+                title={`Not sold for ${daysSince} days (over ${STALE_SOLD_DAYS} days)`}
+              >
+                {item.lastSold}
+              </span>
+            );
+          })()}
         </Table.Cell>
       </Table.Row>
       {expandedTags.map((tag) => {
