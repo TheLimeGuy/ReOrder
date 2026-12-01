@@ -63,6 +63,7 @@ export interface AnalyzeResponse {
   categories: string[];
   dictionary: DictionaryConfig;
   loadedFeeds?: XmlFeedSummary[];
+  periodLabels?: string[];
 }
 
 export type SortKey =

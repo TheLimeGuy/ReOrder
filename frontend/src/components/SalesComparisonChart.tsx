@@ -4,16 +4,23 @@ interface SalesComparisonChartProps {
   monthlySales: number[];
   averageSales: number;
   outlierIndices: number[];
+  periodLabels?: string[];
 }
-
-const PERIOD_LABELS = ["P15", "P16", "P17", "P18", "P19", "P20"];
 
 export function SalesComparisonChart({
   monthlySales,
   averageSales,
   outlierIndices,
+  periodLabels,
 }: SalesComparisonChartProps) {
-  const width = 144;
+  if (monthlySales.length === 0) {
+    return <span className="text-xs text-gray-400 dark:text-neutral-600">—</span>;
+  }
+
+  const labels = monthlySales.map(
+    (_, idx) => periodLabels?.[idx] ?? `P${idx + 1}`
+  );
+  const width = Math.max(144, monthlySales.length * 16);
   const height = 44;
   const paddingX = 6;
   const paddingTop = 6;
@@ -23,7 +30,7 @@ export function SalesComparisonChart({
 
   const outlierSet = new Set(outlierIndices);
   const slotWidth = (width - paddingX * 2) / monthlySales.length;
-  const barWidth = Math.max(10, slotWidth - 6);
+  const barWidth = Math.max(2, slotWidth - Math.min(6, slotWidth * 0.35));
 
   const avgY = paddingTop + plotHeight - (averageSales / maxVal) * plotHeight;
 
@@ -35,17 +42,17 @@ export function SalesComparisonChart({
       <div className="grid grid-cols-3 gap-x-3 gap-y-0.5">
         {monthlySales.map((val, idx) => (
           <span
-            key={PERIOD_LABELS[idx]}
+            key={labels[idx]}
             className={outlierSet.has(idx) ? "text-amber-300 line-through" : ""}
           >
-            {PERIOD_LABELS[idx]}: {val}
+            {labels[idx]}: {val}
           </span>
         ))}
       </div>
       {outlierIndices.length > 0 && (
         <div className="text-[11px] text-amber-300">
           Excluded outliers:{" "}
-          {outlierIndices.map((i) => PERIOD_LABELS[i]).join(", ")}
+          {outlierIndices.map((i) => labels[i] ?? `P${i + 1}`).join(", ")}
         </div>
       )}
     </div>
@@ -82,7 +89,7 @@ export function SalesComparisonChart({
 
           return (
             <rect
-              key={PERIOD_LABELS[idx]}
+              key={labels[idx]}
               x={x}
               y={y}
               width={barWidth}

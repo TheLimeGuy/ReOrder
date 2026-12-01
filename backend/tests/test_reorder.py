@@ -181,3 +181,40 @@ def test_api_dictionary_endpoints() -> None:
     cfg = res.json()
     assert "synonyms" in cfg
     assert cfg["synonyms"]["bk"] == "black"
+
+
+def test_dynamic_period_columns_shifted_and_variable_counts() -> None:
+    # Shifted 6 periods (PERIOD 16..PERIOD 21)
+    shifted_csv = (
+        '"ITEMNO","DESCRIPTION","CAT","PERIOD 16","PERIOD 17","PERIOD 18",'
+        '"PERIOD 19","PERIOD 20","PERIOD 21","MARGIN","IN STOCK","COST","SUPPLIER","IMPORT SUPPLIER",'
+        '"LAST PURCHASED","LAST SOLD"\n'
+        '"P1","SHIFTED ITEM","CAT1",2,2,2,2,2,12,25.0,1,10.0,"SUP A","","01/06/2026","10/06/2026"\n'
+    ).encode("cp1252")
+    res_shifted = analyze_stock(load_stock_dataframe(shifted_csv), needs_order_only=True)
+    assert res_shifted["periodLabels"] == ["P16", "P17", "P18", "P19", "P20", "P21"]
+    assert res_shifted["items"][0]["monthlySales"] == [2.0, 2.0, 2.0, 2.0, 2.0, 12.0]
+    assert res_shifted["items"][0]["averageSales"] == 2
+    assert res_shifted["items"][0]["outlierIndices"] == [5]
+
+    # Variable count: 3 periods
+    three_csv = (
+        '"ITEMNO","DESCRIPTION","CAT","PERIOD 1","PERIOD 2","PERIOD 3","MARGIN","IN STOCK","COST","SUPPLIER"\n'
+        '"P3","THREE PERIODS","CAT1",3,6,9,20.0,1,10.0,"SUP A"\n'
+    ).encode("cp1252")
+    res_three = analyze_stock(load_stock_dataframe(three_csv), needs_order_only=True)
+    assert res_three["periodLabels"] == ["P1", "P2", "P3"]
+    assert res_three["items"][0]["monthlySales"] == [3.0, 6.0, 9.0]
+    assert res_three["items"][0]["averageSales"] == 6
+
+    # Variable count: 8 periods
+    eight_csv = (
+        '"ITEMNO","DESCRIPTION","CAT","PERIOD 1","PERIOD 2","PERIOD 3","PERIOD 4",'
+        '"PERIOD 5","PERIOD 6","PERIOD 7","PERIOD 8","MARGIN","IN STOCK","COST","SUPPLIER"\n'
+        '"P8","EIGHT PERIODS","CAT1",4,4,4,4,4,4,4,20,20.0,1,10.0,"SUP A"\n'
+    ).encode("cp1252")
+    res_eight = analyze_stock(load_stock_dataframe(eight_csv), needs_order_only=True)
+    assert res_eight["periodLabels"] == ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8"]
+    assert res_eight["items"][0]["monthlySales"] == [4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 20.0]
+    assert res_eight["items"][0]["averageSales"] == 4
+    assert res_eight["items"][0]["outlierIndices"] == [7]

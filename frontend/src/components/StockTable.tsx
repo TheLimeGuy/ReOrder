@@ -41,6 +41,7 @@ interface StockTableProps {
   hasSupplierFeeds?: boolean;
   altQtyOverrides: Record<string, number>;
   onAltRecommendedQtyChange: (altKey: string, qty: number) => void;
+  periodLabels?: string[];
 }
 
 type TableEntry =
@@ -251,6 +252,7 @@ export function StockTable({
   hasSupplierFeeds = false,
   altQtyOverrides,
   onAltRecommendedQtyChange,
+  periodLabels,
 }: StockTableProps) {
   // Build top-level table entries (multi-item groups + single items)
   const entries = useMemo<TableEntry[]>(() => {
@@ -499,6 +501,7 @@ export function StockTable({
             monthlySales={item.monthlySales}
             averageSales={item.averageSales}
             outlierIndices={item.outlierIndices}
+            periodLabels={periodLabels}
           />
         </Table.Cell>
         <Table.Cell

@@ -577,6 +577,7 @@ export default function App() {
           hasSupplierFeeds={(data?.loadedFeeds?.length ?? 0) > 0}
           altQtyOverrides={altQtyOverrides}
           onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
+          periodLabels={data?.periodLabels}
         />
       )}
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import re
 import zipfile
+from collections.abc import Iterable
 from typing import Any
 
 import numpy as np
@@ -10,17 +11,21 @@ import pandas as pd
 
 from app.description_matcher import assign_similarity_groups, load_dictionary
 
-PERIOD_COLS = [
-    "PERIOD 15",
-    "PERIOD 16",
-    "PERIOD 17",
-    "PERIOD 18",
-    "PERIOD 19",
-    "PERIOD 20",
-]
+_PERIOD_COL_RE = re.compile(r"^PERIOD\s+(\d+)$", re.IGNORECASE)
 
-NUMERIC_COLS = ["IN STOCK", "COST", "MARGIN", *PERIOD_COLS]
+BASE_NUMERIC_COLS = ["IN STOCK", "COST", "MARGIN"]
 STRING_COLS = ["ITEMNO", "DESCRIPTION", "CAT", "SUPPLIER", "LAST PURCHASED", "LAST SOLD"]
+
+
+def _detect_period_columns(columns: Iterable[str]) -> list[str]:
+    """Return ordered PERIOD <N> column names present in the DataFrame."""
+    return [str(col) for col in columns if _PERIOD_COL_RE.match(str(col).strip())]
+
+
+def _format_period_label(col: str) -> str:
+    """Format 'PERIOD 15' as 'P15' for compact UI chart labels."""
+    m = _PERIOD_COL_RE.match(col.strip())
+    return f"P{m.group(1)}" if m else col.strip()
 
 
 def load_stock_dataframe(file_bytes: bytes) -> pd.DataFrame:
@@ -38,7 +43,8 @@ def load_stock_dataframe(file_bytes: bytes) -> pd.DataFrame:
         else:
             df[col] = ""
 
-    for col in NUMERIC_COLS:
+    period_cols = _detect_period_columns(df.columns)
+    for col in [*BASE_NUMERIC_COLS, *period_cols]:
         if col in df.columns:
             df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
         else:
@@ -77,13 +83,15 @@ def analyze_stock(
     cover_months: float = 1.0,
 ) -> dict[str, Any]:
     """Build reorder analysis records and filter metadata from a stock DataFrame."""
+    period_cols = _detect_period_columns(df.columns)
+    period_labels = [_format_period_label(col) for col in period_cols]
     all_items: list[dict[str, Any]] = []
     suppliers_set: set[str] = set()
     categories_set: set[str] = set()
     reorder_count = 0
 
     for row in df.to_dict(orient="records"):
-        monthly_sales = [round(float(row[col]), 2) for col in PERIOD_COLS]
+        monthly_sales = [round(float(row[col]), 2) for col in period_cols]
         avg_sales, outlier_indices = compute_outlier_adjusted_average(monthly_sales)
         in_stock = round(float(row["IN STOCK"]), 2)
         needs_order = in_stock < (avg_sales * cover_months)
@@ -144,6 +152,7 @@ def analyze_stock(
         "suppliers": sorted(suppliers_set),
         "categories": sorted(categories_set),
         "dictionary": config,
+        "periodLabels": period_labels,
     }
 
 
