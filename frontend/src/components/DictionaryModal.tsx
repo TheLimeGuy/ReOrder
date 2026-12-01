@@ -102,7 +102,7 @@ export function DictionaryModal({
                     </span>
                     <button
                       type="button"
-                      className="ml-1 font-bold text-red-600 hover:text-red-800"
+                      className="ml-1 font-bold text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
                       onClick={() => {
                         const next = { ...draft.synonyms };
                         delete next[k];
@@ -120,7 +120,7 @@ export function DictionaryModal({
                     </span>
                     <button
                       type="button"
-                      className="ml-1 font-bold text-red-600 hover:text-red-800"
+                      className="ml-1 font-bold text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
                       onClick={() => {
                         const next = { ...draft.typos };
                         delete next[k];
@@ -183,7 +183,7 @@ export function DictionaryModal({
                       </span>
                       <button
                         type="button"
-                        className="ml-1 font-bold text-red-600"
+                        className="ml-1 font-bold text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
                         onClick={() => {
                           const next = { ...draft.phraseReplacements };
                           delete next[k];
@@ -230,7 +230,7 @@ export function DictionaryModal({
                       <span>{w}</span>
                       <button
                         type="button"
-                        className="ml-1 font-bold text-red-700"
+                        className="ml-1 font-bold text-red-700 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300"
                         onClick={() =>
                           setDraft({
                             ...draft,
@@ -266,7 +266,7 @@ export function DictionaryModal({
                         <span>{grp.join(" + ")}</span>
                         <button
                           type="button"
-                          className="ml-1 font-bold text-red-700"
+                          className="ml-1 font-bold text-red-700 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300"
                           onClick={() =>
                             setDraft({
                               ...draft,
@@ -297,7 +297,7 @@ export function DictionaryModal({
                         <span>{pair.join(" ≠ ")}</span>
                         <button
                           type="button"
-                          className="ml-1 font-bold text-red-800"
+                          className="ml-1 font-bold text-red-800 hover:text-red-950 dark:text-red-300 dark:hover:text-red-200"
                           onClick={() =>
                             setDraft({
                               ...draft,
