@@ -21,7 +21,7 @@ export default function App() {
 
   const [search, setSearch] = useState("");
   const [selectedSuppliers, setSelectedSuppliers] = useState<string[]>([]);
-  const [category, setCategory] = useState("");
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [needsOrderOnly, setNeedsOrderOnly] = useState(true);
   const [groupSimilar, setGroupSimilar] = useState(true);
   const [groupPlacement, setGroupPlacement] = useState<GroupPlacement>("natural");
@@ -86,13 +86,16 @@ export default function App() {
     if (!data) return [];
     const q = search.trim();
     const supplierSet = new Set(selectedSuppliers);
+    const categorySet = new Set(selectedCategories);
 
     const scoreMap = new Map<string, number>();
     const directMatches = data.items.filter((item) => {
       if (supplierSet.size > 0 && !supplierSet.has(item.supplier)) {
         return false;
       }
-      if (category && item.cat !== category) return false;
+      if (categorySet.size > 0 && !categorySet.has(item.cat)) {
+        return false;
+      }
       if (q) {
         const s = fuzzyMatchScore(
           q,
@@ -197,7 +200,7 @@ export default function App() {
     data,
     search,
     selectedSuppliers,
-    category,
+    selectedCategories,
     groupSimilar,
     recommendedQtyOverrides,
     sortKey,
@@ -361,9 +364,9 @@ export default function App() {
           setPage(1);
         }}
         suppliers={data?.suppliers ?? []}
-        category={category}
-        onCategoryChange={(v) => {
-          setCategory(v);
+        selectedCategories={selectedCategories}
+        onSelectedCategoriesChange={(v) => {
+          setSelectedCategories(v);
           setPage(1);
         }}
         categories={data?.categories ?? []}

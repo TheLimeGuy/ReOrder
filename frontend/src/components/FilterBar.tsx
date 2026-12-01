@@ -7,7 +7,7 @@ import {
   TextInput,
   ToggleSwitch,
 } from "flowbite-react";
-import { SupplierMultiSelect } from "./SupplierMultiSelect";
+import { MultiSelect } from "./MultiSelect";
 import { GroupPlacement } from "../types/stock";
 
 interface FilterBarProps {
@@ -16,8 +16,8 @@ interface FilterBarProps {
   selectedSuppliers: string[];
   onSelectedSuppliersChange: (value: string[]) => void;
   suppliers: string[];
-  category: string;
-  onCategoryChange: (value: string) => void;
+  selectedCategories: string[];
+  onSelectedCategoriesChange: (value: string[]) => void;
   categories: string[];
   needsOrderOnly: boolean;
   onNeedsOrderOnlyChange: (value: boolean) => void;
@@ -47,8 +47,8 @@ export function FilterBar({
   selectedSuppliers,
   onSelectedSuppliersChange,
   suppliers,
-  category,
-  onCategoryChange,
+  selectedCategories,
+  onSelectedCategoriesChange,
   categories,
   needsOrderOnly,
   onNeedsOrderOnlyChange,
@@ -114,27 +114,32 @@ export function FilterBar({
 
         <div>
           <Label htmlFor="supplier-select" value="Supplier" className="mb-1 block" />
-          <SupplierMultiSelect
-            suppliers={suppliers}
+          <MultiSelect
+            id="supplier-select"
+            idPrefix="sup"
+            options={suppliers}
             selected={selectedSuppliers}
             onChange={onSelectedSuppliersChange}
+            allLabel="All Suppliers"
+            pluralLabel="Suppliers"
+            searchPlaceholder="Search suppliers..."
+            emptyText="No matching suppliers"
           />
         </div>
 
         <div>
           <Label htmlFor="cat-select" value="Cat" className="mb-1 block" />
-          <Select
+          <MultiSelect
             id="cat-select"
-            value={category}
-            onChange={(e) => onCategoryChange(e.target.value)}
-          >
-            <option value="">All Categories</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </Select>
+            idPrefix="cat"
+            options={categories}
+            selected={selectedCategories}
+            onChange={onSelectedCategoriesChange}
+            allLabel="All Categories"
+            pluralLabel="Categories"
+            searchPlaceholder="Search categories..."
+            emptyText="No matching categories"
+          />
         </div>
 
         <div className="flex flex-col gap-2">
