@@ -20,7 +20,37 @@ import {
   PageSizeOption,
   SortDirection,
   SortKey,
+  SupplierMatch,
 } from "./types/stock";
+
+function normalizeSupplierKey(rawSupplier: string): string {
+  const cleaned = rawSupplier
+    .trim()
+    .replace(
+      /(?:\(\s*pty\s*\)\s*ltd\.?|\b(?:pty|ptd)\s*ltd\.?|\bconsignment\s+account\b|\bconsignment\b|\brage\s+stock\b|\bdistribution\b|\blimited\b|\bcc\b)/gi,
+      " "
+    )
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^(.{4,}?)\s+\b(?:africa|micro)\b(.*)$/i, "$1 $2");
+  return cleaned.toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+function getMainDistributorPrice(
+  matches: SupplierMatch[] | undefined
+): number | null {
+  if (!matches || matches.length === 0) return null;
+  const priced = matches.filter(
+    (m) => m.matchType !== "alternative" && m.price !== null && m.price > 0
+  );
+  if (priced.length === 0) return null;
+  const rank = (m: SupplierMatch) =>
+    (m.matchType === "exact" ? 4 : 0) +
+    (m.isPrimarySupplier ? 2 : 0) +
+    (m.stockQty !== null && m.stockQty > 0 ? 1 : 0);
+  priced.sort((a, b) => rank(b) - rank(a));
+  return priced[0].price;
+}
 
 export default function App() {
   const { isDark, toggleTheme } = useTheme();
@@ -313,6 +343,15 @@ export default function App() {
   const handleExportCsv = async () => {
     if (filteredAndSortedItems.length === 0) return;
     try {
+      const supplierSet = new Set(selectedSuppliers);
+      const selectedSupplierKeys = new Set(
+        selectedSuppliers.map(normalizeSupplierKey)
+      );
+      const isSupplierAllowed = (supplierName: string) =>
+        supplierSet.size === 0 ||
+        supplierSet.has(supplierName) ||
+        selectedSupplierKeys.has(normalizeSupplierKey(supplierName));
+
       const exportItems: StockRowItem[] = [];
       for (const item of filteredAndSortedItems) {
         const { isOutOfStockAtSupplier, sortedAlternatives } = buildSupplierTags(
@@ -328,11 +367,17 @@ export default function App() {
               null
             : null;
 
-        exportItems.push(
-          isOutOfStockAtSupplier ? { ...item, recommendedQty: 0 } : item
-        );
+        if (isSupplierAllowed(item.supplier)) {
+          const distributorPrice = getMainDistributorPrice(item.supplierMatches);
+          exportItems.push(
+            isOutOfStockAtSupplier
+              ? { ...item, recommendedQty: 0 }
+              : { ...item, cost: distributorPrice ?? item.cost }
+          );
+        }
 
         for (const alt of sortedAlternatives) {
+          if (!isSupplierAllowed(alt.supplierName)) continue;
           const isInStock = alt.stockQty !== null && alt.stockQty > 0;
           if (!isInStock && !isAsbisMatch(alt)) continue;
           const isBest = Boolean(
@@ -353,7 +398,7 @@ export default function App() {
               recommendedQty: altQty,
               inStock: 0,
               supplier: alt.supplierName,
-              cost: alt.price ?? item.cost,
+              cost: alt.price ?? 0,
               lastPurchased: "",
               lastSold: "",
             });
@@ -371,7 +416,7 @@ export default function App() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "reorder-list.csv";
+      a.download = "reorder-export.zip";
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {

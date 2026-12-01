@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app.description_matcher import (
@@ -13,7 +13,7 @@ from app.description_matcher import (
     match_catalog_to_supplier_items,
     save_dictionary,
 )
-from app.reorder import analyze_stock, export_reorder_csv, load_stock_dataframe
+from app.reorder import analyze_stock, export_reorder_zip, load_stock_dataframe
 from app.xml_feeds import xml_registry
 
 app = FastAPI(title="ReOrder API", version="1.0.0")
@@ -189,10 +189,10 @@ async def analyze_upload(
 
 
 @app.post("/api/export")
-def export_csv(payload: ExportRequest) -> PlainTextResponse:
-    csv_text = export_reorder_csv(payload.items)
-    return PlainTextResponse(
-        content=csv_text,
-        media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="reorder-list.csv"'},
+def export_csv(payload: ExportRequest) -> Response:
+    zip_bytes = export_reorder_zip(payload.items)
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="reorder-export.zip"'},
     )
