@@ -34,9 +34,6 @@ interface FilterBarProps {
   onLoadDefault: () => void;
   onExportCsv: () => void;
   onOpenDictionary: () => void;
-  selectedCount: number;
-  onGroupSelected: () => void;
-  onClearSelected: () => void;
   loading: boolean;
   exportDisabled: boolean;
 }
@@ -65,9 +62,6 @@ export function FilterBar({
   onLoadDefault,
   onExportCsv,
   onOpenDictionary,
-  selectedCount,
-  onGroupSelected,
-  onClearSelected,
   loading,
   exportDisabled,
 }: FilterBarProps) {
@@ -199,25 +193,6 @@ export function FilterBar({
             Dictionary & Rules
           </Button>
         </div>
-
-        {selectedCount > 0 && (
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-gray-600">
-              {selectedCount} selected
-            </span>
-            <Button
-              size="xs"
-              color="success"
-              disabled={selectedCount < 2 || loading}
-              onClick={onGroupSelected}
-            >
-              Group These ({selectedCount})
-            </Button>
-            <Button size="xs" color="light" onClick={onClearSelected}>
-              Clear
-            </Button>
-          </div>
-        )}
       </div>
     </Card>
   );

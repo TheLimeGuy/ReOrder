@@ -31,7 +31,6 @@ export default function App() {
   const [recommendedQtyOverrides, setRecommendedQtyOverrides] = useState<
     Record<string, number>
   >({});
-  const [selectedItemNos, setSelectedItemNos] = useState<string[]>([]);
   const [dictionaryModalOpen, setDictionaryModalOpen] = useState(false);
 
   const [sortKey, setSortKey] = useState<SortKey>("averageSales");
@@ -254,14 +253,6 @@ export default function App() {
     setRecommendedQtyOverrides((prev) => ({ ...prev, [itemNo]: qty }));
   };
 
-  const handleToggleSelect = (itemNo: string) => {
-    setSelectedItemNos((prev) =>
-      prev.includes(itemNo)
-        ? prev.filter((id) => id !== itemNo)
-        : [...prev, itemNo]
-    );
-  };
-
   const handleSaveDictionary = async (updated: DictionaryConfig) => {
     const res = await fetch("/api/dictionary", {
       method: "PUT",
@@ -270,22 +261,6 @@ export default function App() {
     });
     if (!res.ok) throw new Error("Failed to save dictionary");
     await fetchStockData(uploadedFile, needsOrderOnly, coverMonths);
-  };
-
-  const handleGroupSelected = async () => {
-    if (selectedItemNos.length < 2) return;
-    try {
-      const res = await fetch("/api/grouping/always-group", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ itemNos: selectedItemNos }),
-      });
-      if (!res.ok) throw new Error("Failed to group selected items");
-      setSelectedItemNos([]);
-      await fetchStockData(uploadedFile, needsOrderOnly, coverMonths);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Grouping failed");
-    }
   };
 
   const handleSplitItem = async (itemNo: string, otherItemNos: string[]) => {
@@ -386,20 +361,15 @@ export default function App() {
         onCoverMonthsChange={setCoverMonths}
         onFileUpload={(file) => {
           setRecommendedQtyOverrides({});
-          setSelectedItemNos([]);
           setUploadedFile(file);
         }}
         onLoadDefault={() => {
           setRecommendedQtyOverrides({});
-          setSelectedItemNos([]);
           setUploadedFile(null);
           void fetchStockData(null, needsOrderOnly, coverMonths);
         }}
         onExportCsv={handleExportCsv}
         onOpenDictionary={() => setDictionaryModalOpen(true)}
-        selectedCount={selectedItemNos.length}
-        onGroupSelected={handleGroupSelected}
-        onClearSelected={() => setSelectedItemNos([])}
         loading={loading}
         exportDisabled={filteredAndSortedItems.length === 0}
       />
@@ -432,8 +402,6 @@ export default function App() {
           groupPlacement={groupPlacement}
           expandedGroups={expandedGroups}
           onToggleGroupExpand={handleToggleGroupExpand}
-          selectedItemNos={selectedItemNos}
-          onToggleSelect={handleToggleSelect}
           onSplitItem={handleSplitItem}
         />
       )}
