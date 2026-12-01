@@ -102,7 +102,7 @@ export function DictionaryModal({
                     </span>
                     <button
                       type="button"
-                      className="ml-1 font-bold text-red-600 hover:text-red-800"
+                      className="ml-1 font-bold text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
                       onClick={() => {
                         const next = { ...draft.synonyms };
                         delete next[k];
@@ -120,7 +120,7 @@ export function DictionaryModal({
                     </span>
                     <button
                       type="button"
-                      className="ml-1 font-bold text-red-600 hover:text-red-800"
+                      className="ml-1 font-bold text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
                       onClick={() => {
                         const next = { ...draft.typos };
                         delete next[k];
@@ -138,7 +138,7 @@ export function DictionaryModal({
           <Tabs.Item title="Phrases & Ignored Words">
             <div className="space-y-5">
               <div>
-                <h4 className="mb-2 text-sm font-semibold text-gray-800">
+                <h4 className="mb-2 text-sm font-semibold text-gray-800 dark:text-neutral-200">
                   Phrase Replacements
                 </h4>
                 <div className="mb-2 flex flex-wrap items-end gap-2">
@@ -183,7 +183,7 @@ export function DictionaryModal({
                       </span>
                       <button
                         type="button"
-                        className="ml-1 font-bold text-red-600"
+                        className="ml-1 font-bold text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
                         onClick={() => {
                           const next = { ...draft.phraseReplacements };
                           delete next[k];
@@ -198,7 +198,7 @@ export function DictionaryModal({
               </div>
 
               <div>
-                <h4 className="mb-2 text-sm font-semibold text-gray-800">
+                <h4 className="mb-2 text-sm font-semibold text-gray-800 dark:text-neutral-200">
                   Ignored When Grouping (Colors, etc.)
                 </h4>
                 <div className="mb-2 flex gap-2">
@@ -230,7 +230,7 @@ export function DictionaryModal({
                       <span>{w}</span>
                       <button
                         type="button"
-                        className="ml-1 font-bold text-red-700"
+                        className="ml-1 font-bold text-red-700 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300"
                         onClick={() =>
                           setDraft({
                             ...draft,
@@ -252,11 +252,11 @@ export function DictionaryModal({
           <Tabs.Item title="Manual Group / Split Rules">
             <div className="space-y-4">
               <div>
-                <h4 className="mb-1 text-sm font-semibold text-gray-800">
+                <h4 className="mb-1 text-sm font-semibold text-gray-800 dark:text-neutral-200">
                   Always Group Together ({draft.alwaysGroup.length})
                 </h4>
                 {draft.alwaysGroup.length === 0 ? (
-                  <p className="text-xs text-gray-500">
+                  <p className="text-xs text-gray-500 dark:text-neutral-400">
                     No manual groups yet. Select 2+ rows in the table and click "Group Selected".
                   </p>
                 ) : (
@@ -266,7 +266,7 @@ export function DictionaryModal({
                         <span>{grp.join(" + ")}</span>
                         <button
                           type="button"
-                          className="ml-1 font-bold text-red-700"
+                          className="ml-1 font-bold text-red-700 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300"
                           onClick={() =>
                             setDraft({
                               ...draft,
@@ -283,11 +283,11 @@ export function DictionaryModal({
               </div>
 
               <div>
-                <h4 className="mb-1 text-sm font-semibold text-gray-800">
+                <h4 className="mb-1 text-sm font-semibold text-gray-800 dark:text-neutral-200">
                   Never Group Together ({draft.neverGroup.length})
                 </h4>
                 {draft.neverGroup.length === 0 ? (
-                  <p className="text-xs text-gray-500">
+                  <p className="text-xs text-gray-500 dark:text-neutral-400">
                     No exclusions yet. Click "Not the same" on any grouped row to split it.
                   </p>
                 ) : (
@@ -297,7 +297,7 @@ export function DictionaryModal({
                         <span>{pair.join(" ≠ ")}</span>
                         <button
                           type="button"
-                          className="ml-1 font-bold text-red-800"
+                          className="ml-1 font-bold text-red-800 hover:text-red-950 dark:text-red-300 dark:hover:text-red-200"
                           onClick={() =>
                             setDraft({
                               ...draft,

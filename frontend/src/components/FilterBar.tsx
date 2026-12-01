@@ -169,7 +169,7 @@ export function FilterBar({
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-3">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-3 dark:border-neutral-800">
         <div className="flex flex-wrap items-center gap-4">
           <ToggleSwitch
             checked={groupSimilar}

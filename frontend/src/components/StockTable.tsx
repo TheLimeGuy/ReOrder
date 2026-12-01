@@ -142,13 +142,15 @@ export function buildSupplierTags(
     tags.push({
       key: "sup-oos",
       label: "Out of stock at supplier",
-      className: "bg-red-100 text-red-800 hover:bg-red-200",
+      className:
+        "bg-red-100 text-red-800 hover:bg-red-200 dark:bg-red-950/70 dark:text-red-300 dark:hover:bg-red-900/70",
       title: "Primary/exact supplier match has 0 stock — click for details",
       panelTitle: "Out of Stock Supplier Matches",
-      panelBorderClass: "border-l-red-400 border-red-200",
-      panelBgClass: "bg-red-50/20",
-      panelHeaderBgClass: "bg-red-50/70",
-      panelTitleClass: "text-red-900",
+      panelBorderClass:
+        "border-l-red-400 border-red-200 dark:border-l-red-500 dark:border-red-900/60",
+      panelBgClass: "bg-red-50/20 dark:bg-red-950/15",
+      panelHeaderBgClass: "bg-red-50/70 dark:bg-red-950/40",
+      panelTitleClass: "text-red-900 dark:text-red-300",
       matches: oosMatches,
     });
   }
@@ -168,13 +170,15 @@ export function buildSupplierTags(
     tags.push({
       key: "sup-price-increase",
       label: `Price increase (+${pctLabel}%)`,
-      className: "bg-orange-100 text-orange-800 hover:bg-orange-200",
+      className:
+        "bg-orange-100 text-orange-800 hover:bg-orange-200 dark:bg-orange-950/70 dark:text-orange-300 dark:hover:bg-orange-900/70",
       title: `Exact item code matched at ${(ref.price as number).toFixed(2)} vs our cost ${ourCost.toFixed(2)}`,
       panelTitle: "Exact Matches with Price Increase",
-      panelBorderClass: "border-l-orange-400 border-orange-200",
-      panelBgClass: "bg-orange-50/20",
-      panelHeaderBgClass: "bg-orange-50/70",
-      panelTitleClass: "text-orange-900",
+      panelBorderClass:
+        "border-l-orange-400 border-orange-200 dark:border-l-orange-500 dark:border-orange-900/60",
+      panelBgClass: "bg-orange-50/20 dark:bg-orange-950/15",
+      panelHeaderBgClass: "bg-orange-50/70 dark:bg-orange-950/40",
+      panelTitleClass: "text-orange-900 dark:text-orange-300",
       matches: exactHigher,
     });
   }
@@ -195,14 +199,16 @@ export function buildSupplierTags(
     tags.push({
       key: "sup-alternatives",
       label: `Alternatives available (${sortedAlternatives.length})`,
-      className: "bg-teal-100 text-teal-800 hover:bg-teal-200",
+      className:
+        "bg-teal-100 text-teal-800 hover:bg-teal-200 dark:bg-teal-950/70 dark:text-teal-300 dark:hover:bg-teal-900/70",
       title:
         "Available alternative items sorted from lowest to highest price — click for details",
       panelTitle: "Available Alternatives (Lowest to Highest Price)",
-      panelBorderClass: "border-l-teal-400 border-teal-200",
-      panelBgClass: "bg-teal-50/20",
-      panelHeaderBgClass: "bg-teal-50/70",
-      panelTitleClass: "text-teal-900",
+      panelBorderClass:
+        "border-l-teal-400 border-teal-200 dark:border-l-teal-500 dark:border-teal-900/60",
+      panelBgClass: "bg-teal-50/20 dark:bg-teal-950/15",
+      panelHeaderBgClass: "bg-teal-50/70 dark:bg-teal-950/40",
+      panelTitleClass: "text-teal-900 dark:text-teal-300",
       matches: sortedAlternatives,
     });
   }
@@ -373,7 +379,7 @@ export function StockTable({
       hasAsbisExactOrFuzzy &&
       !hasNonAsbisInStockExact;
     const effectiveRowClassName = hasAutoAlternativeOrder
-      ? `${opts.rowClassName} outline outline-2 -outline-offset-2 outline-amber-500 bg-amber-50/30`
+      ? `${opts.rowClassName} outline outline-2 -outline-offset-2 outline-amber-500 bg-amber-50/30 dark:bg-amber-950/20 dark:outline-amber-500/80`
       : opts.rowClassName;
     const expandedTags = supplierTags.filter((tag) =>
       expandedSupplierItems.has(`${item.itemNo}::${tag.key}`)
@@ -385,10 +391,10 @@ export function StockTable({
     return (
       <Fragment key={item.itemNo}>
         <Table.Row className={effectiveRowClassName}>
-          <Table.Cell className="whitespace-nowrap font-mono text-xs font-medium text-gray-900">
+          <Table.Cell className="whitespace-nowrap font-mono text-xs font-medium text-gray-900 dark:text-neutral-100">
             {item.itemNo}
           </Table.Cell>
-          <Table.Cell className="min-w-[260px] text-sm text-gray-800 whitespace-normal">
+          <Table.Cell className="min-w-[260px] text-sm text-gray-800 dark:text-neutral-200 whitespace-normal">
             <div>{item.description}</div>
             {(opts.descAdornment ||
               supplierTags.length > 0 ||
@@ -397,7 +403,7 @@ export function StockTable({
                 {opts.descAdornment}
                 {showNoSupplierMatchPill && (
                   <span
-                    className="inline-flex shrink-0 items-center rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-600"
+                    className="inline-flex shrink-0 items-center rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-600 dark:bg-neutral-900 dark:text-neutral-400"
                     title="No matching supplier product found in loaded feeds"
                   >
                     No supplier match
@@ -426,14 +432,14 @@ export function StockTable({
           {isOutOfStockAtSupplier ? (
             <div className="flex flex-col items-end">
               <span
-                className="inline-flex items-center rounded bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700"
+                className="inline-flex items-center rounded bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300"
                 title="Out of stock at supplier — order an in-stock alternative instead"
               >
                 No stock
               </span>
               {hasAutoAlternativeOrder && bestAlternative && (
                 <div
-                  className="mt-0.5 text-[10px] font-semibold text-amber-700"
+                  className="mt-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400"
                   title={`Out of stock at supplier — ${
                     altQtyOverrides[getAltOverrideKey(item.itemNo, bestAlternative)] ??
                     item.recommendedQty
@@ -461,11 +467,11 @@ export function StockTable({
                     Number.isNaN(parsed) ? 0 : Math.max(0, parsed)
                   );
                 }}
-                className="w-20 rounded-lg border border-gray-300 bg-gray-50 px-2 py-1 text-right text-sm font-medium text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-20 rounded-lg border border-gray-300 bg-gray-50 px-2 py-1 text-right text-sm font-medium text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
               />
               {showMainAsbisNotice && (
                 <div
-                  className="mt-0.5 text-[10px] font-medium text-amber-700"
+                  className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400"
                   title="Asbis feed does not include live stock or pricing — verify availability and price before ordering"
                 >
                   Check Asbis stock &amp; price
@@ -483,7 +489,7 @@ export function StockTable({
           </Badge>
         </Table.Cell>
         <Table.Cell
-          className="whitespace-nowrap text-right font-semibold text-gray-900"
+          className="whitespace-nowrap text-right font-semibold text-gray-900 dark:text-neutral-100"
           title={opts.avgTitle}
         >
           {formatNumber(avgVal)}
@@ -496,7 +502,7 @@ export function StockTable({
           />
         </Table.Cell>
         <Table.Cell
-          className="max-w-[180px] truncate text-sm text-gray-700"
+          className="max-w-[180px] truncate text-sm text-gray-700 dark:text-neutral-300"
           title={item.supplier}
         >
           {item.supplier}
@@ -506,31 +512,36 @@ export function StockTable({
             {item.cat}
           </Badge>
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-gray-800">
+        <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-gray-800 dark:text-neutral-200">
           {item.cost.toFixed(2)}
         </Table.Cell>
         <Table.Cell className="whitespace-nowrap text-right font-mono text-xs">
           <span
             className={
-              item.margin < 0 ? "text-red-600 font-semibold" : "text-gray-800"
+              item.margin < 0
+                ? "text-red-600 dark:text-red-400 font-semibold"
+                : "text-gray-800 dark:text-neutral-200"
             }
           >
             {item.margin.toFixed(2)}%
           </span>
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-xs text-gray-600">
+        <Table.Cell className="whitespace-nowrap text-xs text-gray-600 dark:text-neutral-400">
           {item.lastPurchased || "—"}
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-xs text-gray-600">
+        <Table.Cell className="whitespace-nowrap text-xs text-gray-600 dark:text-neutral-400">
           {item.lastSold || "—"}
         </Table.Cell>
       </Table.Row>
       {expandedTags.map((tag) => {
         const showAltQtyCol = tag.key === "sup-alternatives";
+        const borderParts = tag.panelBorderClass.split(" ");
+        const leftBorderClasses = borderParts.filter((c) => c.includes("border-l-")).join(" ");
+        const boxBorderClasses = borderParts.filter((c) => !c.includes("border-l-")).join(" ");
         return (
           <Table.Row
             key={`${item.itemNo}-${tag.key}-panel`}
-            className={`border-l-4 ${tag.panelBorderClass.split(" ")[0]} ${tag.panelBgClass}`}
+            className={`border-l-4 ${leftBorderClasses} ${tag.panelBgClass}`}
           >
             <Table.Cell colSpan={HEADERS.length} className="px-4 py-2.5">
               <div
@@ -539,16 +550,16 @@ export function StockTable({
                 <span>
                   {tag.panelTitle} for {item.itemNo} ({tag.matches.length})
                 </span>
-                <span className="font-normal text-gray-600">
+                <span className="font-normal text-gray-600 dark:text-neutral-400">
                   Our cost: {item.cost.toFixed(2)}
                 </span>
               </div>
               <div
-                className={`overflow-x-auto rounded border ${tag.panelBorderClass.split(" ")[1]} bg-white`}
+                className={`overflow-x-auto rounded border ${boxBorderClasses} bg-white dark:bg-neutral-950`}
               >
                 <table className="w-full text-left text-xs">
                   <thead
-                    className={`${tag.panelHeaderBgClass} text-[11px] uppercase text-gray-600`}
+                    className={`${tag.panelHeaderBgClass} text-[11px] uppercase text-gray-600 dark:text-neutral-300`}
                   >
                     <tr>
                       <th className="px-2.5 py-1.5">Supplier</th>
@@ -566,7 +577,7 @@ export function StockTable({
                       <th className="px-2.5 py-1.5">Match</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100">
+                  <tbody className="divide-y divide-gray-100 dark:divide-neutral-800">
                     {tag.matches.map((m, idx) => {
                       const diff =
                         m.price !== null && item.cost > 0
@@ -593,28 +604,28 @@ export function StockTable({
                           key={`${m.supplierName}-${m.sku}-${idx}`}
                           className={
                             isBestAlt
-                              ? "bg-amber-50/50 hover:bg-amber-50"
-                              : "hover:bg-gray-50"
+                              ? "bg-amber-50/50 hover:bg-amber-50 dark:bg-amber-950/25 dark:hover:bg-amber-950/40"
+                              : "hover:bg-gray-50 dark:hover:bg-neutral-900"
                           }
                         >
-                          <td className="whitespace-nowrap px-2.5 py-1.5 font-medium text-gray-900">
+                          <td className="whitespace-nowrap px-2.5 py-1.5 font-medium text-gray-900 dark:text-neutral-100">
                             {m.supplierName}
                             {m.isPrimarySupplier && (
-                              <span className="ml-1 text-[10px] text-blue-600">
+                              <span className="ml-1 text-[10px] text-blue-600 dark:text-blue-400">
                                 (Primary)
                               </span>
                             )}
                           </td>
-                          <td className="whitespace-nowrap px-2.5 py-1.5 font-mono text-gray-800">
+                          <td className="whitespace-nowrap px-2.5 py-1.5 font-mono text-gray-800 dark:text-neutral-200">
                             {m.sku}
                           </td>
-                          <td className="px-2.5 py-1.5 text-gray-800">
+                          <td className="px-2.5 py-1.5 text-gray-800 dark:text-neutral-200">
                             {m.url ? (
                               <a
                                 href={m.url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="text-blue-600 hover:underline"
+                                className="text-blue-600 hover:underline dark:text-blue-400"
                               >
                                 {m.description}
                               </a>
@@ -622,7 +633,7 @@ export function StockTable({
                               m.description
                             )}
                             {m.eta && (
-                              <span className="ml-2 text-[11px] text-gray-500">
+                              <span className="ml-2 text-[11px] text-gray-500 dark:text-neutral-400">
                                 ETA: {m.eta}
                               </span>
                             )}
@@ -651,13 +662,13 @@ export function StockTable({
                                     }}
                                     className={`w-16 rounded border px-1.5 py-0.5 text-right text-xs font-medium focus:outline-none focus:ring-1 ${
                                       altQty > 0
-                                        ? "border-amber-400 bg-amber-50 text-amber-900 focus:border-amber-500 focus:ring-amber-500"
-                                        : "border-gray-300 bg-gray-50 text-gray-800 focus:border-blue-500 focus:ring-blue-500"
+                                        ? "border-amber-400 bg-amber-50 text-amber-900 focus:border-amber-500 focus:ring-amber-500 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200"
+                                        : "border-gray-300 bg-gray-50 text-gray-800 focus:border-blue-500 focus:ring-blue-500 dark:border-neutral-800 dark:bg-black dark:text-neutral-200"
                                     }`}
                                   />
                                   {isAltAsbis && !isAltInStock && (
                                     <span
-                                      className="mt-0.5 text-[10px] font-medium text-amber-700"
+                                      className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400"
                                       title="Asbis feed does not include live stock or pricing — verify availability and price before ordering"
                                     >
                                       Check stock &amp; price
@@ -666,7 +677,7 @@ export function StockTable({
                                 </div>
                               ) : (
                                 <span
-                                  className="text-xs text-gray-400"
+                                  className="text-xs text-gray-400 dark:text-neutral-600"
                                   title="No stock available at supplier"
                                 >
                                   —
@@ -691,25 +702,25 @@ export function StockTable({
                               </Badge>
                             )}
                             {m.stockBreakdown && (
-                              <div className="mt-0.5 text-[10px] text-gray-500">
+                              <div className="mt-0.5 text-[10px] text-gray-500 dark:text-neutral-400">
                                 {m.stockBreakdown}
                               </div>
                             )}
                           </td>
                           <td className="whitespace-nowrap px-2.5 py-1.5 text-right font-mono">
                             {m.price === null ? (
-                              <span className="text-gray-400">—</span>
+                              <span className="text-gray-400 dark:text-neutral-600">—</span>
                             ) : (
                               <div>
-                                <span className="text-gray-900">
+                                <span className="text-gray-900 dark:text-neutral-100">
                                   {m.price.toFixed(2)}
                                 </span>
                                 {diff !== null && Math.abs(diff) >= 0.01 && (
                                   <span
                                     className={`ml-1 text-[10px] font-semibold ${
                                       diff < 0
-                                        ? "text-emerald-700"
-                                        : "text-amber-700"
+                                        ? "text-emerald-700 dark:text-emerald-400"
+                                        : "text-amber-700 dark:text-amber-400"
                                     }`}
                                   >
                                     ({diff < 0 ? "" : "+"}
@@ -754,7 +765,7 @@ export function StockTable({
 
   return (
     <div className="space-y-4">
-      <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm">
+      <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-black">
         <Table hoverable>
           <Table.Head>
             {HEADERS.map((col) => (
@@ -762,22 +773,22 @@ export function StockTable({
                 key={col.label}
                 className={`whitespace-nowrap ${
                   col.align === "right" ? "text-right" : "text-left"
-                } ${col.key ? "cursor-pointer select-none hover:bg-gray-100" : ""}`}
+                } ${col.key ? "cursor-pointer select-none hover:bg-gray-100 dark:hover:bg-neutral-900" : ""}`}
                 onClick={() => col.key && onSort(col.key)}
               >
                 {col.label}
                 {col.key === sortKey && (
-                  <span className="ml-1 text-blue-600">
+                  <span className="ml-1 text-blue-600 dark:text-blue-400">
                     {sortDir === "asc" ? "▲" : "▼"}
                   </span>
                 )}
               </Table.HeadCell>
             ))}
           </Table.Head>
-          <Table.Body className="divide-y">
+          <Table.Body className="divide-y dark:divide-neutral-800">
             {pageEntries.length === 0 ? (
               <Table.Row>
-                <Table.Cell colSpan={HEADERS.length} className="py-8 text-center text-gray-500">
+                <Table.Cell colSpan={HEADERS.length} className="py-8 text-center text-gray-500 dark:text-neutral-400">
                   No stock items match the current filters.
                 </Table.Cell>
               </Table.Row>
@@ -785,14 +796,15 @@ export function StockTable({
               pageEntries.map((entry) => {
                 if (entry.kind === "single") {
                   return renderItemRow(entry.item, {
-                    rowClassName: "bg-white",
+                    rowClassName: "bg-white dark:bg-black",
                   });
                 }
 
                 const isExpanded = expandedGroups.has(entry.groupId);
                 if (!isExpanded) {
                   return renderItemRow(entry.primary, {
-                    rowClassName: "bg-blue-50/40 hover:bg-blue-50/70",
+                    rowClassName:
+                      "bg-blue-50/40 hover:bg-blue-50/70 dark:bg-blue-950/20 dark:hover:bg-blue-950/35",
                     displayStock: entry.totalStock,
                     stockTitle: `Group total stock (${formatNumber(
                       entry.primary.inStock
@@ -805,7 +817,7 @@ export function StockTable({
                       <button
                         type="button"
                         onClick={() => onToggleGroupExpand(entry.groupId)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800 hover:bg-blue-200"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800 hover:bg-blue-200 dark:bg-blue-950/80 dark:text-blue-300 dark:hover:bg-blue-900/80"
                         title={`Expand ${entry.members.length} grouped variants`}
                       >
                         <span>▸</span>
@@ -818,13 +830,13 @@ export function StockTable({
                 const memberNos = entry.members.map((m) => m.itemNo);
                 return (
                   <Fragment key={entry.groupId}>
-                    <Table.Row className="bg-blue-50/80 hover:bg-blue-50">
-                      <Table.Cell colSpan={2} className="py-2 text-xs font-semibold text-blue-900">
+                    <Table.Row className="bg-blue-50/80 hover:bg-blue-50 dark:bg-blue-950/35 dark:hover:bg-blue-950/50">
+                      <Table.Cell colSpan={2} className="py-2 text-xs font-semibold text-blue-900 dark:text-blue-200">
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() => onToggleGroupExpand(entry.groupId)}
-                            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-200/80 px-2 py-0.5 text-[11px] font-semibold text-blue-900 hover:bg-blue-300/80"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-200/80 px-2 py-0.5 text-[11px] font-semibold text-blue-900 hover:bg-blue-300/80 dark:bg-blue-900/70 dark:text-blue-200 dark:hover:bg-blue-800/80"
                             title="Collapse group"
                           >
                             <span>▾</span>
@@ -835,7 +847,7 @@ export function StockTable({
                           </span>
                         </div>
                       </Table.Cell>
-                      <Table.Cell className="py-2 text-right font-semibold text-gray-900">
+                      <Table.Cell className="py-2 text-right font-semibold text-gray-900 dark:text-neutral-100">
                         {entry.totalRecommended}
                       </Table.Cell>
                       <Table.Cell className="py-2 text-right">
@@ -846,10 +858,10 @@ export function StockTable({
                           {formatNumber(entry.totalStock)}
                         </Badge>
                       </Table.Cell>
-                      <Table.Cell className="py-2 text-right font-semibold text-gray-900">
+                      <Table.Cell className="py-2 text-right font-semibold text-gray-900 dark:text-neutral-100">
                         {formatNumber(entry.totalAvg)}
                       </Table.Cell>
-                      <Table.Cell colSpan={7} className="py-2 text-xs text-blue-700">
+                      <Table.Cell colSpan={7} className="py-2 text-xs text-blue-700 dark:text-blue-300">
                         Group totals (recommended quantity assigned to highest-selling item)
                       </Table.Cell>
                     </Table.Row>
@@ -857,7 +869,7 @@ export function StockTable({
                     {entry.members.map((member, idx) =>
                       renderItemRow(member, {
                         rowClassName:
-                          "border-l-4 border-l-blue-400 bg-blue-50/20 hover:bg-blue-50/40",
+                          "border-l-4 border-l-blue-400 bg-blue-50/20 hover:bg-blue-50/40 dark:border-l-blue-500 dark:bg-blue-950/15 dark:hover:bg-blue-950/30",
                         descAdornment: (
                           <div className="flex shrink-0 items-center gap-1.5">
                             {idx === 0 && (
@@ -893,7 +905,7 @@ export function StockTable({
 
       <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
         <div className="flex items-center gap-3">
-          <span className="text-sm text-gray-600">
+          <span className="text-sm text-gray-600 dark:text-neutral-400">
             {entries.length === 0
               ? "Showing 0 entries"
               : `Showing ${start + 1}–${Math.min(
@@ -911,7 +923,7 @@ export function StockTable({
             <Label
               htmlFor="page-size-select"
               value="Per page:"
-              className="text-xs text-gray-600"
+              className="text-xs text-gray-600 dark:text-neutral-400"
             />
             <Select
               id="page-size-select"

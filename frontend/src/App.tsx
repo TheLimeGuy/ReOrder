@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Spinner } from "flowbite-react";
+import { Alert, Badge, Flowbite, Spinner } from "flowbite-react";
 import { DictionaryModal } from "./components/DictionaryModal";
 import { FilterBar } from "./components/FilterBar";
 import { ImportSupplierProductsModal } from "./components/ImportSupplierProductsModal";
@@ -10,7 +10,9 @@ import {
   StockRowItem,
   StockTable,
 } from "./components/StockTable";
+import { useTheme } from "./hooks/useTheme";
 import { fuzzyMatchScore } from "./lib/fuzzySearch";
+import { amoledTheme } from "./theme/amoledTheme";
 import {
   AnalyzeResponse,
   DictionaryConfig,
@@ -21,6 +23,7 @@ import {
 } from "./types/stock";
 
 export default function App() {
+  const { isDark, toggleTheme } = useTheme();
   const [data, setData] = useState<AnalyzeResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -377,30 +380,71 @@ export default function App() {
   };
 
   return (
-    <div className="mx-auto max-w-[1600px] px-4 py-6">
-      <header className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">
-            ReOrder — Stock Replenishment
-          </h1>
-          <p className="text-sm text-gray-600">
-            Outlier-adjusted monthly sales average (1.5× IQR) with dictionary fuzzy search & grouping
-          </p>
-        </div>
-        {data && (
-          <div className="flex flex-wrap gap-2">
-            <Badge color="gray" size="sm">
-              Total Items: {data.totalCount}
-            </Badge>
-            <Badge color="failure" size="sm">
-              Needs Order: {data.reorderCount}
-            </Badge>
-            <Badge color="info" size="sm">
-              Showing: {filteredAndSortedItems.length}
-            </Badge>
+    <Flowbite theme={{ theme: amoledTheme }}>
+      <div className="mx-auto max-w-[1600px] px-4 py-6">
+        <header className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-neutral-100">
+              ReOrder — Stock Replenishment
+            </h1>
+            <p className="text-sm text-gray-600 dark:text-neutral-400">
+              Outlier-adjusted monthly sales average (1.5× IQR) with dictionary fuzzy search & grouping
+            </p>
           </div>
-        )}
-      </header>
+          <div className="flex flex-wrap items-center gap-2">
+            {data && (
+              <>
+                <Badge color="gray" size="sm">
+                  Total Items: {data.totalCount}
+                </Badge>
+                <Badge color="failure" size="sm">
+                  Needs Order: {data.reorderCount}
+                </Badge>
+                <Badge color="info" size="sm">
+                  Showing: {filteredAndSortedItems.length}
+                </Badge>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? "Switch to light mode" : "Switch to AMOLED dark mode"}
+              title={isDark ? "Switch to light mode" : "Switch to AMOLED dark mode"}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:bg-neutral-900"
+            >
+              {isDark ? (
+                <svg
+                  className="h-3.5 w-3.5 text-amber-400"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"
+                  />
+                </svg>
+              ) : (
+                <svg
+                  className="h-3.5 w-3.5 text-gray-600"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"
+                  />
+                </svg>
+              )}
+              <span>{isDark ? "Light" : "Dark"}</span>
+            </button>
+          </div>
+        </header>
 
       <FilterBar
         search={search}
@@ -506,6 +550,7 @@ export default function App() {
           void fetchStockData(uploadedFile, needsOrderOnly, coverMonths)
         }
       />
-    </div>
+      </div>
+    </Flowbite>
   );
 }

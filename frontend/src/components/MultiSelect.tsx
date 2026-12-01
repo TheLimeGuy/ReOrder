@@ -73,7 +73,7 @@ export function MultiSelect({
         type="button"
         id={id}
         onClick={() => setOpen((prev) => !prev)}
-        className="flex w-full items-center justify-between rounded-lg border border-gray-300 bg-gray-50 px-3 py-2.5 text-left text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        className="flex w-full items-center justify-between rounded-lg border border-gray-300 bg-gray-50 px-3 py-2.5 text-left text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-neutral-800 dark:bg-black dark:text-neutral-100"
       >
         <span className="truncate">{buttonLabel}</span>
         <span className="ml-2 flex items-center gap-1.5 shrink-0">
@@ -83,7 +83,7 @@ export function MultiSelect({
             </Badge>
           )}
           <svg
-            className={`h-4 w-4 text-gray-500 transition-transform ${
+            className={`h-4 w-4 text-gray-500 dark:text-neutral-400 transition-transform ${
               open ? "rotate-180" : ""
             }`}
             fill="none"
@@ -101,7 +101,7 @@ export function MultiSelect({
       </button>
 
       {open && (
-        <div className="absolute left-0 z-30 mt-1 w-72 rounded-lg border border-gray-200 bg-white p-3 shadow-lg">
+        <div className="absolute left-0 z-30 mt-1 w-72 rounded-lg border border-gray-200 bg-white p-3 shadow-lg dark:border-neutral-800 dark:bg-neutral-950">
           <TextInput
             sizing="sm"
             placeholder={searchPlaceholder}
@@ -130,9 +130,9 @@ export function MultiSelect({
             </Button>
           </div>
 
-          <div className="max-h-56 overflow-y-auto divide-y divide-gray-100">
+          <div className="max-h-56 overflow-y-auto divide-y divide-gray-100 dark:divide-neutral-800">
             {filteredOptions.length === 0 ? (
-              <div className="py-3 text-center text-xs text-gray-500">
+              <div className="py-3 text-center text-xs text-gray-500 dark:text-neutral-400">
                 {emptyText}
               </div>
             ) : (
@@ -142,7 +142,7 @@ export function MultiSelect({
                   <Label
                     key={opt}
                     htmlFor={optId}
-                    className="flex cursor-pointer items-center gap-2 py-1.5 px-1 text-xs font-normal text-gray-800 hover:bg-gray-50 rounded"
+                    className="flex cursor-pointer items-center gap-2 py-1.5 px-1 text-xs font-normal text-gray-800 hover:bg-gray-50 rounded dark:text-neutral-200 dark:hover:bg-neutral-900"
                   >
                     <Checkbox
                       id={optId}
