@@ -1,17 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Checkbox, Label, TextInput } from "flowbite-react";
 
-interface SupplierMultiSelectProps {
-  suppliers: string[];
+interface MultiSelectProps {
+  id: string;
+  idPrefix: string;
+  options: string[];
   selected: string[];
   onChange: (selected: string[]) => void;
+  allLabel: string;
+  pluralLabel: string;
+  searchPlaceholder: string;
+  emptyText: string;
 }
 
-export function SupplierMultiSelect({
-  suppliers,
+/**
+ * Searchable multi-select dropdown with "Select visible" and "Clear" actions.
+ */
+export function MultiSelect({
+  id,
+  idPrefix,
+  options,
   selected,
   onChange,
-}: SupplierMultiSelectProps) {
+  allLabel,
+  pluralLabel,
+  searchPlaceholder,
+  emptyText,
+}: MultiSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
@@ -29,15 +44,15 @@ export function SupplierMultiSelect({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const filteredSuppliers = useMemo(() => {
+  const filteredOptions = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return suppliers;
-    return suppliers.filter((s) => s.toLowerCase().includes(q));
-  }, [suppliers, query]);
+    if (!q) return options;
+    return options.filter((opt) => opt.toLowerCase().includes(q));
+  }, [options, query]);
 
   const selectedSet = useMemo(() => new Set(selected), [selected]);
 
-  const toggleSupplier = (name: string) => {
+  const toggleOption = (name: string) => {
     if (selectedSet.has(name)) {
       onChange(selected.filter((s) => s !== name));
     } else {
@@ -47,16 +62,16 @@ export function SupplierMultiSelect({
 
   const buttonLabel =
     selected.length === 0
-      ? "All Suppliers"
+      ? allLabel
       : selected.length === 1
       ? selected[0]
-      : `${selected.length} Suppliers selected`;
+      : `${selected.length} ${pluralLabel} selected`;
 
   return (
     <div ref={containerRef} className="relative">
       <button
         type="button"
-        id="supplier-select"
+        id={id}
         onClick={() => setOpen((prev) => !prev)}
         className="flex w-full items-center justify-between rounded-lg border border-gray-300 bg-gray-50 px-3 py-2.5 text-left text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
       >
@@ -89,7 +104,7 @@ export function SupplierMultiSelect({
         <div className="absolute left-0 z-30 mt-1 w-72 rounded-lg border border-gray-200 bg-white p-3 shadow-lg">
           <TextInput
             sizing="sm"
-            placeholder="Search suppliers..."
+            placeholder={searchPlaceholder}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             autoFocus
@@ -100,10 +115,10 @@ export function SupplierMultiSelect({
             <Button
               size="xs"
               color="light"
-              onClick={() => onChange(filteredSuppliers)}
-              disabled={filteredSuppliers.length === 0}
+              onClick={() => onChange(filteredOptions)}
+              disabled={filteredOptions.length === 0}
             >
-              Select visible ({filteredSuppliers.length})
+              Select visible ({filteredOptions.length})
             </Button>
             <Button
               size="xs"
@@ -116,26 +131,26 @@ export function SupplierMultiSelect({
           </div>
 
           <div className="max-h-56 overflow-y-auto divide-y divide-gray-100">
-            {filteredSuppliers.length === 0 ? (
+            {filteredOptions.length === 0 ? (
               <div className="py-3 text-center text-xs text-gray-500">
-                No matching suppliers
+                {emptyText}
               </div>
             ) : (
-              filteredSuppliers.map((sup) => {
-                const id = `sup-${sup}`;
+              filteredOptions.map((opt) => {
+                const optId = `${idPrefix}-${opt}`;
                 return (
                   <Label
-                    key={sup}
-                    htmlFor={id}
+                    key={opt}
+                    htmlFor={optId}
                     className="flex cursor-pointer items-center gap-2 py-1.5 px-1 text-xs font-normal text-gray-800 hover:bg-gray-50 rounded"
                   >
                     <Checkbox
-                      id={id}
-                      checked={selectedSet.has(sup)}
-                      onChange={() => toggleSupplier(sup)}
+                      id={optId}
+                      checked={selectedSet.has(opt)}
+                      onChange={() => toggleOption(opt)}
                     />
-                    <span className="truncate" title={sup}>
-                      {sup}
+                    <span className="truncate" title={opt}>
+                      {opt}
                     </span>
                   </Label>
                 );
