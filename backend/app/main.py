@@ -163,7 +163,7 @@ def xml_delete(feed_id: str) -> dict[str, Any]:
 @app.get("/api/default")
 def analyze_default(
     needs_order_only: bool = Query(default=True),
-    cover_months: float = Query(default=1.0, ge=0.5, le=12.0),
+    cover_months: float = Query(default=1.0, ge=0.25, le=12.0),
     include_xml: bool = Query(default=True),
 ) -> dict[str, Any]:
     if not DEFAULT_STOCK_FILE.exists():
@@ -177,7 +177,7 @@ def analyze_default(
 async def analyze_upload(
     file: UploadFile = File(...),
     needs_order_only: bool = Query(default=True),
-    cover_months: float = Query(default=1.0, ge=0.5, le=12.0),
+    cover_months: float = Query(default=1.0, ge=0.25, le=12.0),
     include_xml: bool = Query(default=True),
 ) -> dict[str, Any]:
     raw = await file.read()
