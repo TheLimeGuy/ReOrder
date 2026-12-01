@@ -15,6 +15,7 @@ import {
   StockItem,
   SupplierMatch,
 } from "../types/stock";
+import { ColumnFilterPopover } from "./ColumnFilterPopover";
 import { SalesComparisonChart } from "./SalesComparisonChart";
 
 export interface StockRowItem extends StockItem {
@@ -42,6 +43,15 @@ interface StockTableProps {
   altQtyOverrides: Record<string, number>;
   onAltRecommendedQtyChange: (altKey: string, qty: number) => void;
   periodLabels?: string[];
+  suppliers: string[];
+  selectedSuppliers: string[];
+  onSelectedSuppliersChange: (value: string[]) => void;
+  categories: string[];
+  selectedCategories: string[];
+  onSelectedCategoriesChange: (value: string[]) => void;
+  groupCount: number;
+  allGroupsExpanded: boolean;
+  onToggleExpandAll: () => void;
 }
 
 type TableEntry =
@@ -145,7 +155,7 @@ export function buildSupplierTags(
       label: "Out of stock at supplier",
       className:
         "bg-red-100 text-red-800 hover:bg-red-200 dark:bg-red-950/70 dark:text-red-300 dark:hover:bg-red-900/70",
-      title: "Primary/exact supplier match has 0 stock — click for details",
+      title: "The supplier has 0 of this item. Click to see details.",
       panelTitle: "Out of Stock Supplier Matches",
       panelBorderClass:
         "border-l-red-400 border-red-200 dark:border-l-red-500 dark:border-red-900/60",
@@ -173,7 +183,7 @@ export function buildSupplierTags(
       label: `Price increase (+${pctLabel}%)`,
       className:
         "bg-orange-100 text-orange-800 hover:bg-orange-200 dark:bg-orange-950/70 dark:text-orange-300 dark:hover:bg-orange-900/70",
-      title: `Exact item code matched at ${(ref.price as number).toFixed(2)} vs our cost ${ourCost.toFixed(2)}`,
+      title: `The supplier now charges ${(ref.price as number).toFixed(2)}, which is more than our last cost of ${ourCost.toFixed(2)}. Click to see details.`,
       panelTitle: "Exact Matches with Price Increase",
       panelBorderClass:
         "border-l-orange-400 border-orange-200 dark:border-l-orange-500 dark:border-orange-900/60",
@@ -203,7 +213,7 @@ export function buildSupplierTags(
       className:
         "bg-teal-100 text-teal-800 hover:bg-teal-200 dark:bg-teal-950/70 dark:text-teal-300 dark:hover:bg-teal-900/70",
       title:
-        "Available alternative items sorted from lowest to highest price — click for details",
+        "Other similar items the supplier has in stock, cheapest first. Click to see them.",
       panelTitle: "Available Alternatives (Lowest to Highest Price)",
       panelBorderClass:
         "border-l-teal-400 border-teal-200 dark:border-l-teal-500 dark:border-teal-900/60",
@@ -253,6 +263,15 @@ export function StockTable({
   altQtyOverrides,
   onAltRecommendedQtyChange,
   periodLabels,
+  suppliers,
+  selectedSuppliers,
+  onSelectedSuppliersChange,
+  categories,
+  selectedCategories,
+  onSelectedCategoriesChange,
+  groupCount,
+  allGroupsExpanded,
+  onToggleExpandAll,
 }: StockTableProps) {
   // Build top-level table entries (multi-item groups + single items)
   const entries = useMemo<TableEntry[]>(() => {
@@ -396,7 +415,7 @@ export function StockTable({
           <Table.Cell className="whitespace-nowrap font-mono text-xs font-medium text-gray-900 dark:text-neutral-100">
             {item.itemNo}
           </Table.Cell>
-          <Table.Cell className="min-w-[260px] text-sm text-gray-800 dark:text-neutral-200 whitespace-normal">
+          <Table.Cell className="min-w-[220px] text-sm text-gray-800 dark:text-neutral-200 whitespace-normal">
             <div>{item.description}</div>
             {(opts.descAdornment ||
               supplierTags.length > 0 ||
@@ -406,7 +425,7 @@ export function StockTable({
                 {showNoSupplierMatchPill && (
                   <span
                     className="inline-flex shrink-0 items-center rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-600 dark:bg-neutral-900 dark:text-neutral-400"
-                    title="No matching supplier product found in loaded feeds"
+                    title="We could not find this item in any of the supplier files."
                   >
                     No supplier match
                   </span>
@@ -435,7 +454,7 @@ export function StockTable({
             <div className="flex flex-col items-end">
               <span
                 className="inline-flex items-center rounded bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300"
-                title="Out of stock at supplier — order an in-stock alternative instead"
+                title="The supplier has none of this item left. Order one of the other options instead."
               >
                 No stock
               </span>
@@ -474,7 +493,7 @@ export function StockTable({
               {showMainAsbisNotice && (
                 <div
                   className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400"
-                  title="Asbis feed does not include live stock or pricing — verify availability and price before ordering"
+                  title="We do not have live stock or prices for Asbis. Please check with Asbis before ordering."
                 >
                   Check Asbis stock &amp; price
                 </div>
@@ -672,7 +691,7 @@ export function StockTable({
                                   {isAltAsbis && !isAltInStock && (
                                     <span
                                       className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400"
-                                      title="Asbis feed does not include live stock or pricing — verify availability and price before ordering"
+                                      title="We do not have live stock or prices for Asbis. Please check with Asbis before ordering."
                                     >
                                       Check stock &amp; price
                                     </span>
@@ -779,12 +798,57 @@ export function StockTable({
                 } ${col.key ? "cursor-pointer select-none hover:bg-gray-100 dark:hover:bg-neutral-900" : ""}`}
                 onClick={() => col.key && onSort(col.key)}
               >
-                {col.label}
-                {col.key === sortKey && (
-                  <span className="ml-1 text-blue-600 dark:text-blue-400">
-                    {sortDir === "asc" ? "▲" : "▼"}
-                  </span>
-                )}
+                <div
+                  className={`inline-flex items-center gap-1 ${
+                    col.align === "right" ? "justify-end" : "justify-start"
+                  }`}
+                >
+                  <span>{col.label}</span>
+                  {col.key === sortKey && (
+                    <span className="text-blue-600 dark:text-blue-400">
+                      {sortDir === "asc" ? "▲" : "▼"}
+                    </span>
+                  )}
+                  {col.key === "description" && groupCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleExpandAll();
+                      }}
+                      className="ml-1.5 inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold normal-case text-blue-800 hover:bg-blue-200 dark:bg-blue-950/80 dark:text-blue-300 dark:hover:bg-blue-900/80"
+                      title={
+                        allGroupsExpanded
+                          ? "Close all open product and supplier lists"
+                          : `Open all ${groupCount} extra product and supplier lists`
+                      }
+                    >
+                      {allGroupsExpanded ? "Collapse all" : `Expand all (${groupCount})`}
+                    </button>
+                  )}
+                  {col.key === "supplier" && (
+                    <ColumnFilterPopover
+                      idPrefix="sup"
+                      label="Supplier"
+                      options={suppliers}
+                      selected={selectedSuppliers}
+                      onChange={onSelectedSuppliersChange}
+                      searchPlaceholder="Search suppliers..."
+                      emptyText="No matching suppliers"
+                    />
+                  )}
+                  {col.key === "cat" && (
+                    <ColumnFilterPopover
+                      idPrefix="cat"
+                      label="Cat"
+                      options={categories}
+                      selected={selectedCategories}
+                      onChange={onSelectedCategoriesChange}
+                      searchPlaceholder="Search categories..."
+                      emptyText="No matching categories"
+                    />
+                  )}
+                </div>
               </Table.HeadCell>
             ))}
           </Table.Head>
@@ -821,7 +885,7 @@ export function StockTable({
                         type="button"
                         onClick={() => onToggleGroupExpand(entry.groupId)}
                         className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800 hover:bg-blue-200 dark:bg-blue-950/80 dark:text-blue-300 dark:hover:bg-blue-900/80"
-                        title={`Expand ${entry.members.length} grouped variants`}
+                        title={`Click to see all ${entry.members.length} similar items in this group`}
                       >
                         <span>▸</span>
                         <span>{entry.members.length} variants</span>
@@ -840,7 +904,7 @@ export function StockTable({
                             type="button"
                             onClick={() => onToggleGroupExpand(entry.groupId)}
                             className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-200/80 px-2 py-0.5 text-[11px] font-semibold text-blue-900 hover:bg-blue-300/80 dark:bg-blue-900/70 dark:text-blue-200 dark:hover:bg-blue-800/80"
-                            title="Collapse group"
+                            title="Click to hide the items in this group"
                           >
                             <span>▾</span>
                             <span>Group ({entry.members.length})</span>
@@ -890,7 +954,7 @@ export function StockTable({
                                   memberNos.filter((m) => m !== member.itemNo)
                                 )
                               }
-                              title="Mark this item as not the same as the rest of this group"
+                              title="Click if this item is a different product and should not be grouped here"
                             >
                               Not the same
                             </Button>

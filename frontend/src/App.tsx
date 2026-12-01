@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Flowbite, Spinner } from "flowbite-react";
-import { DictionaryModal } from "./components/DictionaryModal";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, Badge, Button, Flowbite, Spinner } from "flowbite-react";
 import { FilterBar } from "./components/FilterBar";
 import { ImportSupplierProductsModal } from "./components/ImportSupplierProductsModal";
 import {
@@ -15,7 +14,6 @@ import { fuzzyMatchScore } from "./lib/fuzzySearch";
 import { amoledTheme } from "./theme/amoledTheme";
 import {
   AnalyzeResponse,
-  DictionaryConfig,
   GroupPlacement,
   PageSizeOption,
   SortDirection,
@@ -54,6 +52,7 @@ function getMainDistributorPrice(
 
 export default function App() {
   const { isDark, toggleTheme } = useTheme();
+  const stockFileInputRef = useRef<HTMLInputElement>(null);
   const [data, setData] = useState<AnalyzeResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +76,6 @@ export default function App() {
   const [altQtyOverrides, setAltQtyOverrides] = useState<
     Record<string, number>
   >({});
-  const [dictionaryModalOpen, setDictionaryModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
 
   const [sortKey, setSortKey] = useState<SortKey>("averageSales");
@@ -266,9 +264,24 @@ export default function App() {
       .map(([gid]) => gid);
   }, [filteredAndSortedItems, groupSimilar]);
 
+  const visibleSupplierExpandKeys = useMemo(() => {
+    const keys: string[] = [];
+    for (const item of filteredAndSortedItems) {
+      const { tags } = buildSupplierTags(item.supplierMatches, item.cost);
+      for (const tag of tags) {
+        keys.push(`${item.itemNo}::${tag.key}`);
+      }
+    }
+    return keys;
+  }, [filteredAndSortedItems]);
+
+  const totalExpandableCount =
+    visibleGroupIds.length + visibleSupplierExpandKeys.length;
+
   const allGroupsExpanded =
-    visibleGroupIds.length > 0 &&
-    visibleGroupIds.every((gid) => expandedGroups.has(gid));
+    totalExpandableCount > 0 &&
+    visibleGroupIds.every((gid) => expandedGroups.has(gid)) &&
+    visibleSupplierExpandKeys.every((k) => expandedSupplierItems.has(k));
 
   const toggleSetKey = (
     setter: React.Dispatch<React.SetStateAction<Set<string>>>,
@@ -294,8 +307,10 @@ export default function App() {
   const handleToggleExpandAll = () => {
     if (allGroupsExpanded) {
       setExpandedGroups(new Set());
+      setExpandedSupplierItems(new Set());
     } else {
       setExpandedGroups(new Set(visibleGroupIds));
+      setExpandedSupplierItems(new Set(visibleSupplierExpandKeys));
     }
   };
 
@@ -314,16 +329,6 @@ export default function App() {
 
   const handleAltRecommendedQtyChange = (altKey: string, qty: number) => {
     setAltQtyOverrides((prev) => ({ ...prev, [altKey]: qty }));
-  };
-
-  const handleSaveDictionary = async (updated: DictionaryConfig) => {
-    const res = await fetch("/api/dictionary", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(updated),
-    });
-    if (!res.ok) throw new Error("Failed to save dictionary");
-    await fetchStockData(uploadedFile, needsOrderOnly, coverMonths);
   };
 
   const handleSplitItem = async (itemNo: string, otherItemNos: string[]) => {
@@ -424,37 +429,92 @@ export default function App() {
     }
   };
 
+  const activeFilterCount =
+    selectedSuppliers.length +
+    selectedCategories.length +
+    (search.trim() ? 1 : 0);
+
   return (
     <Flowbite theme={{ theme: amoledTheme }}>
-      <div className="mx-auto max-w-[1600px] px-4 py-6">
-        <header className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-neutral-100">
-              ReOrder — Stock Replenishment
-            </h1>
-            <p className="text-sm text-gray-600 dark:text-neutral-400">
-              Outlier-adjusted monthly sales average (1.5× IQR) with dictionary fuzzy search & grouping
-            </p>
-          </div>
+      <div className="w-full px-3 sm:px-5 py-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             {data && (
               <>
                 <Badge color="gray" size="sm">
-                  Total Items: {data.totalCount}
+                  Total: {data.totalCount}
                 </Badge>
                 <Badge color="failure" size="sm">
-                  Needs Order: {data.reorderCount}
+                  Stock Needed: {data.reorderCount}
                 </Badge>
                 <Badge color="info" size="sm">
                   Showing: {filteredAndSortedItems.length}
                 </Badge>
               </>
             )}
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setSelectedSuppliers([]);
+                  setSelectedCategories([]);
+                  setPage(1);
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-gray-300 bg-white px-2.5 py-0.5 text-xs font-medium text-gray-700 hover:bg-gray-100 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-900"
+              >
+                <span>Clear filters</span>
+                <span className="text-gray-400">×</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={stockFileInputRef}
+              type="file"
+              accept=".txt,.csv"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  setRecommendedQtyOverrides({});
+                  setUploadedFile(file);
+                }
+                e.target.value = "";
+              }}
+            />
+            <Button
+              size="xs"
+              color="light"
+              disabled={loading}
+              onClick={() => stockFileInputRef.current?.click()}
+              title="Pick a stock report file (STOCKLEVELINFO.TXT) from your computer."
+            >
+              {uploadedFile ? `Stock: ${uploadedFile.name}` : "Upload Stock File"}
+            </Button>
+            <Button
+              size="xs"
+              color="light"
+              onClick={() => setImportModalOpen(true)}
+              title="Add or view supplier price and stock files."
+            >
+              Supplier XML{(data?.loadedFeeds?.length ?? 0) > 0 ? ` (${data?.loadedFeeds?.length})` : ""}
+            </Button>
+            <Button
+              size="xs"
+              color="blue"
+              onClick={handleExportCsv}
+              disabled={filteredAndSortedItems.length === 0 || loading}
+              title="Download a zip folder with one order file per supplier."
+            >
+              Download Purchase Orders
+            </Button>
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={isDark ? "Switch to light mode" : "Switch to AMOLED dark mode"}
-              title={isDark ? "Switch to light mode" : "Switch to AMOLED dark mode"}
+              title={isDark ? "Switch to bright light colors" : "Switch to pure black dark colors"}
               className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:bg-neutral-900"
             >
               {isDark ? (
@@ -489,59 +549,29 @@ export default function App() {
               <span>{isDark ? "Light" : "Dark"}</span>
             </button>
           </div>
-        </header>
+        </div>
 
-      <FilterBar
-        search={search}
-        onSearchChange={(v) => {
-          setSearch(v);
-          setPage(1);
-        }}
-        selectedSuppliers={selectedSuppliers}
-        onSelectedSuppliersChange={(v) => {
-          setSelectedSuppliers(v);
-          setPage(1);
-        }}
-        suppliers={data?.suppliers ?? []}
-        selectedCategories={selectedCategories}
-        onSelectedCategoriesChange={(v) => {
-          setSelectedCategories(v);
-          setPage(1);
-        }}
-        categories={data?.categories ?? []}
-        needsOrderOnly={needsOrderOnly}
-        onNeedsOrderOnlyChange={setNeedsOrderOnly}
-        groupSimilar={groupSimilar}
-        onGroupSimilarChange={(v) => {
-          setGroupSimilar(v);
-          setPage(1);
-        }}
-        groupPlacement={groupPlacement}
-        onGroupPlacementChange={(v) => {
-          setGroupPlacement(v);
-          setPage(1);
-        }}
-        groupCount={visibleGroupIds.length}
-        allGroupsExpanded={allGroupsExpanded}
-        onToggleExpandAll={handleToggleExpandAll}
-        coverMonths={coverMonths}
-        onCoverMonthsChange={setCoverMonths}
-        onFileUpload={(file) => {
-          setRecommendedQtyOverrides({});
-          setUploadedFile(file);
-        }}
-        onLoadDefault={() => {
-          setRecommendedQtyOverrides({});
-          setUploadedFile(null);
-          void fetchStockData(null, needsOrderOnly, coverMonths);
-        }}
-        onExportCsv={handleExportCsv}
-        onOpenDictionary={() => setDictionaryModalOpen(true)}
-        onOpenImportSupplier={() => setImportModalOpen(true)}
-        loadedFeedCount={data?.loadedFeeds?.length ?? 0}
-        loading={loading}
-        exportDisabled={filteredAndSortedItems.length === 0}
-      />
+        <FilterBar
+          search={search}
+          onSearchChange={(v) => {
+            setSearch(v);
+            setPage(1);
+          }}
+          needsOrderOnly={needsOrderOnly}
+          onNeedsOrderOnlyChange={setNeedsOrderOnly}
+          groupSimilar={groupSimilar}
+          onGroupSimilarChange={(v) => {
+            setGroupSimilar(v);
+            setPage(1);
+          }}
+          groupPlacement={groupPlacement}
+          onGroupPlacementChange={(v) => {
+            setGroupPlacement(v);
+            setPage(1);
+          }}
+          coverMonths={coverMonths}
+          onCoverMonthsChange={setCoverMonths}
+        />
 
       {error && (
         <Alert color="failure" className="mb-4" onDismiss={() => setError(null)}>
@@ -578,15 +608,23 @@ export default function App() {
           altQtyOverrides={altQtyOverrides}
           onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
           periodLabels={data?.periodLabels}
+          suppliers={data?.suppliers ?? []}
+          selectedSuppliers={selectedSuppliers}
+          onSelectedSuppliersChange={(v) => {
+            setSelectedSuppliers(v);
+            setPage(1);
+          }}
+          categories={data?.categories ?? []}
+          selectedCategories={selectedCategories}
+          onSelectedCategoriesChange={(v) => {
+            setSelectedCategories(v);
+            setPage(1);
+          }}
+          groupCount={totalExpandableCount}
+          allGroupsExpanded={allGroupsExpanded}
+          onToggleExpandAll={handleToggleExpandAll}
         />
       )}
-
-      <DictionaryModal
-        open={dictionaryModalOpen}
-        onClose={() => setDictionaryModalOpen(false)}
-        dictionary={data?.dictionary ?? null}
-        onSave={handleSaveDictionary}
-      />
 
       <ImportSupplierProductsModal
         open={importModalOpen}
