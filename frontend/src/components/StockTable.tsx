@@ -74,6 +74,10 @@ function formatNumber(val: number): string {
   return Number.isInteger(val) ? String(val) : val.toFixed(2);
 }
 
+function getStockBadgeColor(stock: number): "failure" | "success" {
+  return stock <= 0 ? "failure" : "success";
+}
+
 const HEADERS: { label: string; key?: SortKey; align?: "right" | "left" }[] = [
   { label: "Itemno", key: "itemNo" },
   { label: "Desc", key: "description" },
@@ -202,7 +206,6 @@ export function StockTable({
   ) => {
     const stockVal = opts.displayStock ?? item.inStock;
     const avgVal = opts.displayAvg ?? item.averageSales;
-    const needsOrderBadge = stockVal < avgVal;
 
     return (
       <Table.Row key={item.itemNo} className={opts.rowClassName}>
@@ -243,7 +246,7 @@ export function StockTable({
         </Table.Cell>
         <Table.Cell className="whitespace-nowrap text-right" title={opts.stockTitle}>
           <Badge
-            color={needsOrderBadge ? "failure" : "success"}
+            color={getStockBadgeColor(stockVal)}
             className="inline-flex"
           >
             {formatNumber(stockVal)}
@@ -386,11 +389,7 @@ export function StockTable({
                       </Table.Cell>
                       <Table.Cell className="py-2 text-right">
                         <Badge
-                          color={
-                            entry.totalStock < entry.totalAvg
-                              ? "failure"
-                              : "success"
-                          }
+                          color={getStockBadgeColor(entry.totalStock)}
                           className="inline-flex"
                         >
                           {formatNumber(entry.totalStock)}
