@@ -2,7 +2,6 @@ import { Fragment, ReactNode, useMemo } from "react";
 import {
   Badge,
   Button,
-  Checkbox,
   Label,
   Pagination,
   Select,
@@ -35,8 +34,6 @@ interface StockTableProps {
   groupPlacement: GroupPlacement;
   expandedGroups: Set<string>;
   onToggleGroupExpand: (groupId: string) => void;
-  selectedItemNos: string[];
-  onToggleSelect: (itemNo: string) => void;
   onSplitItem: (itemNo: string, groupMemberNos: string[]) => void;
 }
 
@@ -107,12 +104,8 @@ export function StockTable({
   groupPlacement,
   expandedGroups,
   onToggleGroupExpand,
-  selectedItemNos,
-  onToggleSelect,
   onSplitItem,
 }: StockTableProps) {
-  const selectedSet = useMemo(() => new Set(selectedItemNos), [selectedItemNos]);
-
   // Build top-level table entries (multi-item groups + single items)
   const entries = useMemo<TableEntry[]>(() => {
     if (!groupSimilar) {
@@ -209,13 +202,6 @@ export function StockTable({
 
     return (
       <Table.Row key={item.itemNo} className={opts.rowClassName}>
-        <Table.Cell className="px-3">
-          <Checkbox
-            checked={selectedSet.has(item.itemNo)}
-            onChange={() => onToggleSelect(item.itemNo)}
-            aria-label={`Select ${item.itemNo}`}
-          />
-        </Table.Cell>
         <Table.Cell className="whitespace-nowrap font-mono text-xs font-medium text-gray-900">
           {item.itemNo}
         </Table.Cell>
@@ -303,9 +289,6 @@ export function StockTable({
       <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm">
         <Table hoverable>
           <Table.Head>
-            <Table.HeadCell className="w-10 px-3">
-              <span className="sr-only">Select</span>
-            </Table.HeadCell>
             {HEADERS.map((col) => (
               <Table.HeadCell
                 key={col.label}
@@ -326,7 +309,7 @@ export function StockTable({
           <Table.Body className="divide-y">
             {pageEntries.length === 0 ? (
               <Table.Row>
-                <Table.Cell colSpan={13} className="py-8 text-center text-gray-500">
+                <Table.Cell colSpan={HEADERS.length} className="py-8 text-center text-gray-500">
                   No stock items match the current filters.
                 </Table.Cell>
               </Table.Row>
@@ -368,7 +351,7 @@ export function StockTable({
                 return (
                   <Fragment key={entry.groupId}>
                     <Table.Row className="bg-blue-50/80 hover:bg-blue-50">
-                      <Table.Cell colSpan={3} className="py-2 text-xs font-semibold text-blue-900">
+                      <Table.Cell colSpan={2} className="py-2 text-xs font-semibold text-blue-900">
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
