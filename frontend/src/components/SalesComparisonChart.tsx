@@ -51,7 +51,7 @@ export function SalesComparisonChart({
       </div>
       {outlierIndices.length > 0 && (
         <div className="text-[11px] text-amber-300">
-          Excluded outliers:{" "}
+          Skipped unusual months:{" "}
           {outlierIndices.map((i) => labels[i] ?? `P${i + 1}`).join(", ")}
         </div>
       )}
