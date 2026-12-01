@@ -8,8 +8,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from app.description_matcher import load_dictionary, save_dictionary
+from app.description_matcher import (
+    load_dictionary,
+    match_catalog_to_supplier_items,
+    save_dictionary,
+)
 from app.reorder import analyze_stock, export_reorder_csv, load_stock_dataframe
+from app.xml_feeds import xml_registry
 
 app = FastAPI(title="ReOrder API", version="1.0.0")
 
@@ -20,7 +25,24 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-DEFAULT_STOCK_FILE = Path(__file__).resolve().parents[2] / "STOCKLEVELINFO.TXT"
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_STOCK_FILE = PROJECT_ROOT / "STOCKLEVELINFO.TXT"
+
+
+def _attach_xml_matches(result: dict[str, Any], include_xml: bool = True) -> dict[str, Any]:
+    feeds = xml_registry.sync_local_directory(PROJECT_ROOT)
+    if include_xml:
+        supplier_items = xml_registry.all_items()
+        match_catalog_to_supplier_items(
+            result["items"], supplier_items, result["dictionary"]
+        )
+    result["loadedFeeds"] = feeds
+    return result
+
+
+class XmlUrlRequest(BaseModel):
+    url: str
+    supplierName: str | None = None
 
 
 class ExportRequest(BaseModel):
@@ -97,15 +119,58 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/api/xml/status")
+def xml_status() -> dict[str, Any]:
+    return {"feeds": xml_registry.sync_local_directory(PROJECT_ROOT)}
+
+
+@app.post("/api/xml/upload")
+async def xml_upload(
+    files: list[UploadFile] = File(...),
+    supplier_name: str | None = Query(default=None),
+) -> dict[str, Any]:
+    for file in files:
+        raw = await file.read()
+        if not raw:
+            raise HTTPException(status_code=400, detail=f"Uploaded file '{file.filename}' is empty")
+        xml_registry.add_bytes(
+            raw,
+            filename=file.filename or "supplier.xml",
+            source="upload",
+            supplier_override=supplier_name,
+        )
+    return {"feeds": xml_registry.sync_local_directory(PROJECT_ROOT)}
+
+
+@app.post("/api/xml/url")
+async def xml_from_url(payload: XmlUrlRequest) -> dict[str, Any]:
+    if not payload.url.strip().startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="URL must start with http:// or https://")
+    try:
+        await xml_registry.add_url(payload.url.strip(), supplier_override=payload.supplierName)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to fetch XML feed: {exc}") from exc
+    return {"feeds": xml_registry.sync_local_directory(PROJECT_ROOT)}
+
+
+@app.delete("/api/xml/{feed_id:path}")
+def xml_delete(feed_id: str) -> dict[str, Any]:
+    if not xml_registry.remove_feed(feed_id):
+        raise HTTPException(status_code=404, detail="XML feed not found")
+    return {"feeds": xml_registry.summaries()}
+
+
 @app.get("/api/default")
 def analyze_default(
     needs_order_only: bool = Query(default=True),
     cover_months: float = Query(default=1.0, ge=0.5, le=12.0),
+    include_xml: bool = Query(default=True),
 ) -> dict[str, Any]:
     if not DEFAULT_STOCK_FILE.exists():
         raise HTTPException(status_code=404, detail="STOCKLEVELINFO.TXT not found in project root")
     df = load_stock_dataframe(DEFAULT_STOCK_FILE.read_bytes())
-    return analyze_stock(df, needs_order_only=needs_order_only, cover_months=cover_months)
+    result = analyze_stock(df, needs_order_only=needs_order_only, cover_months=cover_months)
+    return _attach_xml_matches(result, include_xml=include_xml)
 
 
 @app.post("/api/analyze")
@@ -113,12 +178,14 @@ async def analyze_upload(
     file: UploadFile = File(...),
     needs_order_only: bool = Query(default=True),
     cover_months: float = Query(default=1.0, ge=0.5, le=12.0),
+    include_xml: bool = Query(default=True),
 ) -> dict[str, Any]:
     raw = await file.read()
     if not raw:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
     df = load_stock_dataframe(raw)
-    return analyze_stock(df, needs_order_only=needs_order_only, cover_months=cover_months)
+    result = analyze_stock(df, needs_order_only=needs_order_only, cover_months=cover_months)
+    return _attach_xml_matches(result, include_xml=include_xml)
 
 
 @app.post("/api/export")
