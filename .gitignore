@@ -49,6 +49,8 @@ next-env.d.ts
 
 # local data files
 STOCKLEVELINFO.TXT
+*.xml
+!backend/tests/**/*.xml
 
 # python
 .venv/
