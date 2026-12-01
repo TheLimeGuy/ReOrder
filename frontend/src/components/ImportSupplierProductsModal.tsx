@@ -111,28 +111,28 @@ export function ImportSupplierProductsModal({
         )}
 
         <div>
-          <h3 className="mb-2 text-sm font-semibold text-gray-800">
+          <h3 className="mb-2 text-sm font-semibold text-gray-800 dark:text-neutral-200">
             Active XML Feeds ({feeds.length})
           </h3>
-          <p className="mb-2 text-xs text-gray-500">
+          <p className="mb-2 text-xs text-gray-500 dark:text-neutral-400">
             XML files in the project root are loaded automatically. You can also upload additional .xml files or import a feed URL below.
           </p>
           {feeds.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-gray-300 p-4 text-center text-sm text-gray-500">
+            <div className="rounded-lg border border-dashed border-gray-300 p-4 text-center text-sm text-gray-500 dark:border-neutral-800 dark:text-neutral-400">
               No supplier XML feeds loaded yet.
             </div>
           ) : (
-            <div className="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-gray-50">
+            <div className="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-gray-50 dark:divide-neutral-800 dark:border-neutral-800 dark:bg-black">
               {feeds.map((feed) => (
                 <div
                   key={feed.feedId}
                   className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-gray-900">
+                    <span className="font-semibold text-gray-900 dark:text-neutral-100">
                       {feed.supplierName}
                     </span>
-                    <span className="font-mono text-xs text-gray-500">
+                    <span className="font-mono text-xs text-gray-500 dark:text-neutral-400">
                       {feed.name}
                     </span>
                     <Badge color="gray" size="xs">
@@ -163,7 +163,7 @@ export function ImportSupplierProductsModal({
           )}
         </div>
 
-        <div className="grid grid-cols-1 gap-4 border-t border-gray-200 pt-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 border-t border-gray-200 pt-4 dark:border-neutral-800 md:grid-cols-2">
           <div>
             <Label
               htmlFor="xml-supplier-override"
@@ -195,7 +195,7 @@ export function ImportSupplierProductsModal({
           </div>
         </div>
 
-        <form onSubmit={handleUrlImport} className="space-y-2 border-t border-gray-200 pt-4">
+        <form onSubmit={handleUrlImport} className="space-y-2 border-t border-gray-200 pt-4 dark:border-neutral-800">
           <Label htmlFor="xml-url-input" value="Import from XML URL" />
           <div className="flex gap-2">
             <TextInput

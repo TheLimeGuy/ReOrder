@@ -66,7 +66,7 @@ export function SalesComparisonChart({
           y1={paddingTop + plotHeight}
           x2={width - paddingX}
           y2={paddingTop + plotHeight}
-          stroke="#e5e7eb"
+          className="stroke-gray-200 dark:stroke-neutral-800"
           strokeWidth={1}
         />
 
