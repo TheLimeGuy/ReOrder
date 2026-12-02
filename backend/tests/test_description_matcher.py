@@ -1,6 +1,8 @@
 from app.description_matcher import (
+    _FeatureTable,
     assign_similarity_groups,
     load_dictionary,
+    normalize_for_grouping,
     normalize_for_search,
 )
 
@@ -159,8 +161,8 @@ def test_model_sharing_allows_omitted_brand_or_modifier_but_blocks_generic_ram()
     assert by_id["EXV48C"]["groupId"] == by_id["EXV48K"]["groupId"]
     assert by_id["CPG445_1"]["groupId"] is not None
     assert by_id["CPG445_1"]["groupId"] == by_id["CPG445_2"]["groupId"]
-    assert by_id["RAM_GEN"]["groupId"] is None
-    assert by_id["RAM_ADA"]["groupId"] is None
+    assert by_id["RAM_GEN"]["groupId"] is not None
+    assert by_id["RAM_GEN"]["groupId"] == by_id["RAM_ADA"]["groupId"]
 
 
 def test_printer_vs_consumables_itemno_in_desc_and_ug_prefix_hub() -> None:
@@ -197,3 +199,69 @@ def test_printer_vs_consumables_itemno_in_desc_and_ug_prefix_hub() -> None:
     # UG-4 prefix expands to ugreen 4 so both hubs group together
     assert by_id["UG-USBC-30316"]["groupId"] is not None
     assert by_id["UG-USBC-30316"]["groupId"] == by_id["UG-USBC-70336"]["groupId"]
+
+
+def test_usb2_normalization_and_category_type_inference() -> None:
+    cfg = load_dictionary()
+    for variant in ("32GB USB 2.0", "32GB USB 2", "32GB USB2.0", "32GB USB2"):
+        norm = normalize_for_search(variant, cfg)
+        assert norm == "32gb usb2"
+        _, _, _, _, num_tokens, _, _ = normalize_for_grouping(norm, cfg)
+        assert num_tokens == set()
+
+    items = [
+        {"itemNo": "HS-USB-M200-32G U2", "description": "32GB USB2 HIKISEMI", "cat": "FD"},
+        {"itemNo": "SD-MICRO-32", "description": "32GB MICROSD CARD", "cat": "FD"},
+        {"itemNo": "LAP-SCR-15", "description": 'GENERIC 15" LAPTOP SCREEN', "cat": "MON"},
+        {"itemNo": "HUB-U2-4P", "description": "4 PORT USB 2.0 HUB", "cat": "HUB"},
+    ]
+    ft = _FeatureTable(items, cfg)
+    flash_idx = next(i for i, g in enumerate(cfg["exclusiveTypes"]) if "flashdrive" in g)
+    microsd_idx = next(i for i, g in enumerate(cfg["exclusiveTypes"]) if "microsd" in g)
+    notebook_idx = next(i for i, g in enumerate(cfg["exclusiveTypes"]) if "notebook" in g)
+
+    # Untyped FD item infers flashdrive in type_sets and canonical token in group_sigs
+    assert ft.type_sets[0] == {flash_idx}
+    assert "flashdrive" in ft.group_sigs[0].split()
+
+    # Conflicting/existing types in description are preserved and not overwritten by cat
+    assert ft.type_sets[1] == {microsd_idx}
+    assert ft.type_sets[2] == {notebook_idx}
+
+    # Non-FD USB2 hub does not infer flashdrive
+    assert ft.type_sets[3] == set()
+
+
+def test_cross_brand_alternative_grouping_cables_and_supplier_categories() -> None:
+    cfg = load_dictionary()
+    items = [
+        {"itemNo": "HD101-10129", "description": "HDMI 2M 4K CABLE UGREEN", "cat": "CVG"},
+        {"itemNo": "AX-CBL-HDMI-2", "description": "HDMI 2M 4K CABLE", "cat": "CVG"},
+        {"itemNo": "HD101-10115", "description": "HDMI 1M 4K CABLE UGREEN", "cat": "CVG"},
+        {"itemNo": "AX-CBL-HDMI-1", "description": "HDMI 1M 4K CABLE", "cat": "CVG"},
+        {"itemNo": "GCPHH1", "description": "1M 4K HDMI GIZZU", "cat": "CAB"},
+        {"itemNo": "CANON-INK", "description": "CANON BLACK INK BOTTLE", "cat": "INK"},
+        {"itemNo": "EPSON-INK", "description": "EPSON BLACK INK BOTTLE", "cat": "INK"},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    by_id = {it["itemNo"]: it for it in grouped}
+
+    assert by_id["HD101-10129"]["groupId"] is not None
+    assert by_id["HD101-10129"]["groupId"] == by_id["AX-CBL-HDMI-2"]["groupId"]
+    assert by_id["HD101-10115"]["groupId"] is not None
+    assert by_id["HD101-10115"]["groupId"] == by_id["AX-CBL-HDMI-1"]["groupId"]
+    assert by_id["HD101-10115"]["groupId"] == by_id["GCPHH1"]["groupId"]
+    assert by_id["HD101-10129"]["groupId"] != by_id["HD101-10115"]["groupId"]
+    assert by_id["CANON-INK"]["groupId"] is None
+    assert by_id["EPSON-INK"]["groupId"] is None
+
+    sup_items = [
+        {
+            "sku": "SUP-FD-1",
+            "description": "Verbatim 32GB Classic",
+            "category": "Computer peripherals, Storage, Flash drives, On promotion",
+        }
+    ]
+    ft_sup = _FeatureTable(sup_items, cfg, code_key="sku")
+    flash_idx = next(i for i, g in enumerate(cfg["exclusiveTypes"]) if "flashdrive" in g)
+    assert ft_sup.type_sets[0] == {flash_idx}

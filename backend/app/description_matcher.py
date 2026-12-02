@@ -8,6 +8,8 @@ from typing import Any
 
 from rapidfuzz import fuzz
 
+from app.attribute_extractor import extract_attribute_key
+
 DICTIONARY_PATH = Path(__file__).resolve().parent / "dictionary.json"
 
 _COLOR_SUFFIX_RE = re.compile(
@@ -16,7 +18,7 @@ _COLOR_SUFFIX_RE = re.compile(
 )
 _SPEC_ALNUM_RE = re.compile(r"^\d+(?:\.\d+)?(?:ghz|mhz|k)$|^\d+-in-\d+$", re.IGNORECASE)
 _OMITTABLE_GROUPING_WORDS = frozenset(
-    {"ink", "cartridge", "toner", "cable", "mouse", "headset", "ergonomic", "w", "sling"}
+    {"ink", "cartridge", "toner", "cable", "mouse", "headset", "ergonomic", "w", "sling", "memory", "ram", "poly"}
 )
 _GENERIC_DESCRIPTOR_WORDS = frozenset(
     {"to", "for", "with", "mobile", "docking", "station", "memory", "adapter", "supply", "power"}
@@ -63,6 +65,7 @@ def normalize_for_search(text: str, config: dict[str, Any]) -> str:
     # Normalize stray leading dot on storage sizes (e.g. .500gb -> 500gb) and leading zeros (05m -> 5m, preserving .05m)
     pre_fixed = re.sub(r"(?<!\d)\.(\d+(?:mb|gb|tb)\b)", r"\1", pre_fixed)
     pre_fixed = re.sub(r"(?<![\d.])\b0+(\d+(?:\.\d+)?(?:mb|gb|tb|m|cm|mm|w|v|mah|\"))", r"\1", pre_fixed)
+    pre_fixed = re.sub(r"(?<!\d)\.(\d+(?:gb|tb|mb))\b", r"\1", pre_fixed)
 
     replaced = _apply_phrase_replacements(pre_fixed, phrases)
     # Keep alphanumeric, dots, hyphens, quotes, plus
@@ -202,6 +205,30 @@ class _FeatureTable:
         self.strict_sets: list[set[int]] = []
         self.codes: list[str] = []
         self.desc_token_sets: list[set[str]] = []
+        self.attr_keys: list[tuple[Any, ...] | None] = []
+
+        exclusive_types: list[list[str]] = config.get("exclusiveTypes", [])
+        type_map: dict[str, int] = {}
+        for type_idx, keywords in enumerate(exclusive_types):
+            for kw in keywords:
+                type_map[kw.lower()] = type_idx
+
+        raw_cat_types = config.get("categoryTypes", {})
+        category_types: dict[str, str] = {
+            str(k).strip().upper(): str(v).strip().lower()
+            for k, v in raw_cat_types.items()
+            if str(k).strip() and str(v).strip()
+        }
+        raw_sup_cat_types = config.get("supplierCategoryTypes", {})
+        sup_category_types: list[tuple[str, str]] = sorted(
+            (
+                (str(k).strip().lower(), str(v).strip().lower())
+                for k, v in raw_sup_cat_types.items()
+                if str(k).strip() and str(v).strip()
+            ),
+            key=lambda pair: len(pair[0]),
+            reverse=True,
+        )
 
         for item in items:
             code = str(item.get(code_key, "") or "").strip()
@@ -212,6 +239,19 @@ class _FeatureTable:
             sig, tset, sset, bset, nset, aset, stset = normalize_for_grouping(
                 norm_search, config
             )
+            cat = str(item.get("cat", "") or "").strip().upper()
+            mapped_type = category_types.get(cat)
+            if not mapped_type:
+                sup_cat = str(item.get("category", "") or "").strip().lower()
+                if sup_cat:
+                    for kw, target_type in sup_category_types:
+                        if kw in sup_cat:
+                            mapped_type = target_type
+                            break
+            if mapped_type and mapped_type in type_map and not tset:
+                tset.add(type_map[mapped_type])
+                if mapped_type not in sig.split():
+                    sig = f"{sig} {mapped_type}".strip()
             self.search_texts.append(norm_search)
             self.group_sigs.append(sig)
             self.type_sets.append(tset)
@@ -220,6 +260,11 @@ class _FeatureTable:
             self.num_sets.append(nset)
             self.alnum_sets.append(aset)
             self.strict_sets.append(stset)
+            self.attr_keys.append(
+                extract_attribute_key(
+                    item, raw_desc, norm_search, sig, sset, nset, stset, tset, type_map
+                )
+            )
 
 
 def _pair_match_score(
@@ -230,23 +275,47 @@ def _pair_match_score(
     threshold: int,
     brand_vocab: set[str],
     generic_type_words: set[str],
+    allow_cross_brand: bool = False,
 ) -> float | None:
     """
     Return the similarity score (0-100) if item i in ft_a and item j in ft_b
     pass all grouping guardrails and meet the threshold (or omittable-word rule).
     Returns None if incompatible.
     """
+    if (
+        allow_cross_brand
+        and ft_a.attr_keys[i] is not None
+        and ft_b.attr_keys[j] is not None
+    ):
+        return 95.0 if ft_a.attr_keys[i] == ft_b.attr_keys[j] else None
+
     if ft_a.size_sets[i] != ft_b.size_sets[j]:
         return None
-    if ft_a.num_sets[i] != ft_b.num_sets[j]:
+    cross_brand_typed = bool(
+        allow_cross_brand
+        and ft_a.brand_sets[i] != ft_b.brand_sets[j]
+        and ft_a.type_sets[i]
+        and ft_b.type_sets[j]
+    )
+    if not cross_brand_typed and ft_a.num_sets[i] != ft_b.num_sets[j]:
         return None
+    if cross_brand_typed and ft_a.num_sets[i] != ft_b.num_sets[j]:
+        # Switches / port counts and M.2 form factors (2230/2242/2280) must still match exact numbers
+        both_toks = set(ft_a.group_sigs[i].split()) | set(ft_b.group_sigs[j].split())
+        if "switch" in both_toks or ({"2230", "2242", "2280"} & (ft_a.num_sets[i] | ft_b.num_sets[j])):
+            return None
 
     def is_model_alnum(tok: str) -> bool:
         return tok not in generic_type_words and not _SPEC_ALNUM_RE.match(tok)
 
     alnum_a, alnum_b = ft_a.alnum_sets[i], ft_b.alnum_sets[j]
     alnum_compat_subset = False
-    if alnum_a != alnum_b:
+    if cross_brand_typed:
+        spec_a = {t for t in alnum_a if _SPEC_ALNUM_RE.match(t)}
+        spec_b = {t for t in alnum_b if _SPEC_ALNUM_RE.match(t)}
+        if spec_a != spec_b:
+            return None
+    elif alnum_a != alnum_b:
         if alnum_a and alnum_b and (alnum_a <= alnum_b or alnum_b <= alnum_a):
             adiff = alnum_a ^ alnum_b
             ashared = {t for t in (alnum_a & alnum_b) if is_model_alnum(t)}
@@ -264,28 +333,39 @@ def _pair_match_score(
     if not _types_compatible(ft_a.type_sets[i], ft_b.type_sets[j]):
         return None
 
-    ti = set(ft_a.group_sigs[i].split())
-    tj = set(ft_b.group_sigs[j].split())
+    ti_tokens = ft_a.group_sigs[i].split()
+    tj_tokens = ft_b.group_sigs[j].split()
+    ti = set(ti_tokens)
+    tj = set(tj_tokens)
     if len(ti) < 2 or len(tj) < 2:
         return None
 
+    if not _passes_compatibility_guards(ti_tokens, tj_tokens, ti, tj):
+        return None
+
     if ft_a.brand_sets[i] != ft_b.brand_sets[j]:
-        if ft_a.brand_sets[i] and ft_b.brand_sets[j]:
-            return None
-        shared = ti & tj
-        distinctive = {
-            t for t in (shared - ft_a.size_sets[i] - generic_type_words) if not _SPEC_ALNUM_RE.match(t)
-        }
-        ino_i = ft_a.codes[i].lower()
-        ino_j = ft_b.codes[j].lower()
-        same_prefix = len(ino_i) >= 5 and len(ino_j) >= 5 and ino_i[:5] == ino_j[:5]
-        if not (
-            model_alnums
-            or ft_a.num_sets[i]
-            or len(distinctive) >= 2
-            or (same_prefix and len(distinctive) >= 1)
-        ):
-            return None
+        if not allow_cross_brand:
+            if ft_a.brand_sets[i] and ft_b.brand_sets[j]:
+                return None
+            shared = ti & tj
+            distinctive = {
+                t for t in (shared - ft_a.size_sets[i] - generic_type_words) if not _SPEC_ALNUM_RE.match(t)
+            }
+            ino_i = ft_a.codes[i].lower()
+            ino_j = ft_b.codes[j].lower()
+            same_prefix = len(ino_i) >= 5 and len(ino_j) >= 5 and ino_i[:5] == ino_j[:5]
+            if not (
+                model_alnums
+                or ft_a.num_sets[i]
+                or len(distinctive) >= 2
+                or (same_prefix and len(distinctive) >= 1)
+            ):
+                return None
+        else:
+            # Brand-specific printer consumables (ink/toner/cartridge/drum) must not group across brands
+            if {"ink", "toner", "cartridge", "drum", "maintenance-box"} & (ti | tj):
+                if ft_a.brand_sets[i] and ft_b.brand_sets[j]:
+                    return None
 
     score = fuzz.token_sort_ratio(ft_a.group_sigs[i], ft_b.group_sigs[j])
     if score >= threshold:
@@ -296,6 +376,28 @@ def _pair_match_score(
         return float(score)
     if diff and diff <= (_OMITTABLE_GROUPING_WORDS | brand_vocab) and len(ti & tj) >= 2:
         return float(max(score, threshold))
+
+    # Cross-brand alternative grouping: compare non-brand tokens
+    if allow_cross_brand and ft_a.brand_sets[i] != ft_b.brand_sets[j]:
+        ti_nb = [t for t in ti_tokens if t not in brand_vocab]
+        tj_nb = [t for t in tj_tokens if t not in brand_vocab]
+        if len(ti_nb) >= 2 and len(tj_nb) >= 2 and len(set(ti_nb) & set(tj_nb)) >= 2:
+            nb_score = fuzz.token_sort_ratio(" ".join(ti_nb), " ".join(tj_nb))
+            if nb_score >= threshold:
+                return float(nb_score)
+            nb_diff = set(ti_nb) ^ set(tj_nb)
+            if nb_diff and nb_diff <= _OMITTABLE_GROUPING_WORDS:
+                return float(max(nb_score, threshold))
+            if (
+                ft_a.type_sets[i]
+                and ft_b.type_sets[j]
+                and ft_a.size_sets[i]
+                and len(set(ti_nb) & set(tj_nb)) >= 3
+            ):
+                set_score = fuzz.token_set_ratio(" ".join(ti_nb), " ".join(tj_nb))
+                if set_score >= 80:
+                    return float(set_score)
+
     return None
 
 
@@ -353,6 +455,21 @@ def assign_similarity_groups(
     max_bucket = max(40, int(n * 0.25))
     uf = _UnionFind(n)
 
+    # Structured attribute-key grouping (exact canonical attribute match)
+    attr_buckets: dict[tuple[Any, ...], list[int]] = defaultdict(list)
+    for idx, ak in enumerate(ft.attr_keys):
+        if ak is not None:
+            attr_buckets[ak].append(idx)
+    for bucket in attr_buckets.values():
+        if len(bucket) < 2:
+            continue
+        for bi in range(len(bucket)):
+            i = bucket[bi]
+            for bj in range(bi + 1, len(bucket)):
+                j = bucket[bj]
+                if not is_forbidden(i, j):
+                    uf.union(i, j)
+
     checked_pairs: set[tuple[int, int]] = set()
     for tok, bucket in token_index.items():
         if len(bucket) < 2 or len(bucket) > max_bucket:
@@ -370,7 +487,14 @@ def assign_similarity_groups(
                     continue
                 if (
                     _pair_match_score(
-                        ft, i, ft, j, threshold, brand_vocab, generic_type_words
+                        ft,
+                        i,
+                        ft,
+                        j,
+                        threshold,
+                        brand_vocab,
+                        generic_type_words,
+                        allow_cross_brand=True,
                     )
                     is not None
                 ):
@@ -535,6 +659,44 @@ _ALT_BOILERPLATE_RE = re.compile(
 )
 
 
+def _passes_compatibility_guards(
+    a_nb: list[str],
+    b_nb: list[str],
+    a_all: set[str],
+    b_all: set[str],
+) -> bool:
+    """Shared connector, conversion-direction, laptop-barrel-adapter, and display-resolution guards."""
+    a_conns = _connector_set(a_nb)
+    b_conns = _connector_set(b_nb)
+    is_cable_or_adapter = bool({"cable", "adapter"} & (set(a_nb) | set(b_nb)))
+    if (a_conns or (is_cable_or_adapter and b_conns)) and a_conns != b_conns:
+        return False
+
+    a_dirs = _extract_directions(a_nb)
+    b_dirs = _extract_directions(b_nb)
+    if a_dirs and b_dirs and a_dirs != b_dirs:
+        return False
+
+    a_laptop_brands = a_all & _LAPTOP_ADAPTER_BRANDS
+    b_laptop_brands = b_all & _LAPTOP_ADAPTER_BRANDS
+    a_is_pwr = bool({"adapter", "charger"} & a_all)
+    b_is_pwr = bool({"adapter", "charger"} & b_all)
+    if a_is_pwr and "universal" not in a_all and "usb-c" not in a_all and a_laptop_brands:
+        if b_laptop_brands != a_laptop_brands or "usb-c" in b_all or "gan" in b_all or "universal" in b_all:
+            return False
+    if b_is_pwr and "universal" not in b_all and "usb-c" not in b_all and b_laptop_brands:
+        if a_laptop_brands != b_laptop_brands or "usb-c" in a_all or "gan" in a_all or "universal" in a_all:
+            return False
+
+    _RES_TOKENS = {"fhd", "qhd", "4k", "uhd"}
+    a_res = set(a_nb) & _RES_TOKENS
+    b_res = set(b_nb) & _RES_TOKENS
+    if a_res and b_res and a_res != b_res:
+        return False
+
+    return True
+
+
 def _alternative_match_score(
     ft_cat: _FeatureTable,
     i: int,
@@ -549,6 +711,9 @@ def _alternative_match_score(
     while blocking mismatched product types, conflicting wattages/capacities,
     mismatched connector sets, and reversed conversion directions.
     """
+    if ft_cat.attr_keys[i] is not None and ft_cat.attr_keys[i] == ft_sup.attr_keys[j]:
+        return 95.0
+
     if not _types_compatible(ft_cat.type_sets[i], ft_sup.type_sets[j]):
         return None
     if ft_sup.type_sets[j] and not ft_cat.type_sets[i]:
@@ -582,43 +747,15 @@ def _alternative_match_score(
     if len(cat_nb) < 2 or len(sup_nb) < 2:
         return None
 
-    # Connector / interface sets must match when catalog specifies connectors or item is a cable/adapter
-    cat_conns = _connector_set(cat_nb)
-    sup_conns = _connector_set(sup_nb)
-    is_cable_or_adapter = bool({"cable", "adapter"} & (set(cat_nb) | set(sup_nb)))
-    if (cat_conns or (is_cable_or_adapter and sup_conns)) and cat_conns != sup_conns:
-        return None
-
-    # Directional conversions must match (e.g. HDMI to VGA != VGA to HDMI)
-    cat_dirs = _extract_directions(cat_nb)
-    sup_dirs = _extract_directions(sup_nb)
-    if cat_dirs and sup_dirs and cat_dirs != sup_dirs:
-        return None
-
-    # Laptop-brand-specific barrel power adapters (e.g. HP/Dell/Acer 65W adapter) must match the same laptop brand
-    # and must not match USB-C / GaN wall chargers (in either direction)
     cat_all = set(ft_cat.group_sigs[i].split())
     sup_all = set(ft_sup.group_sigs[j].split())
-    cat_laptop_brands = cat_all & _LAPTOP_ADAPTER_BRANDS
-    sup_laptop_brands = sup_all & _LAPTOP_ADAPTER_BRANDS
-    if "adapter" in cat_all and "universal" not in cat_all and "usb-c" not in cat_all and cat_laptop_brands:
-        if sup_laptop_brands != cat_laptop_brands or "usb-c" in sup_all or "gan" in sup_all:
-            return None
-    if "adapter" in sup_all and "universal" not in sup_all and "usb-c" not in sup_all and sup_laptop_brands:
-        if cat_laptop_brands != sup_laptop_brands or "usb-c" in cat_all or "gan" in cat_all:
-            return None
+    if not _passes_compatibility_guards(cat_nb, sup_nb, cat_all, sup_all):
+        return None
 
     # Internal drives (HDD/SSD) without USB must not match external USB drives
     if ("hdd" in cat_all or "ssd" in cat_all) and not ({"usb", "usb2", "usb3", "usb3.1", "usb-c"} & cat_all):
         if any(t == "usb" or t.startswith("usb") for t in sup_all):
             return None
-
-    # Conflicting display resolutions (e.g. FHD != QHD != 4K) must not match
-    _RES_TOKENS = {"fhd", "qhd", "4k", "uhd"}
-    cat_res = set(cat_nb) & _RES_TOKENS
-    sup_res = set(sup_nb) & _RES_TOKENS
-    if cat_res and sup_res and cat_res != sup_res:
-        return None
 
     shared_nb = set(cat_nb) & set(sup_nb)
     if len(shared_nb) < 2:
@@ -662,6 +799,7 @@ def match_catalog_to_supplier_items(
     norm_sku_index: dict[str, list[int]] = defaultdict(list)
     ugreen_5d_index: dict[str, list[int]] = defaultdict(list)
     sup_token_index: dict[str, list[int]] = defaultdict(list)
+    sup_attr_index: dict[tuple[Any, ...], list[int]] = defaultdict(list)
     for j, s_item in enumerate(supplier_items):
         sku = str(s_item.get("sku", "") or "").strip().upper()
         vcode = str(s_item.get("vendorCode", "") or "").strip().upper()
@@ -682,6 +820,8 @@ def match_catalog_to_supplier_items(
         for tok in set(ft_sup.group_sigs[j].split()):
             if len(tok) >= 2:
                 sup_token_index[tok].append(j)
+        if ft_sup.attr_keys[j] is not None:
+            sup_attr_index[ft_sup.attr_keys[j]].append(j)
 
     max_bucket = max(80, int(len(supplier_items) * 0.20))
 
@@ -726,6 +866,8 @@ def match_catalog_to_supplier_items(
 
         # 2) Fuzzy description match via supplier inverted index
         cand_indices: set[int] = set()
+        if ft_cat.attr_keys[i] is not None:
+            cand_indices.update(sup_attr_index.get(ft_cat.attr_keys[i], ()))
         for tok in set(ft_cat.group_sigs[i].split()):
             if len(tok) < 2:
                 continue
@@ -777,7 +919,7 @@ def match_catalog_to_supplier_items(
             if alt_score is not None:
                 alt_candidates.append((j, alt_score))
 
-        # Keep up to 10 best-priced in-stock alternatives per item
+        # Keep up to 25 best-priced in-stock alternatives per item
         alt_candidates.sort(
             key=lambda pair: (
                 supplier_items[pair[0]].get("price")
@@ -786,7 +928,7 @@ def match_catalog_to_supplier_items(
                 -pair[1],
             )
         )
-        for j, alt_score in alt_candidates[:10]:
+        for j, alt_score in alt_candidates[:25]:
             matched_map[j] = ("alternative", round(alt_score))
 
         matches: list[dict[str, Any]] = []
