@@ -35,6 +35,45 @@ function normalizeSupplierKey(rawSupplier: string): string {
   return cleaned.toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
+function isPrimarySupplierMatch(
+  itemSupplier: string,
+  feedSupplier: string
+): boolean {
+  const a = itemSupplier.trim().toLowerCase();
+  const b = feedSupplier.trim().toLowerCase();
+  if (!a || !b) return false;
+  return b.includes(a) || a.includes(b);
+}
+
+function applySupplierOverrideToMatches(
+  matches: SupplierMatch[] | undefined,
+  effectiveSupplier: string
+): SupplierMatch[] | undefined {
+  if (!matches || matches.length === 0) return matches;
+  const matchTypeRank = (t: SupplierMatch["matchType"]) =>
+    t === "exact" ? 0 : t === "fuzzy" ? 1 : 2;
+
+  return matches
+    .map((m) => ({
+      ...m,
+      isPrimarySupplier: isPrimarySupplierMatch(effectiveSupplier, m.supplierName),
+    }))
+    .sort((a, b) => {
+      const typeDiff = matchTypeRank(a.matchType) - matchTypeRank(b.matchType);
+      if (typeDiff !== 0) return typeDiff;
+      const stockA = a.stockQty !== null && a.stockQty > 0 ? 0 : 1;
+      const stockB = b.stockQty !== null && b.stockQty > 0 ? 0 : 1;
+      if (stockA !== stockB) return stockA - stockB;
+      const primA = a.isPrimarySupplier ? 0 : 1;
+      const primB = b.isPrimarySupplier ? 0 : 1;
+      if (primA !== primB) return primA - primB;
+      const priceA = a.price ?? Number.POSITIVE_INFINITY;
+      const priceB = b.price ?? Number.POSITIVE_INFINITY;
+      if (priceA !== priceB) return priceA - priceB;
+      return b.matchScore - a.matchScore;
+    });
+}
+
 function getMainDistributorPrice(
   matches: SupplierMatch[] | undefined
 ): number | null {
@@ -76,6 +115,9 @@ export default function App() {
   >({});
   const [altQtyOverrides, setAltQtyOverrides] = useState<
     Record<string, number>
+  >({});
+  const [supplierOverrides, setSupplierOverrides] = useState<
+    Record<string, string>
   >({});
   const [importModalOpen, setImportModalOpen] = useState(false);
 
@@ -135,7 +177,8 @@ export default function App() {
 
     const scoreMap = new Map<string, number>();
     const directMatches = data.items.filter((item) => {
-      if (supplierSet.size > 0 && !supplierSet.has(item.supplier)) {
+      const effectiveSupplier = supplierOverrides[item.itemNo] ?? item.supplier;
+      if (supplierSet.size > 0 && !supplierSet.has(effectiveSupplier)) {
         return false;
       }
       if (categorySet.size > 0 && !categorySet.has(item.cat)) {
@@ -215,11 +258,20 @@ export default function App() {
     }
 
     const rows: StockRowItem[] = visibleItems.map((item) => {
+      const overriddenSupplier = supplierOverrides[item.itemNo];
+      const effectiveSupplier = overriddenSupplier ?? item.supplier;
+      const effectiveMatches =
+        overriddenSupplier !== undefined
+          ? applySupplierOverrideToMatches(item.supplierMatches, effectiveSupplier)
+          : item.supplierMatches;
       const defaultQty = groupAutoQty.has(item.itemNo)
         ? (groupAutoQty.get(item.itemNo) ?? 0)
         : Math.max(0, Math.round(item.averageSales - item.inStock));
       return {
         ...item,
+        supplier: effectiveSupplier,
+        originalSupplier: item.supplier,
+        supplierMatches: effectiveMatches,
         recommendedQty: recommendedQtyOverrides[item.itemNo] ?? defaultQty,
       };
     });
@@ -259,9 +311,26 @@ export default function App() {
     selectedCategories,
     groupSimilar,
     recommendedQtyOverrides,
+    supplierOverrides,
     sortKey,
     sortDir,
   ]);
+
+  const filterSuppliers = useMemo(() => {
+    const set = new Set(data?.suppliers ?? []);
+    for (const s of Object.values(supplierOverrides)) {
+      if (s.trim()) set.add(s);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [data?.suppliers, supplierOverrides]);
+
+  const supplierOptions = useMemo(() => {
+    const set = new Set(filterSuppliers);
+    for (const feed of data?.loadedFeeds ?? []) {
+      if (feed.supplierName.trim()) set.add(feed.supplierName);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [filterSuppliers, data?.loadedFeeds]);
 
   const visibleGroupIds = useMemo(() => {
     if (!groupSimilar) return [];
@@ -341,6 +410,24 @@ export default function App() {
 
   const handleAltRecommendedQtyChange = (altKey: string, qty: number) => {
     setAltQtyOverrides((prev) => ({ ...prev, [altKey]: qty }));
+  };
+
+  const handleSupplierChange = (itemNo: string, supplier: string | null) => {
+    setSupplierOverrides((prev) => {
+      const next = { ...prev };
+      if (supplier === null) {
+        delete next[itemNo];
+        return next;
+      }
+      const trimmed = supplier.trim();
+      const original = data?.items.find((it) => it.itemNo === itemNo)?.supplier;
+      if (!trimmed || (original !== undefined && trimmed === original)) {
+        delete next[itemNo];
+      } else {
+        next[itemNo] = trimmed;
+      }
+      return next;
+    });
   };
 
   const handleSplitItem = async (itemNo: string, otherItemNos: string[]) => {
@@ -620,7 +707,9 @@ export default function App() {
           altQtyOverrides={altQtyOverrides}
           onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
           periodLabels={data?.periodLabels}
-          suppliers={data?.suppliers ?? []}
+          suppliers={filterSuppliers}
+          supplierOptions={supplierOptions}
+          onSupplierChange={handleSupplierChange}
           selectedSuppliers={selectedSuppliers}
           onSelectedSuppliersChange={(v) => {
             setSelectedSuppliers(v);
