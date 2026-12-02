@@ -73,7 +73,7 @@
     "cordless": "wireless",
     "mups": "ups",
     "transmemory": "flashdrive",
-    "usb2": "usb 2",
+    "usb2.0": "usb2",
     "1440p": "qhd",
     "2160p": "4k",
     "uhd": "4k",
@@ -195,7 +195,8 @@
     "power supply": "adapter",
     "solid state drive": "ssd",
     "mini ups": "ups",
-    "usb 2.0": "usb 2",
+    "usb 2.0": "usb2",
+    "usb 2": "usb2",
     "1920*1080": "fhd",
     "1920x1080": "fhd",
     "2560*1440": "qhd",
@@ -230,6 +231,19 @@
     "saphir"
   ],
   "sizePattern": "^\\.?\\d+(?:\\.\\d+)?(?:[-x]\\d+(?:\\.\\d+)?)?(?:mb|gb|tb|m|cm|mm|w|v|mah|\")$",
+  "categoryTypes": {
+    "FD": "flashdrive",
+    "HDD": "hdd",
+    "SSD": "ssd",
+    "MON": "monitor",
+    "MS": "mouse",
+    "MSW": "mouse",
+    "MSG": "mouse",
+    "NCS": "switch",
+    "TSM": "toner",
+    "TCN": "toner",
+    "THP": "toner"
+  },
   "exclusiveTypes": [
     [
       "sd",

@@ -486,3 +486,98 @@ def test_cross_brand_alternatives_2m_hdmi_with_ethernet() -> None:
     match_catalog_to_supplier_items(catalog, supplier_items, config)
     matched = [m for m in catalog[0]["supplierMatches"] if m["matchType"] == "alternative"]
     assert len(matched) == 2
+
+
+def test_category_assisted_flash_drive_alternatives_and_usb2_isolation() -> None:
+    config = load_dictionary()
+    catalog = [
+        {
+            "itemNo": "HS-USB-M200-32G U2",
+            "description": "32GB USB2 HIKISEMI",
+            "cat": "FD",
+            "supplier": "SYNTECH",
+            "cost": 80.0,
+        },
+        {
+            "itemNo": "AD-USB2-H4",
+            "description": "4 PORT USB 2.0 HUB WITH SWITCH",
+            "cat": "HUB",
+            "supplier": "SYNTECH",
+            "cost": 120.0,
+        },
+    ]
+    supplier_items = [
+        {
+            "supplierName": "Syntech",
+            "sku": "SD-32GB-FD",
+            "vendorCode": "SD-32GB-FD",
+            "brand": "SANDISK",
+            "description": "SanDisk 32GB USB 2.0 Flash Drive Black",
+            "price": 75.0,
+            "stockQty": 40,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Syntech",
+            "sku": "SD-64GB-FD",
+            "vendorCode": "SD-64GB-FD",
+            "brand": "SANDISK",
+            "description": "SanDisk 64GB USB 2.0 Flash Drive Black",
+            "price": 110.0,
+            "stockQty": 40,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Syntech",
+            "sku": "SD-32GB-MSD",
+            "vendorCode": "SD-32GB-MSD",
+            "brand": "SANDISK",
+            "description": "SanDisk 32GB MicroSD Card",
+            "price": 70.0,
+            "stockQty": 30,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Syntech",
+            "sku": "UG-HUB-U2",
+            "vendorCode": "UG-HUB-U2",
+            "brand": "UGREEN",
+            "description": "Ugreen 4 Port USB 2.0 Hub Black",
+            "price": 110.0,
+            "stockQty": 20,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Syntech",
+            "sku": "UG-CAB-U2-1M",
+            "vendorCode": "UG-CAB-U2-1M",
+            "brand": "UGREEN",
+            "description": "Ugreen 1m USB 2.0 Cable Black",
+            "price": 45.0,
+            "stockQty": 50,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+    ]
+
+    match_catalog_to_supplier_items(catalog, supplier_items, config)
+
+    fd_matches = {m["sku"]: m for m in catalog[0]["supplierMatches"]}
+    assert "SD-32GB-FD" in fd_matches
+    assert fd_matches["SD-32GB-FD"]["matchType"] == "alternative"
+    assert "SD-64GB-FD" not in fd_matches
+    assert "SD-32GB-MSD" not in fd_matches
+    assert "UG-HUB-U2" not in fd_matches
+    assert "UG-CAB-U2-1M" not in fd_matches
+
+    hub_matches = {m["sku"] for m in catalog[1]["supplierMatches"]}
+    assert "SD-32GB-FD" not in hub_matches

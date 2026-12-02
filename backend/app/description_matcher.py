@@ -203,6 +203,19 @@ class _FeatureTable:
         self.codes: list[str] = []
         self.desc_token_sets: list[set[str]] = []
 
+        exclusive_types: list[list[str]] = config.get("exclusiveTypes", [])
+        type_map: dict[str, int] = {}
+        for type_idx, keywords in enumerate(exclusive_types):
+            for kw in keywords:
+                type_map[kw.lower()] = type_idx
+
+        raw_cat_types = config.get("categoryTypes", {})
+        category_types: dict[str, str] = {
+            str(k).strip().upper(): str(v).strip().lower()
+            for k, v in raw_cat_types.items()
+            if str(k).strip() and str(v).strip()
+        }
+
         for item in items:
             code = str(item.get(code_key, "") or "").strip()
             self.codes.append(code)
@@ -212,6 +225,12 @@ class _FeatureTable:
             sig, tset, sset, bset, nset, aset, stset = normalize_for_grouping(
                 norm_search, config
             )
+            cat = str(item.get("cat", "") or "").strip().upper()
+            mapped_type = category_types.get(cat)
+            if mapped_type and mapped_type in type_map and not tset:
+                tset.add(type_map[mapped_type])
+                if mapped_type not in sig.split():
+                    sig = f"{sig} {mapped_type}".strip()
             self.search_texts.append(norm_search)
             self.group_sigs.append(sig)
             self.type_sets.append(tset)
