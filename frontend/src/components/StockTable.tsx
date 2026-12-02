@@ -1,4 +1,4 @@
-import { Fragment, ReactNode, useMemo } from "react";
+import { Fragment, ReactNode, useMemo, useState } from "react";
 import {
   Badge,
   Button,
@@ -20,6 +20,7 @@ import { SalesComparisonChart } from "./SalesComparisonChart";
 
 export interface StockRowItem extends StockItem {
   recommendedQty: number;
+  originalSupplier?: string;
 }
 
 interface StockTableProps {
@@ -44,6 +45,8 @@ interface StockTableProps {
   onAltRecommendedQtyChange: (altKey: string, qty: number) => void;
   periodLabels?: string[];
   suppliers: string[];
+  supplierOptions?: string[];
+  onSupplierChange?: (itemNo: string, supplier: string | null) => void;
   selectedSuppliers: string[];
   onSelectedSuppliersChange: (value: string[]) => void;
   categories: string[];
@@ -302,6 +305,8 @@ export function StockTable({
   onAltRecommendedQtyChange,
   periodLabels,
   suppliers,
+  supplierOptions,
+  onSupplierChange,
   selectedSuppliers,
   onSelectedSuppliersChange,
   categories,
@@ -311,6 +316,20 @@ export function StockTable({
   allGroupsExpanded,
   onToggleExpandAll,
 }: StockTableProps) {
+  const [customSupplierItemNo, setCustomSupplierItemNo] = useState<string | null>(
+    null
+  );
+  const [customSupplierDraft, setCustomSupplierDraft] = useState("");
+  const baseSupplierOptions = supplierOptions ?? suppliers;
+
+  const commitCustomSupplier = (itemNo: string) => {
+    const trimmed = customSupplierDraft.trim();
+    if (trimmed && onSupplierChange) {
+      onSupplierChange(itemNo, trimmed);
+    }
+    setCustomSupplierItemNo(null);
+    setCustomSupplierDraft("");
+  };
   // Build top-level table entries (multi-item groups + single items)
   const entries = useMemo<TableEntry[]>(() => {
     if (!groupSimilar) {
@@ -561,11 +580,112 @@ export function StockTable({
             periodLabels={periodLabels}
           />
         </Table.Cell>
-        <Table.Cell
-          className="max-w-[180px] truncate text-sm text-gray-700 dark:text-neutral-300"
-          title={item.supplier}
-        >
-          {item.supplier}
+        <Table.Cell className="whitespace-nowrap text-sm text-gray-700 dark:text-neutral-300">
+          {customSupplierItemNo === item.itemNo ? (
+            <div className="flex items-center gap-1">
+              <input
+                type="text"
+                autoFocus
+                aria-label={`Custom supplier for ${item.itemNo}`}
+                placeholder="Enter supplier..."
+                value={customSupplierDraft}
+                onChange={(e) => setCustomSupplierDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitCustomSupplier(item.itemNo);
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setCustomSupplierItemNo(null);
+                    setCustomSupplierDraft("");
+                  }
+                }}
+                className="w-36 rounded-lg border border-blue-400 bg-white px-2 py-1 text-xs text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-blue-600 dark:bg-neutral-950 dark:text-neutral-100"
+              />
+              <button
+                type="button"
+                onClick={() => commitCustomSupplier(item.itemNo)}
+                className="rounded px-1.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-950/60"
+                title="Apply custom supplier"
+                aria-label={`Apply custom supplier for ${item.itemNo}`}
+              >
+                ✓
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomSupplierItemNo(null);
+                  setCustomSupplierDraft("");
+                }}
+                className="rounded px-1.5 py-1 text-xs font-semibold text-gray-500 hover:bg-gray-100 dark:text-neutral-400 dark:hover:bg-neutral-800"
+                title="Cancel custom supplier"
+                aria-label={`Cancel custom supplier for ${item.itemNo}`}
+              >
+                ✕
+              </button>
+            </div>
+          ) : (
+            (() => {
+              const isOverridden =
+                item.originalSupplier !== undefined &&
+                item.supplier !== item.originalSupplier;
+              const rowSupplierOptions = baseSupplierOptions.includes(
+                item.supplier
+              )
+                ? baseSupplierOptions
+                : item.supplier
+                  ? [item.supplier, ...baseSupplierOptions]
+                  : baseSupplierOptions;
+              return (
+                <div className="flex items-center gap-1">
+                  <select
+                    aria-label={`Supplier for ${item.itemNo}`}
+                    value={item.supplier}
+                    title={
+                      isOverridden
+                        ? `Overridden from "${item.originalSupplier}"`
+                        : item.supplier
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === "__custom__") {
+                        setCustomSupplierItemNo(item.itemNo);
+                        setCustomSupplierDraft(item.supplier);
+                      } else {
+                        onSupplierChange?.(item.itemNo, val);
+                      }
+                    }}
+                    className={`max-w-[165px] truncate rounded-lg border px-2 py-1 text-xs focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 ${
+                      isOverridden
+                        ? "border-blue-400 bg-blue-50/50 font-medium text-blue-900 dark:border-blue-600 dark:bg-blue-950/30 dark:text-blue-200"
+                        : "border-gray-300 bg-gray-50 text-gray-800 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200"
+                    }`}
+                  >
+                    {!item.supplier && (
+                      <option value="">— Select supplier —</option>
+                    )}
+                    {rowSupplierOptions.map((sup) => (
+                      <option key={sup} value={sup}>
+                        {sup}
+                      </option>
+                    ))}
+                    <option value="__custom__">+ Custom supplier...</option>
+                  </select>
+                  {isOverridden && (
+                    <button
+                      type="button"
+                      onClick={() => onSupplierChange?.(item.itemNo, null)}
+                      className="rounded px-1.5 py-0.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:text-blue-300 dark:hover:bg-blue-950/70"
+                      title={`Reset supplier to "${item.originalSupplier}"`}
+                      aria-label={`Reset supplier for ${item.itemNo}`}
+                    >
+                      ↺
+                    </button>
+                  )}
+                </div>
+              );
+            })()
+          )}
         </Table.Cell>
         <Table.Cell className="whitespace-nowrap">
           <Badge color="gray" className="inline-flex">
