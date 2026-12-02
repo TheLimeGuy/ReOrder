@@ -17,6 +17,7 @@ import {
 } from "../types/stock";
 import { ColumnFilterPopover } from "./ColumnFilterPopover";
 import { SalesComparisonChart } from "./SalesComparisonChart";
+import { parseDate } from "../lib/dateUtils";
 
 export interface StockRowItem extends StockItem {
   recommendedQty: number;
@@ -95,34 +96,8 @@ function getStockBadgeColor(stock: number): "failure" | "success" {
 const STALE_SOLD_DAYS = 120;
 
 function getDaysSinceDate(dateStr: string): number | null {
-  const trimmed = dateStr.trim();
-  if (!trimmed) return null;
-
-  let year: number;
-  let month: number;
-  let day: number;
-
-  const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
-  if (dmy) {
-    day = Number(dmy[1]);
-    month = Number(dmy[2]);
-    year = Number(dmy[3]);
-  } else {
-    const ymd = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(trimmed);
-    if (!ymd) return null;
-    year = Number(ymd[1]);
-    month = Number(ymd[2]);
-    day = Number(ymd[3]);
-  }
-
-  const parsed = new Date(year, month - 1, day);
-  if (
-    parsed.getFullYear() !== year ||
-    parsed.getMonth() !== month - 1 ||
-    parsed.getDate() !== day
-  ) {
-    return null;
-  }
+  const parsed = parseDate(dateStr);
+  if (!parsed) return null;
 
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
