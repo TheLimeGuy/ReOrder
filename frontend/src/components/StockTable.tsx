@@ -421,6 +421,23 @@ export function StockTable({
     const hasAutoAlternativeOrder = Boolean(
       bestAlternative && item.recommendedQty > 0
     );
+    const getEffectiveAltQty = (m: SupplierMatch): number => {
+      const canOrder =
+        (m.stockQty !== null && m.stockQty > 0) || isAsbisMatch(m);
+      if (!canOrder) return 0;
+      const isBest = Boolean(
+        hasAutoAlternativeOrder &&
+          bestAlternative &&
+          m.supplierName === bestAlternative.supplierName &&
+          m.sku === bestAlternative.sku
+      );
+      const autoQty = isBest ? item.recommendedQty : 0;
+      return altQtyOverrides[getAltOverrideKey(item.itemNo, m)] ?? autoQty;
+    };
+    const orderedAlternatives = sortedAlternatives
+      .map((m) => ({ match: m, qty: getEffectiveAltQty(m) }))
+      .filter((entry) => entry.qty > 0);
+    const hasOrderedAlternative = orderedAlternatives.length > 0;
     const hasAsbisExactOrFuzzy = supplierMatches.some(
       (m) =>
         isAsbisMatch(m) &&
@@ -437,7 +454,7 @@ export function StockTable({
       !isOutOfStockAtSupplier &&
       hasAsbisExactOrFuzzy &&
       !hasNonAsbisInStockExact;
-    const effectiveRowClassName = hasAutoAlternativeOrder
+    const effectiveRowClassName = hasOrderedAlternative
       ? `${opts.rowClassName} outline outline-2 -outline-offset-2 outline-amber-500 bg-amber-50/30 dark:bg-amber-950/20 dark:outline-amber-500/80`
       : opts.rowClassName;
     const expandedTags = supplierTags.filter((tag) =>
@@ -496,20 +513,15 @@ export function StockTable({
               >
                 No stock
               </span>
-              {hasAutoAlternativeOrder && bestAlternative && (
+              {orderedAlternatives.map(({ match, qty }) => (
                 <div
+                  key={getAltOverrideKey(item.itemNo, match)}
                   className="mt-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400"
-                  title={`Out of stock at supplier — ${
-                    altQtyOverrides[getAltOverrideKey(item.itemNo, bestAlternative)] ??
-                    item.recommendedQty
-                  } automatically recommended for alternative ${bestAlternative.sku}`}
+                  title={`Out of stock at supplier — ${qty} recommended for alternative ${match.sku}`}
                 >
-                  Alt: {bestAlternative.sku} (
-                  {altQtyOverrides[getAltOverrideKey(item.itemNo, bestAlternative)] ??
-                    item.recommendedQty}
-                  )
+                  Alt: {match.sku} ({qty})
                 </div>
-              )}
+              ))}
             </div>
           ) : (
             <>
@@ -528,6 +540,15 @@ export function StockTable({
                 }}
                 className="w-20 rounded-lg border border-gray-300 bg-gray-50 px-2 py-1 text-right text-sm font-medium text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
               />
+              {orderedAlternatives.map(({ match, qty }) => (
+                <div
+                  key={getAltOverrideKey(item.itemNo, match)}
+                  className="mt-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400"
+                  title={`${qty} recommended for alternative ${match.sku}`}
+                >
+                  Alt: {match.sku} ({qty})
+                </div>
+              ))}
               {showMainAsbisNotice && (
                 <div
                   className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400"
@@ -657,26 +678,16 @@ export function StockTable({
                           ? m.price - item.cost
                           : null;
                       const altKey = getAltOverrideKey(item.itemNo, m);
-                      const isBestAlt = Boolean(
-                        showAltQtyCol &&
-                          hasAutoAlternativeOrder &&
-                          bestAlternative &&
-                          m.supplierName === bestAlternative.supplierName &&
-                          m.sku === bestAlternative.sku
-                      );
                       const isAltInStock =
                         m.stockQty !== null && m.stockQty > 0;
                       const isAltAsbis = isAsbisMatch(m);
                       const canOrderAlt = isAltInStock || isAltAsbis;
-                      const autoAltQty = isBestAlt ? item.recommendedQty : 0;
-                      const altQty = canOrderAlt
-                        ? altQtyOverrides[altKey] ?? autoAltQty
-                        : 0;
+                      const altQty = showAltQtyCol ? getEffectiveAltQty(m) : 0;
                       return (
                         <tr
                           key={`${m.supplierName}-${m.sku}-${idx}`}
                           className={
-                            isBestAlt
+                            altQty > 0
                               ? "bg-amber-50/50 hover:bg-amber-50 dark:bg-amber-950/25 dark:hover:bg-amber-950/40"
                               : "hover:bg-gray-50 dark:hover:bg-neutral-900"
                           }
