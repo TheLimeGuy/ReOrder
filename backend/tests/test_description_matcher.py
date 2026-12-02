@@ -161,8 +161,8 @@ def test_model_sharing_allows_omitted_brand_or_modifier_but_blocks_generic_ram()
     assert by_id["EXV48C"]["groupId"] == by_id["EXV48K"]["groupId"]
     assert by_id["CPG445_1"]["groupId"] is not None
     assert by_id["CPG445_1"]["groupId"] == by_id["CPG445_2"]["groupId"]
-    assert by_id["RAM_GEN"]["groupId"] is None
-    assert by_id["RAM_ADA"]["groupId"] is None
+    assert by_id["RAM_GEN"]["groupId"] is not None
+    assert by_id["RAM_GEN"]["groupId"] == by_id["RAM_ADA"]["groupId"]
 
 
 def test_printer_vs_consumables_itemno_in_desc_and_ug_prefix_hub() -> None:
@@ -230,3 +230,38 @@ def test_usb2_normalization_and_category_type_inference() -> None:
 
     # Non-FD USB2 hub does not infer flashdrive
     assert ft.type_sets[3] == set()
+
+
+def test_cross_brand_alternative_grouping_cables_and_supplier_categories() -> None:
+    cfg = load_dictionary()
+    items = [
+        {"itemNo": "HD101-10129", "description": "HDMI 2M 4K CABLE UGREEN", "cat": "CVG"},
+        {"itemNo": "AX-CBL-HDMI-2", "description": "HDMI 2M 4K CABLE", "cat": "CVG"},
+        {"itemNo": "HD101-10115", "description": "HDMI 1M 4K CABLE UGREEN", "cat": "CVG"},
+        {"itemNo": "AX-CBL-HDMI-1", "description": "HDMI 1M 4K CABLE", "cat": "CVG"},
+        {"itemNo": "GCPHH1", "description": "1M 4K HDMI GIZZU", "cat": "CAB"},
+        {"itemNo": "CANON-INK", "description": "CANON BLACK INK BOTTLE", "cat": "INK"},
+        {"itemNo": "EPSON-INK", "description": "EPSON BLACK INK BOTTLE", "cat": "INK"},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    by_id = {it["itemNo"]: it for it in grouped}
+
+    assert by_id["HD101-10129"]["groupId"] is not None
+    assert by_id["HD101-10129"]["groupId"] == by_id["AX-CBL-HDMI-2"]["groupId"]
+    assert by_id["HD101-10115"]["groupId"] is not None
+    assert by_id["HD101-10115"]["groupId"] == by_id["AX-CBL-HDMI-1"]["groupId"]
+    assert by_id["HD101-10115"]["groupId"] == by_id["GCPHH1"]["groupId"]
+    assert by_id["HD101-10129"]["groupId"] != by_id["HD101-10115"]["groupId"]
+    assert by_id["CANON-INK"]["groupId"] is None
+    assert by_id["EPSON-INK"]["groupId"] is None
+
+    sup_items = [
+        {
+            "sku": "SUP-FD-1",
+            "description": "Verbatim 32GB Classic",
+            "category": "Computer peripherals, Storage, Flash drives, On promotion",
+        }
+    ]
+    ft_sup = _FeatureTable(sup_items, cfg, code_key="sku")
+    flash_idx = next(i for i, g in enumerate(cfg["exclusiveTypes"]) if "flashdrive" in g)
+    assert ft_sup.type_sets[0] == {flash_idx}

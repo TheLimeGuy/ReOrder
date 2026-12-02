@@ -88,6 +88,7 @@ def _parse_syntech_product(elem: ET.Element, supplier_name: str) -> dict[str, An
         "stockBreakdown": f"CPT: {cpt}, JHB: {jhb}, DBN: {dbn}",
         "eta": _text(elem, "nextshipmenteta") or None,
         "url": _text(elem, "url") or None,
+        "category": _text(elem, "categories", "categorytree") or None,
     }
 
 
@@ -107,6 +108,7 @@ def _parse_pinnacle_product(elem: ET.Element, supplier_name: str) -> dict[str, A
         "stockBreakdown": None,
         "eta": None,
         "url": _text(elem, "ProdExternalURL") or None,
+        "category": _text(elem, "TopCat", "category_tree") or None,
     }
 
 
@@ -127,6 +129,7 @@ def _parse_rct_product(elem: ET.Element, supplier_name: str) -> dict[str, Any] |
         "stockBreakdown": None,
         "eta": eta[:10] if eta else None,
         "url": None,
+        "category": _text(elem, "ProductLine") or None,
     }
 
 
@@ -146,6 +149,7 @@ def _parse_asbis_product(elem: ET.Element, supplier_name: str) -> dict[str, Any]
         "stockBreakdown": None,
         "eta": None,
         "url": _text(elem, "ProductCard") or None,
+        "category": _text(elem, "ProductType", "Category") or None,
     }
 
 
@@ -167,6 +171,7 @@ def _parse_generic_product(elem: ET.Element, supplier_name: str) -> dict[str, An
         "stockBreakdown": None,
         "eta": _text(elem, "eta", "nextshipmenteta") or None,
         "url": _text(elem, "url", "prodexternalurl", "productcard") or None,
+        "category": _text(elem, "category", "categories", "categorytree", "topcat", "category_tree", "producttype") or None,
     }
 
 
