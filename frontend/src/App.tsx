@@ -10,6 +10,7 @@ import {
   StockTable,
 } from "./components/StockTable";
 import { useTheme } from "./hooks/useTheme";
+import { parseDate } from "./lib/dateUtils";
 import { fuzzyMatchScore } from "./lib/fuzzySearch";
 import { amoledTheme } from "./theme/amoledTheme";
 import {
@@ -231,6 +232,17 @@ export default function App() {
       }
       const valA = a[sortKey];
       const valB = b[sortKey];
+
+      if (sortKey === "lastPurchased" || sortKey === "lastSold") {
+        const timeA = parseDate(String(valA ?? ""))?.getTime() ?? null;
+        const timeB = parseDate(String(valB ?? ""))?.getTime() ?? null;
+        if (timeA === null && timeB === null) return 0;
+        // Keep empty/missing/unparseable dates at the end regardless of sort direction
+        if (timeA === null) return 1;
+        if (timeB === null) return -1;
+        const cmp = timeA - timeB;
+        return sortDir === "asc" ? cmp : -cmp;
+      }
 
       let cmp = 0;
       if (typeof valA === "number" && typeof valB === "number") {
