@@ -31,25 +31,31 @@ A tool that uses the history of sold items to calculate how many items should be
 
 ---
 
-## Item Grouping Logic (`backend/app/description_matcher.py` & `backend/app/dictionary.json`)
+## Item Grouping Logic (`backend/app/attribute_extractor.py`, `backend/app/description_matcher.py` & `backend/app/dictionary.json`)
 
-`assign_similarity_groups` normalizes descriptions using `phraseReplacements`, `typos`, and `synonyms` from `dictionary.json`, then groups true variants via union-find while enforcing strict guardrails. When grouped, the group's total recommended order quantity is assigned to the highest-selling member.
+Grouping uses a two-tier strategy combining **structured attribute extraction** with **dictionary-normalized fuzzy matching** via union-find. When grouped, the group's total recommended order quantity is assigned to the highest-selling member.
 
-### What Gets Grouped
-- **Color & finish variants:** Colors listed in `ignoredForGrouping` (e.g., `black`, `white`, `blue`, `red`, `grey`, `olive`, `azura`, `saphir`, etc.) and trailing color suffixes (`-BK`, `-C`, `-M`, `-Y`) are stripped before comparison.
-- **Equivalent wording & typos:** Normalized via `dictionary.json` (e.g., `kb`/`keyboard`, `keyboard combo`/`keyboard and mouse`, `pci-e`/`pcie`, `cat 6`/`cat6`, `type-c`/`usb-c`, `27 inch`/`27''`/`27"`).
-- **Leading-zero numeric differences:** `05` and `5` normalize to `5` (while preserving decimal values like `.05m` vs `.5m`).
+### 1. Structured Attribute Grouping (`extract_attribute_key`)
+For well-defined hardware categories, items are normalized into canonical attribute tuples so terse catalog descriptions and verbose supplier XML descriptions group accurately without marketing-word dilution. When both items produce an attribute key, matching keys group directly and differing keys are blocked from fuzzy fallback:
+- **Flash drives & memory cards:** Capacity tier, dual-drive vs standard, USB-C-only vs USB-A; `microsd` vs `sdcard` (excluding `compactflash` and `microsd express`).
+- **SSDs, HDDs & enclosures:** Internal vs external (`2.5"` vs `3.5"`), form factor/interface (`2.5-sata`, `msata`, `m2-sata`, `m2-2230`, `m2-2242`, `m2-2280`, `m2-gen5`), capacity tier (`240/250GB → 256GB`, `480/500GB → 512GB`, `960GB → 1TB`), HDD workload (`desktop`, `surveillance`, `nas`, `enterprise`), and `2.5-sata` / `m2` / `3.5-sata` enclosures.
+- **RAM:** DDR generation (`ddr3`/`ddr4`/`ddr5`), form factor (`sodimm`, `udimm`, `ecc-rdimm`), capacity, speed (`MHz`), and kit vs single module.
+- **Monitors:** Normalized screen size (`23.8"→24"`, `21.5"→22"`, `31.5"→32"`), resolution (`fhd`, `qhd`, `4k`, `5k`, `uwqhd`), curved vs flat, OLED vs standard, and refresh tier (`>=144Hz` vs `<144Hz`).
+- **Networking, power, cooling & bags:** Switches (port count, `gigabit` vs `10/100`, PoE, managed vs unmanaged), routers (`AX`/`AC`/`BE` class), cables (`hdmi` length + `4k`/`8k`, `cat6`/`cat5e` length, `usb-c to usb-c` length + wattage), directional `DP to HDMI` / `HDMI to VGA` adapters, chargers (`usb-c`, `universal`, or laptop-brand barrel + wattage), power banks (`mAh`), AIO liquid coolers (`120mm`–`420mm`), ATX PSUs (wattage + `bronze`/`gold`/`platinum` + modularity), and laptop `backpack`/`sleeve`/`toploader` size tiers.
+
+### 2. Dictionary Normalization, Category Fallback & Guardrails
+For items without structured attribute keys (and as pre-processing for all items), `assign_similarity_groups` normalizes descriptions using `phraseReplacements`, `typos`, `synonyms`, `ignoredForGrouping`, and `brandTokens` from `dictionary.json`, and allows cross-brand alternative grouping across compatible items.
+- **Category fallback (`categoryTypes` & `supplierCategoryTypes`):** Infers canonical types from `STOCKLEVELINFO.TXT` `CAT` codes (e.g. `FD` → `flashdrive`, `SSD`, `HDD`, `MON`, `NCS`) and parsed supplier XML categories when descriptions omit explicit type keywords.
 - **Referenced `itemNo` in description:** If item A's `itemNo` (≥4 chars with a digit) appears in item B's description and their product types are compatible, they group together.
-- **Manual overrides:** Any pairs listed in `alwaysGroup` in `dictionary.json`.
+- **Manual overrides:** `alwaysGroup` and `neverGroup` pairs in `dictionary.json` (updated via the **Not the same** button in the UI).
 
 ### What Never Gets Grouped
-- **Different sizes, capacities, lengths, or wattages (`sizePattern`):** e.g. `8GB` vs `16GB`, `1M` vs `2M`, `.05M` vs `.5M`, `65W` vs `90W`.
-- **Different standalone numbers:** e.g. `24 port` vs `5 port` switches.
-- **Different brands (`brandTokens`):** e.g. `90W Acer` vs `90W Dell` power adapters.
-- **Different `exclusiveTypes`:** e.g. `flashdrive` vs `sdcard` vs `microsd` vs `ssd` vs `hdd`, `ddr3` vs `ddr4` vs `ddr5`, `monitor` vs `notebook`, `lock` vs `stylus`, `pcie` vs `access-point`.
-- **Different `strictTypes`:** e.g. `wired` vs `wireless`/`2.4ghz` vs `bluetooth`, `smart` vs `unmanaged`, `external`/`pocket`/`portable` vs internal, `nvme`/`m.2` vs standard `2.5"`, `xl` vs standard cartridges.
-- **Different model codes:** Non-spec alphanumeric model tokens (`alnum_sets`) must match (with limited subset matching only for ≥5-char model codes).
-- **Manual splits:** Any pairs listed in `neverGroup` in `dictionary.json` (updated via the **Not the same** button in the UI).
+- **Different sizes, capacities, lengths, or wattages (`sizePattern`):** e.g. `8GB` vs `16GB`, `1M` vs `2M`, `65W` vs `90W`.
+- **Different standalone numbers:** e.g. `5 port` vs `24 port` switches, `2230` vs `2280` M.2 SSDs.
+- **Brand-specific hardware & consumables:** Laptop barrel power adapters (`90W Acer` vs `90W Dell` vs `universal`) and printer consumables (`ink`, `toner`, `cartridge`, `drum`, `maintenance-box`).
+- **Different `exclusiveTypes`:** e.g. `flashdrive` vs `sdcard` vs `microsd` vs `compactflash` vs `ssd` vs `hdd`, `ddr3` vs `ddr4` vs `ddr5`, `monitor` vs `notebook`, `backpack` vs `sleeve` vs `toploader`, `ups` vs `ups-battery`.
+- **Different `strictTypes`:** e.g. `wired` vs `wireless`/`2.4ghz` vs `bluetooth`, `sodimm` vs `udimm` vs `rdimm`, `ecc` vs `nonecc`, `poe` vs non-PoE, `gigabit` vs `10/100`, `curved` vs flat, `surveillance` vs `nas` vs `enterprise`, `online` vs `line-interactive` vs `offline` UPS, `gold` vs `platinum` vs `bronze` PSU.
+- **Different model codes (when same-brand/untyped):** Non-spec alphanumeric model tokens (`alnum_sets`) must match.
 
 ---
 
