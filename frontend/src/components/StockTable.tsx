@@ -148,22 +148,16 @@ export function buildSupplierTags(
   }
   const tags: SupplierTag[] = [];
 
-  const exactOrPrimary = matches.filter(
-    (m) => m.matchType === "exact" || m.isPrimarySupplier
+  const primaryMatches = matches.filter(
+    (m) => m.isPrimarySupplier && m.matchType !== "alternative"
   );
-  const exactInStock = exactOrPrimary.filter(
+  const primaryInStock = primaryMatches.filter(
     (m) => m.stockQty !== null && m.stockQty > 0
   );
-  const exactOutOfStock = exactOrPrimary.filter((m) => m.stockQty === 0);
-  const anyInStock = matches.some(
-    (m) => m.stockQty !== null && m.stockQty > 0
-  );
-  const allOutOfStock = matches.filter((m) => m.stockQty === 0);
+  const primaryOutOfStock = primaryMatches.filter((m) => m.stockQty === 0);
   const isOutOfStockAtSupplier =
-    (exactInStock.length === 0 && exactOutOfStock.length > 0) ||
-    (!anyInStock && allOutOfStock.length > 0);
-  const oosMatches =
-    exactOutOfStock.length > 0 ? exactOutOfStock : allOutOfStock;
+    primaryInStock.length === 0 && primaryOutOfStock.length > 0;
+  const oosMatches = primaryOutOfStock;
 
   // Only show a pill when the supplier is out of stock (no "Supplier in stock" pill)
   if (isOutOfStockAtSupplier) {
