@@ -277,6 +277,7 @@ export default function App() {
         originalSupplier: item.supplier,
         supplierMatches: effectiveMatches,
         recommendedQty: defaultQty,
+        calculatedRecommendedQty: defaultQty,
       };
     });
 
