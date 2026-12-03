@@ -77,7 +77,7 @@ For items without structured attribute keys (and as pre-processing for all items
   - Enforces cable/adapter connector-set and conversion-direction parity (e.g., `HDMI` never matches `DisplayPort to HDMI`; `HDMI to VGA` never matches `VGA to HDMI`; `"with ethernet"` on HDMI cables is normalized to `hec` so it isn't treated as an RJ45 port).
   - Enforces display resolution parity when specified (`fhd` vs `qhd` vs `4k`), internal vs external USB drive separation, and same-brand matching for brand-specific laptop barrel adapters.
 - **UI & CSV Behavior:**
-  - No pill is shown when a supplier is in stock; `Out of stock at supplier` appears when exact/primary (or all) matches have `0` stock, and `Alternatives available (N)` combines all available alternatives sorted lowest-to-highest price.
+  - No pill is shown when a supplier is in stock; `Out of stock at supplier` appears only when the item's primary/listed supplier has `0` stock, and `Alternatives available (N)` combines all available alternatives sorted lowest-to-highest price.
   - Each pill expands only its own matching items.
   - When out of stock at the supplier, the main row's `Recommended Qty` box is replaced with `No stock`, the row is outlined in amber, and the lowest-priced in-stock (or Asbis) alternative automatically receives the recommended quantity.
   - Only in-stock alternatives or **Asbis** items (flagged to check live stock & pricing) allow setting a recommended quantity; any positive alternative quantities are included in the CSV export while out-of-stock main items are exported with `0`.
