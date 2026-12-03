@@ -22,6 +22,7 @@ import { parseDate } from "../lib/dateUtils";
 
 export interface StockRowItem extends StockItem {
   recommendedQty: number;
+  calculatedRecommendedQty?: number;
   originalSupplier?: string;
 }
 
@@ -68,6 +69,7 @@ type TableEntry =
       primary: StockRowItem;
       members: StockRowItem[];
       totalRecommended: number;
+      totalCalculatedRecommended: number;
       totalStock: number;
       totalAvg: number;
     };
@@ -253,6 +255,31 @@ const HEADERS: { label: string; key?: SortKey; align?: "right" | "left" }[] = [
   { label: "Last Sold", key: "lastSold" },
 ];
 
+function QtyDeltaBadge({
+  current,
+  calculated,
+}: {
+  current: number;
+  calculated: number;
+}) {
+  const delta = current - calculated;
+  if (delta === 0) return null;
+  const sign = delta > 0 ? "+" : "";
+  const colorClass =
+    delta > 0
+      ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+      : "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300";
+  return (
+    <span
+      className={`mt-0.5 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none ${colorClass}`}
+      title={`Recommended: ${calculated} (${sign}${delta})`}
+    >
+      {sign}
+      {delta} (was {calculated})
+    </span>
+  );
+}
+
 export function StockTable({
   items,
   page,
@@ -325,6 +352,10 @@ export function StockTable({
           (acc, m) => acc + m.recommendedQty,
           0
         );
+        const totalCalculatedRecommended = orderedMembers.reduce(
+          (acc, m) => acc + (m.calculatedRecommendedQty ?? m.recommendedQty),
+          0
+        );
         const totalStock = orderedMembers.reduce((acc, m) => acc + m.inStock, 0);
         const totalAvg = orderedMembers.reduce(
           (acc, m) => acc + m.averageSales,
@@ -337,6 +368,7 @@ export function StockTable({
           primary,
           members: orderedMembers,
           totalRecommended,
+          totalCalculatedRecommended,
           totalStock,
           totalAvg,
         });
@@ -397,7 +429,7 @@ export function StockTable({
     const hasAutoAlternativeOrder = Boolean(
       bestAlternative && item.recommendedQty > 0
     );
-    const getEffectiveAltQty = (m: SupplierMatch): number => {
+    const getAutoAltQty = (m: SupplierMatch): number => {
       const canOrder =
         (m.stockQty !== null && m.stockQty > 0) || isAsbisMatch(m);
       if (!canOrder) return 0;
@@ -407,9 +439,16 @@ export function StockTable({
           m.supplierName === bestAlternative.supplierName &&
           m.sku === bestAlternative.sku
       );
-      const autoQty = isBest ? item.recommendedQty : 0;
+      return isBest ? item.recommendedQty : 0;
+    };
+    const getEffectiveAltQty = (m: SupplierMatch): number => {
+      const canOrder =
+        (m.stockQty !== null && m.stockQty > 0) || isAsbisMatch(m);
+      if (!canOrder) return 0;
+      const autoQty = getAutoAltQty(m);
       return altQtyOverrides[getAltOverrideKey(item.itemNo, m)] ?? autoQty;
     };
+    const calcQty = item.calculatedRecommendedQty ?? item.recommendedQty;
     const orderedAlternatives = sortedAlternatives
       .map((m) => ({ match: m, qty: getEffectiveAltQty(m) }))
       .filter((entry) => entry.qty > 0);
@@ -500,7 +539,7 @@ export function StockTable({
               ))}
             </div>
           ) : (
-            <>
+            <div className="flex flex-col items-end">
               <input
                 type="number"
                 min={0}
@@ -515,6 +554,10 @@ export function StockTable({
                   );
                 }}
                 className="w-20 rounded-lg border border-gray-300 bg-gray-50 px-2 py-1 text-right text-sm font-medium text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
+              />
+              <QtyDeltaBadge
+                current={item.recommendedQty}
+                calculated={calcQty}
               />
               {orderedAlternatives.map(({ match, qty }) => (
                 <div
@@ -533,7 +576,7 @@ export function StockTable({
                   Check Asbis stock &amp; price
                 </div>
               )}
-            </>
+            </div>
           )}
         </Table.Cell>
         <Table.Cell className="whitespace-nowrap text-right" title={opts.stockTitle}>
@@ -661,6 +704,7 @@ export function StockTable({
                         m.stockQty !== null && m.stockQty > 0;
                       const isAltAsbis = isAsbisMatch(m);
                       const canOrderAlt = isAltInStock || isAltAsbis;
+                      const autoAltQty = showAltQtyCol ? getAutoAltQty(m) : 0;
                       const altQty = showAltQtyCol ? getEffectiveAltQty(m) : 0;
                       return (
                         <tr
@@ -728,6 +772,10 @@ export function StockTable({
                                         ? "border-amber-400 bg-amber-50 text-amber-900 focus:border-amber-500 focus:ring-amber-500 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200"
                                         : "border-gray-300 bg-gray-50 text-gray-800 focus:border-blue-500 focus:ring-blue-500 dark:border-neutral-800 dark:bg-black dark:text-neutral-200"
                                     }`}
+                                  />
+                                  <QtyDeltaBadge
+                                    current={altQty}
+                                    calculated={autoAltQty}
                                   />
                                   {isAltAsbis && !isAltInStock && (
                                     <span
@@ -956,7 +1004,13 @@ export function StockTable({
                         </div>
                       </Table.Cell>
                       <Table.Cell className="py-2 text-right font-semibold text-gray-900 dark:text-neutral-100">
-                        {entry.totalRecommended}
+                        <div className="flex flex-col items-end">
+                          <span>{entry.totalRecommended}</span>
+                          <QtyDeltaBadge
+                            current={entry.totalRecommended}
+                            calculated={entry.totalCalculatedRecommended}
+                          />
+                        </div>
                       </Table.Cell>
                       <Table.Cell className="py-2 text-right">
                         <Badge
