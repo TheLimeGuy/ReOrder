@@ -7,16 +7,23 @@ A tool that uses the history of sold items to calculate how many items should be
 
 ## Running Locally
 
-- **Backend (FastAPI / Uvicorn):**
+Vite proxies `/api` requests to `http://127.0.0.1:8000`, so the backend and frontend **must share the same `127.0.0.1` loopback network** (if they are launched in separate isolated sandboxes/containers, `/api/*` requests fail with HTTP 500 `ECONNREFUSED 127.0.0.1:8000`).
+
+- **Recommended (single command, shared network namespace):**
   ```bash
-  cd backend
-  .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+  trap 'kill 0' EXIT; (cd backend && .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000) & (cd frontend && npm run dev) & wait
   ```
-- **Frontend (Vite + React, proxies `/api` to `http://127.0.0.1:8000`):**
-  ```bash
-  cd frontend
-  npm run dev
-  ```
+- **Or in two terminals on the same host:**
+  - **Backend (FastAPI / Uvicorn):**
+    ```bash
+    cd backend
+    .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+    ```
+  - **Frontend (Vite + React, proxies `/api` to `http://127.0.0.1:8000`):**
+    ```bash
+    cd frontend
+    npm run dev
+    ```
 - **Tests & Build:**
   ```bash
   cd backend && .venv/bin/pytest -v
