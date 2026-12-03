@@ -113,6 +113,8 @@ export default function App() {
   const [recommendedQtyOverrides, setRecommendedQtyOverrides] = useState<
     Record<string, number>
   >({});
+  const recommendedQtyOverridesRef = useRef(recommendedQtyOverrides);
+  recommendedQtyOverridesRef.current = recommendedQtyOverrides;
   const [altQtyOverrides, setAltQtyOverrides] = useState<
     Record<string, number>
   >({});
@@ -169,7 +171,9 @@ export default function App() {
     void fetchStockData(uploadedFile, needsOrderOnly, coverMonths);
   }, [fetchStockData, uploadedFile, needsOrderOnly, coverMonths]);
 
-  const filteredAndSortedItems = useMemo((): StockRowItem[] => {
+  // Filter, compute defaults, and sort without depending on live recommendedQtyOverrides
+  // so editing a Recommended Qty spinbox never reorders rows mid-interaction.
+  const sortedBaseRows = useMemo((): StockRowItem[] => {
     if (!data) return [];
     const q = search.trim();
     const supplierSet = new Set(selectedSuppliers);
@@ -272,18 +276,25 @@ export default function App() {
         supplier: effectiveSupplier,
         originalSupplier: item.supplier,
         supplierMatches: effectiveMatches,
-        recommendedQty: recommendedQtyOverrides[item.itemNo] ?? defaultQty,
+        recommendedQty: defaultQty,
       };
     });
 
+    const qtyOverrides = recommendedQtyOverridesRef.current;
     return rows.sort((a, b) => {
       if (q) {
         const sA = scoreMap.get(a.itemNo) ?? 0;
         const sB = scoreMap.get(b.itemNo) ?? 0;
         if (sB !== sA) return sB - sA;
       }
-      const valA = a[sortKey];
-      const valB = b[sortKey];
+      const valA =
+        sortKey === "recommendedQty"
+          ? (qtyOverrides[a.itemNo] ?? a.recommendedQty)
+          : a[sortKey];
+      const valB =
+        sortKey === "recommendedQty"
+          ? (qtyOverrides[b.itemNo] ?? b.recommendedQty)
+          : b[sortKey];
 
       if (sortKey === "lastPurchased" || sortKey === "lastSold") {
         const timeA = parseDate(String(valA ?? ""))?.getTime() ?? null;
@@ -310,11 +321,22 @@ export default function App() {
     selectedSuppliers,
     selectedCategories,
     groupSimilar,
-    recommendedQtyOverrides,
     supplierOverrides,
     sortKey,
     sortDir,
   ]);
+
+  const filteredAndSortedItems = useMemo((): StockRowItem[] => {
+    if (Object.keys(recommendedQtyOverrides).length === 0) {
+      return sortedBaseRows;
+    }
+    return sortedBaseRows.map((item) => {
+      const override = recommendedQtyOverrides[item.itemNo];
+      return override !== undefined
+        ? { ...item, recommendedQty: override }
+        : item;
+    });
+  }, [sortedBaseRows, recommendedQtyOverrides]);
 
   const filterSuppliers = useMemo(() => {
     const set = new Set(data?.suppliers ?? []);
