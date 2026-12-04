@@ -222,12 +222,13 @@ export function buildSupplierTags(
   if (sortedAlternatives.length > 0) {
     tags.push({
       key: "sup-alternatives",
-      label: `Alternatives available (${sortedAlternatives.length})`,
+      label: `Supplier alternatives (${sortedAlternatives.length})`,
       className:
         "bg-teal-100 text-teal-800 hover:bg-teal-200 dark:bg-teal-950/70 dark:text-teal-300 dark:hover:bg-teal-900/70",
       title:
-        "Other similar items the supplier has in stock, cheapest first. Click to see them.",
-      panelTitle: "Available Alternatives (Lowest to Highest Price)",
+        "In-stock cross-brand or substitute items from supplier XML feeds (cheapest first). Click to view or order.",
+      panelTitle:
+        "Supplier Alternatives — Cross-Brand / Substitute Matches (Cheapest First)",
       panelBorderClass:
         "border-l-teal-400 border-teal-200 dark:border-l-teal-500 dark:border-teal-900/60",
       panelBgClass: "bg-teal-50/20 dark:bg-teal-950/15",
@@ -408,6 +409,7 @@ export function StockTable({
       displayAvg?: number;
       avgTitle?: string;
       descAdornment?: ReactNode;
+      hideSupplierTags?: boolean;
     }
   ) => {
     const stockVal = opts.displayStock ?? item.inStock;
@@ -472,12 +474,15 @@ export function StockTable({
     const effectiveRowClassName = hasOrderedAlternative
       ? `${opts.rowClassName} outline outline-2 -outline-offset-2 outline-amber-500 bg-amber-50/30 dark:bg-amber-950/20 dark:outline-amber-500/80`
       : opts.rowClassName;
-    const expandedTags = supplierTags.filter((tag) =>
-      expandedSupplierItems.has(`${item.itemNo}::${tag.key}`)
-    );
+    const visibleSupplierTags = opts.hideSupplierTags ? [] : supplierTags;
+    const expandedTags = opts.hideSupplierTags
+      ? []
+      : supplierTags.filter((tag) =>
+          expandedSupplierItems.has(`${item.itemNo}::${tag.key}`)
+        );
 
     const showNoSupplierMatchPill =
-      hasSupplierFeeds && supplierMatches.length === 0;
+      !opts.hideSupplierTags && hasSupplierFeeds && supplierMatches.length === 0;
 
     return (
       <Fragment key={item.itemNo}>
@@ -488,7 +493,7 @@ export function StockTable({
           <Table.Cell className="min-w-[220px] text-sm text-gray-800 dark:text-neutral-200 whitespace-normal">
             <div>{item.description}</div>
             {(opts.descAdornment ||
-              supplierTags.length > 0 ||
+              visibleSupplierTags.length > 0 ||
               showNoSupplierMatchPill) && (
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 {opts.descAdornment}
@@ -500,7 +505,7 @@ export function StockTable({
                     No supplier match
                   </span>
                 )}
-                {supplierTags.map((tag) => {
+                {visibleSupplierTags.map((tag) => {
                   const expandKey = `${item.itemNo}::${tag.key}`;
                   const isTagExpanded = expandedSupplierItems.has(expandKey);
                   return (
@@ -852,6 +857,13 @@ export function StockTable({
                               }
                               size="xs"
                               className="inline-flex"
+                              title={
+                                m.matchType === "exact"
+                                  ? "Exact SKU or vendor code match in supplier XML"
+                                  : m.matchType === "fuzzy"
+                                  ? `Close description match (${m.matchScore}%) in supplier XML`
+                                  : "Cross-brand or substitute match in supplier XML"
+                              }
                             >
                               {m.matchType === "exact"
                                 ? "Exact"
@@ -908,8 +920,8 @@ export function StockTable({
                       className="ml-1.5 inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold normal-case text-blue-800 hover:bg-blue-200 dark:bg-blue-950/80 dark:text-blue-300 dark:hover:bg-blue-900/80"
                       title={
                         allGroupsExpanded
-                          ? "Close all open product and supplier lists"
-                          : `Open all ${groupCount} extra product and supplier lists`
+                          ? "Collapse all expanded catalog variant groups and supplier lists"
+                          : `Expand all ${groupCount} catalog variant groups and supplier match lists`
                       }
                     >
                       {allGroupsExpanded ? "Collapse all" : `Expand all (${groupCount})`}
@@ -969,15 +981,16 @@ export function StockTable({
                     avgTitle: `Group total avg sales (${formatNumber(
                       entry.primary.averageSales
                     )} for ${entry.primary.itemNo})`,
+                    hideSupplierTags: true,
                     descAdornment: (
                       <button
                         type="button"
                         onClick={() => onToggleGroupExpand(entry.groupId)}
                         className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800 hover:bg-blue-200 dark:bg-blue-950/80 dark:text-blue-300 dark:hover:bg-blue-900/80"
-                        title={`Click to see all ${entry.members.length} similar items in this group`}
+                        title={`Your catalog items grouped together (e.g. colors/finishes). Click to see all ${entry.members.length} variants.`}
                       >
                         <span>▸</span>
-                        <span>{entry.members.length} variants</span>
+                        <span>{entry.members.length} catalog variants</span>
                       </button>
                     ),
                   });
@@ -993,10 +1006,10 @@ export function StockTable({
                             type="button"
                             onClick={() => onToggleGroupExpand(entry.groupId)}
                             className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-200/80 px-2 py-0.5 text-[11px] font-semibold text-blue-900 hover:bg-blue-300/80 dark:bg-blue-900/70 dark:text-blue-200 dark:hover:bg-blue-800/80"
-                            title="Click to hide the items in this group"
+                            title="Click to hide the catalog variants in this group"
                           >
                             <span>▾</span>
-                            <span>Group ({entry.members.length})</span>
+                            <span>Catalog variants ({entry.members.length})</span>
                           </button>
                           <span className="max-w-md truncate" title={entry.label}>
                             {entry.label}
@@ -1024,7 +1037,7 @@ export function StockTable({
                         {formatNumber(entry.totalAvg)}
                       </Table.Cell>
                       <Table.Cell colSpan={7} className="py-2 text-xs text-blue-700 dark:text-blue-300">
-                        Group totals (recommended quantity assigned to highest-selling item)
+                        Catalog group totals (recommended quantity assigned to highest-selling variant)
                       </Table.Cell>
                     </Table.Row>
 
@@ -1049,7 +1062,7 @@ export function StockTable({
                                   memberNos.filter((m) => m !== member.itemNo)
                                 )
                               }
-                              title="Click if this item is a different product and should not be grouped here"
+                              title="Split this item out if it is a different product, not a variant of this group"
                             >
                               Not the same
                             </Button>

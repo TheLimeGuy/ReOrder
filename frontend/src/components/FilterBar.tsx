@@ -80,17 +80,17 @@ export function FilterBar({
         </div>
 
         <div className="flex items-center gap-2 border-l border-gray-200 pl-4 dark:border-neutral-800">
-          <div title="Put very similar products (like different colors of the same item) together in one row.">
+          <div title="Group similar items from your catalog (e.g. different colors or finishes) into a single row.">
             <ToggleSwitch
               checked={groupSimilar}
-              label="Show Alternatives"
+              label="Group Variants"
               onChange={onGroupSimilarChange}
             />
           </div>
           {groupSimilar && (
             <Select
               aria-label="Group ordering"
-              title="Choose whether grouped products stay mixed in the list or appear at the very top."
+              title="Choose whether grouped catalog variants stay in sort order or appear at the top."
               sizing="sm"
               value={groupPlacement}
               onChange={(e) =>
