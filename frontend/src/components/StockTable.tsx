@@ -267,12 +267,24 @@ const HEADERS: { label: string; key?: SortKey; align?: "right" | "left" }[] = [
 function QtyDeltaBadge({
   current,
   calculated,
+  inline = false,
 }: {
   current: number;
   calculated: number;
+  inline?: boolean;
 }) {
   const delta = current - calculated;
-  if (delta === 0) return null;
+  if (delta === 0) {
+    if (inline) return null;
+    return (
+      <span
+        aria-hidden="true"
+        className="mt-0.5 inline-flex h-3.5 select-none items-center text-[10px] leading-none invisible"
+      >
+        &nbsp;
+      </span>
+    );
+  }
   const sign = delta > 0 ? "+" : "";
   const colorClass =
     delta > 0
@@ -280,7 +292,7 @@ function QtyDeltaBadge({
       : "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300";
   return (
     <span
-      className={`mt-0.5 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none ${colorClass}`}
+      className={`${inline ? "" : "mt-0.5 "}inline-flex h-3.5 items-center rounded px-1.5 text-[10px] font-semibold leading-none ${colorClass}`}
       title={`Recommended: ${calculated} (${sign}${delta})`}
     >
       {sign}
@@ -696,7 +708,7 @@ export function StockTable({
                       <th className="px-2.5 py-1.5">SKU</th>
                       <th className="px-2.5 py-1.5">Description</th>
                       {showAltQtyCol && (
-                        <th className="px-2.5 py-1.5 text-right">
+                        <th className="whitespace-nowrap px-2.5 py-1.5 text-right">
                           Recommended Qty
                         </th>
                       )}
@@ -1026,13 +1038,14 @@ export function StockTable({
                           </span>
                         </div>
                       </Table.Cell>
-                      <Table.Cell className="py-2 text-right font-semibold text-gray-900 dark:text-neutral-100">
-                        <div className="flex flex-col items-end">
-                          <span>{entry.totalRecommended}</span>
+                      <Table.Cell className="whitespace-nowrap py-2 text-right font-semibold text-gray-900 dark:text-neutral-100">
+                        <div className="flex items-center justify-end gap-1.5">
                           <QtyDeltaBadge
                             current={entry.totalRecommended}
                             calculated={entry.totalCalculatedRecommended}
+                            inline
                           />
+                          <span>{entry.totalRecommended}</span>
                         </div>
                       </Table.Cell>
                       <Table.Cell className="py-2 text-right">
