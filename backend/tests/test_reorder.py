@@ -45,6 +45,7 @@ def test_strict_supplier_no_fallback_and_cp1252_decode() -> None:
 
     assert result["totalCount"] == 2
     assert result["reorderCount"] == 1
+    assert result["allItemNos"] == ["A1", "A2"]
     assert len(result["items"]) == 1
 
     item = result["items"][0]

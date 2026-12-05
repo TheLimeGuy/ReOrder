@@ -32,7 +32,11 @@ interface StockTableProps {
   pageSize: PageSizeOption;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: PageSizeOption) => void;
-  onRecommendedQtyChange: (itemNo: string, qty: number) => void;
+  onRecommendedQtyChange: (
+    itemNo: string,
+    qty: number,
+    calculatedQty?: number
+  ) => void;
   sortKey: SortKey;
   sortDir: SortDirection;
   onSort: (key: SortKey) => void;
@@ -45,7 +49,11 @@ interface StockTableProps {
   onSplitItem: (itemNo: string, groupMemberNos: string[]) => void;
   hasSupplierFeeds?: boolean;
   altQtyOverrides: Record<string, number>;
-  onAltRecommendedQtyChange: (altKey: string, qty: number) => void;
+  onAltRecommendedQtyChange: (
+    altKey: string,
+    qty: number,
+    autoAltQty?: number
+  ) => void;
   periodLabels?: string[];
   suppliers: string[];
   supplierOptions?: string[];
@@ -555,7 +563,8 @@ export function StockTable({
                   const parsed = parseInt(e.target.value, 10);
                   onRecommendedQtyChange(
                     item.itemNo,
-                    Number.isNaN(parsed) ? 0 : Math.max(0, parsed)
+                    Number.isNaN(parsed) ? 0 : Math.max(0, parsed),
+                    calcQty
                   );
                 }}
                 className="w-20 rounded-lg border border-gray-300 bg-gray-50 px-2 py-1 text-right text-sm font-medium text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
@@ -769,7 +778,8 @@ export function StockTable({
                                         altKey,
                                         Number.isNaN(parsed)
                                           ? 0
-                                          : Math.max(0, parsed)
+                                          : Math.max(0, parsed),
+                                        autoAltQty
                                       );
                                     }}
                                     className={`w-16 rounded border px-1.5 py-0.5 text-right text-xs font-medium focus:outline-none focus:ring-1 ${
