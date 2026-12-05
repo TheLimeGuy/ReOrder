@@ -57,6 +57,7 @@ export interface DictionaryConfig {
 
 export interface AnalyzeResponse {
   items: StockItem[];
+  allItemNos?: string[];
   totalCount: number;
   reorderCount: number;
   suppliers: string[];

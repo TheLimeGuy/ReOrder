@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Badge, Button, Flowbite, Spinner } from "flowbite-react";
 import { FilterBar } from "./components/FilterBar";
 import { ImportSupplierProductsModal } from "./components/ImportSupplierProductsModal";
+import { ResetQuantitiesModal } from "./components/ResetQuantitiesModal";
 import {
   buildSupplierTags,
   getAltOverrideKey,
@@ -12,6 +13,12 @@ import {
 import { useTheme } from "./hooks/useTheme";
 import { parseDate } from "./lib/dateUtils";
 import { fuzzyMatchScore } from "./lib/fuzzySearch";
+import {
+  clearQtyOverrides,
+  loadQtyOverrides,
+  pruneStaleQtyOverrides,
+  saveQtyOverrides,
+} from "./lib/qtyOverridesStorage";
 import { amoledTheme } from "./theme/amoledTheme";
 import {
   AnalyzeResponse,
@@ -110,18 +117,23 @@ export default function App() {
   );
   const [coverMonths, setCoverMonths] = useState(1);
 
+  const [initialQtyOverrides] = useState(loadQtyOverrides);
   const [recommendedQtyOverrides, setRecommendedQtyOverrides] = useState<
     Record<string, number>
-  >({});
+  >(() => initialQtyOverrides.recommended);
   const recommendedQtyOverridesRef = useRef(recommendedQtyOverrides);
   recommendedQtyOverridesRef.current = recommendedQtyOverrides;
   const [altQtyOverrides, setAltQtyOverrides] = useState<
     Record<string, number>
-  >({});
+  >(() => initialQtyOverrides.alt);
+  const altQtyOverridesRef = useRef(altQtyOverrides);
+  altQtyOverridesRef.current = altQtyOverrides;
   const [supplierOverrides, setSupplierOverrides] = useState<
     Record<string, string>
   >({});
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetVersion, setResetVersion] = useState(0);
 
   const [sortKey, setSortKey] = useState<SortKey>("averageSales");
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
@@ -170,6 +182,33 @@ export default function App() {
   useEffect(() => {
     void fetchStockData(uploadedFile, needsOrderOnly, coverMonths);
   }, [fetchStockData, uploadedFile, needsOrderOnly, coverMonths]);
+
+  useEffect(() => {
+    saveQtyOverrides(recommendedQtyOverrides, altQtyOverrides);
+  }, [recommendedQtyOverrides, altQtyOverrides]);
+
+  useEffect(() => {
+    if (uploadedFile || !data) return;
+    const validItemNos =
+      data.allItemNos && data.allItemNos.length > 0
+        ? new Set(data.allItemNos)
+        : !needsOrderOnly
+        ? new Set(data.items.map((it) => it.itemNo))
+        : null;
+    if (!validItemNos || validItemNos.size === 0) return;
+
+    const pruned = pruneStaleQtyOverrides(
+      recommendedQtyOverridesRef.current,
+      altQtyOverridesRef.current,
+      validItemNos
+    );
+    if (pruned.changed) {
+      recommendedQtyOverridesRef.current = pruned.recommended;
+      altQtyOverridesRef.current = pruned.alt;
+      setRecommendedQtyOverrides(pruned.recommended);
+      setAltQtyOverrides(pruned.alt);
+    }
+  }, [data, uploadedFile, needsOrderOnly]);
 
   // Filter, compute defaults, and sort without depending on live recommendedQtyOverrides
   // so editing a Recommended Qty spinbox never reorders rows mid-interaction.
@@ -325,6 +364,7 @@ export default function App() {
     supplierOverrides,
     sortKey,
     sortDir,
+    resetVersion,
   ]);
 
   const filteredAndSortedItems = useMemo((): StockRowItem[] => {
@@ -427,12 +467,46 @@ export default function App() {
     }
   };
 
-  const handleRecommendedQtyChange = (itemNo: string, qty: number) => {
-    setRecommendedQtyOverrides((prev) => ({ ...prev, [itemNo]: qty }));
+  const handleRecommendedQtyChange = (
+    itemNo: string,
+    qty: number,
+    calculatedQty?: number
+  ) => {
+    setRecommendedQtyOverrides((prev) => {
+      if (calculatedQty !== undefined && qty === calculatedQty) {
+        if (!(itemNo in prev)) return prev;
+        const next = { ...prev };
+        delete next[itemNo];
+        return next;
+      }
+      return { ...prev, [itemNo]: qty };
+    });
   };
 
-  const handleAltRecommendedQtyChange = (altKey: string, qty: number) => {
-    setAltQtyOverrides((prev) => ({ ...prev, [altKey]: qty }));
+  const handleAltRecommendedQtyChange = (
+    altKey: string,
+    qty: number,
+    autoAltQty?: number
+  ) => {
+    setAltQtyOverrides((prev) => {
+      if (autoAltQty !== undefined && qty === autoAltQty) {
+        if (!(altKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[altKey];
+        return next;
+      }
+      return { ...prev, [altKey]: qty };
+    });
+  };
+
+  const handleConfirmResetQuantities = () => {
+    recommendedQtyOverridesRef.current = {};
+    altQtyOverridesRef.current = {};
+    setRecommendedQtyOverrides({});
+    setAltQtyOverrides({});
+    clearQtyOverrides();
+    setResetVersion((v) => v + 1);
+    setResetModalOpen(false);
   };
 
   const handleSupplierChange = (itemNo: string, supplier: string | null) => {
@@ -551,6 +625,10 @@ export default function App() {
     }
   };
 
+  const itemOverrideCount = Object.keys(recommendedQtyOverrides).length;
+  const altOverrideCount = Object.keys(altQtyOverrides).length;
+  const totalOverrideCount = itemOverrideCount + altOverrideCount;
+
   const activeFilterCount =
     selectedSuppliers.length +
     selectedCategories.length +
@@ -600,7 +678,6 @@ export default function App() {
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) {
-                  setRecommendedQtyOverrides({});
                   setUploadedFile(file);
                 }
                 e.target.value = "";
@@ -622,6 +699,19 @@ export default function App() {
               title="Add or view supplier price and stock files."
             >
               Supplier XML{(data?.loadedFeeds?.length ?? 0) > 0 ? ` (${data?.loadedFeeds?.length})` : ""}
+            </Button>
+            <Button
+              size="xs"
+              color="light"
+              disabled={totalOverrideCount === 0 || loading}
+              onClick={() => setResetModalOpen(true)}
+              title={
+                totalOverrideCount === 0
+                  ? "No manual quantity overrides to reset."
+                  : `Revert ${totalOverrideCount} manually edited ${totalOverrideCount === 1 ? "quantity" : "quantities"} back to system-calculated defaults.`
+              }
+            >
+              Reset to Recommended{totalOverrideCount > 0 ? ` (${totalOverrideCount})` : ""}
             </Button>
             <Button
               size="xs"
@@ -757,6 +847,13 @@ export default function App() {
         onFeedsUpdated={() =>
           void fetchStockData(uploadedFile, needsOrderOnly, coverMonths)
         }
+      />
+      <ResetQuantitiesModal
+        open={resetModalOpen}
+        onClose={() => setResetModalOpen(false)}
+        onConfirm={handleConfirmResetQuantities}
+        itemOverrideCount={itemOverrideCount}
+        altOverrideCount={altOverrideCount}
       />
       </div>
     </Flowbite>

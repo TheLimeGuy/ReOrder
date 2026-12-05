@@ -147,6 +147,7 @@ def analyze_stock(
 
     return {
         "items": items,
+        "allItemNos": [item["itemNo"] for item in all_items],
         "totalCount": len(all_items),
         "reorderCount": reorder_count,
         "suppliers": sorted(suppliers_set),
