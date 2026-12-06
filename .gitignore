@@ -57,6 +57,7 @@ STOCKLEVELINFO.TXT
 __pycache__/
 *.py[cod]
 .pytest_cache/
+backend/app/device_state.json
 
 # vite build
 dist/

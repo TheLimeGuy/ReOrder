@@ -111,4 +111,46 @@ export const amoledTheme: CustomFlowbiteTheme = {
       },
     },
   },
+  drawer: {
+    root: {
+      base: "fixed z-40 overflow-y-auto bg-white p-4 transition-transform dark:border-r dark:border-neutral-800 dark:bg-neutral-950",
+      backdrop: "fixed inset-0 z-30 bg-gray-900/50 dark:bg-black/80",
+    },
+    header: {
+      inner: {
+        titleText:
+          "mb-3 inline-flex items-center text-base font-semibold text-gray-800 dark:text-neutral-100",
+        closeButton:
+          "absolute end-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-lg bg-transparent text-sm text-gray-400 hover:bg-gray-200 hover:text-gray-900 dark:hover:bg-neutral-800 dark:hover:text-white",
+      },
+    },
+  },
+  navbar: {
+    root: {
+      base: "bg-white px-2.5 py-2 dark:border-neutral-800 dark:bg-neutral-950 sm:px-3",
+      inner: {
+        base: "mx-auto flex w-full items-center justify-between gap-2",
+      },
+    },
+  },
+  accordion: {
+    root: {
+      base: "divide-y divide-gray-200 border-gray-200 dark:divide-neutral-800 dark:border-neutral-800",
+    },
+    title: {
+      base: "flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs font-medium text-gray-600 dark:text-neutral-400",
+      arrow: {
+        base: "h-4 w-4 shrink-0",
+      },
+      flush: {
+        on: "bg-transparent dark:bg-transparent hover:text-gray-900 dark:hover:text-neutral-200",
+      },
+      open: {
+        on: "bg-gray-50/70 text-gray-900 dark:bg-neutral-900/60 dark:text-neutral-100",
+      },
+    },
+    content: {
+      base: "px-2.5 py-2 dark:bg-black/40",
+    },
+  },
 };

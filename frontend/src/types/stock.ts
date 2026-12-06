@@ -7,6 +7,7 @@ export interface SupplierMatch {
   stockBreakdown: string | null;
   eta: string | null;
   url: string | null;
+  imageUrl?: string | null;
   matchType: "exact" | "fuzzy" | "alternative";
   matchScore: number;
   priceRelation: "cheaper" | "higher" | "equal" | "unknown";
@@ -21,6 +22,7 @@ export interface XmlFeedSummary {
   itemCount: number;
   hasStock: boolean;
   hasPrice: boolean;
+  hasImages?: boolean;
 }
 
 export interface StockItem {
@@ -41,6 +43,7 @@ export interface StockItem {
   lastPurchased: string;
   lastSold: string;
   needsOrder: boolean;
+  imageUrl?: string | null;
   supplierMatches?: SupplierMatch[];
 }
 
@@ -65,6 +68,23 @@ export interface AnalyzeResponse {
   dictionary: DictionaryConfig;
   loadedFeeds?: XmlFeedSummary[];
   periodLabels?: string[];
+  datasetEpoch?: number;
+  activeStockName?: string | null;
+}
+
+export interface DevicePosition {
+  entryKey: string;
+  itemNo: string;
+  epoch: number;
+  updatedAt?: string;
+}
+
+export interface SessionStateResponse {
+  deviceId: string;
+  datasetEpoch: number;
+  lastResetReason: string | null;
+  activeStockName: string | null;
+  position: DevicePosition | null;
 }
 
 export type SortKey =
@@ -85,3 +105,5 @@ export type SortDirection = "asc" | "desc";
 export type PageSizeOption = number | "all";
 
 export type GroupPlacement = "natural" | "groups-first";
+
+export type ViewMode = "table" | "cards";

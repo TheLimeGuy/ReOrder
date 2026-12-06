@@ -6,6 +6,7 @@ interface SupplierAutocompleteInputProps {
   originalSupplier?: string;
   options: string[];
   onChange?: (itemNo: string, supplier: string | null) => void;
+  fullWidth?: boolean;
 }
 
 const MAX_SUGGESTIONS = 8;
@@ -20,6 +21,7 @@ export function SupplierAutocompleteInput({
   originalSupplier,
   options,
   onChange,
+  fullWidth = false,
 }: SupplierAutocompleteInputProps) {
   const [draft, setDraft] = useState(value);
   const [isFocused, setIsFocused] = useState(false);
@@ -125,7 +127,9 @@ export function SupplierAutocompleteInput({
             inputRef.current?.blur();
           }
         }}
-        className={`w-[165px] truncate rounded-lg border px-2 py-1 text-xs focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 ${
+        className={`${
+          fullWidth ? "w-full" : "w-[165px]"
+        } truncate rounded-lg border px-2 py-1 text-xs focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 ${
           isOverridden
             ? "border-blue-400 bg-blue-50/50 font-medium text-blue-900 dark:border-blue-600 dark:bg-blue-950/30 dark:text-blue-200"
             : "border-gray-300 bg-gray-50 text-gray-800 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200"
@@ -146,7 +150,9 @@ export function SupplierAutocompleteInput({
         <ul
           role="listbox"
           aria-label={`Supplier suggestions for ${itemNo}`}
-          className="absolute left-0 top-full z-30 mt-1 max-h-48 w-52 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
+          className={`absolute left-0 top-full z-30 mt-1 max-h-48 ${
+            fullWidth ? "w-full" : "w-52"
+          } overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-neutral-800 dark:bg-neutral-950`}
         >
           {suggestions.map((sup, idx) => (
             <li key={sup} role="option" aria-selected={idx === activeIndex}>

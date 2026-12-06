@@ -5,6 +5,7 @@ interface SalesComparisonChartProps {
   averageSales: number;
   outlierIndices: number[];
   periodLabels?: string[];
+  tooltipTitle?: string;
 }
 
 export function SalesComparisonChart({
@@ -12,6 +13,7 @@ export function SalesComparisonChart({
   averageSales,
   outlierIndices,
   periodLabels,
+  tooltipTitle = "Monthly Sales vs. Avg",
 }: SalesComparisonChartProps) {
   if (monthlySales.length === 0) {
     return <span className="text-xs text-gray-400 dark:text-neutral-600">—</span>;
@@ -37,7 +39,7 @@ export function SalesComparisonChart({
   const tooltipContent = (
     <div className="space-y-1 text-xs">
       <div className="font-semibold">
-        Monthly Sales vs. Avg ({averageSales})
+        {tooltipTitle} ({averageSales})
       </div>
       <div className="grid grid-cols-3 gap-x-3 gap-y-0.5">
         {monthlySales.map((val, idx) => (
