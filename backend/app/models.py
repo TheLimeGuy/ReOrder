@@ -1,0 +1,189 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Optional
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class CartItem(Base):
+    __tablename__ = "cart_items"
+    __table_args__ = (
+        UniqueConstraint("supplier_key", "sku", "is_alternative", name="uq_cart_supplier_sku_alt"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    item_no: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    sku: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    source_item_no: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    is_alternative: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    group_id: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    supplier_raw: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    supplier_key: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    supplier_display: Mapped[str] = mapped_column(String(256), nullable=False)
+    cat: Mapped[str] = mapped_column(String(64), nullable=False, default="—")
+
+    unit_price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    in_stock: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    average_sales: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    monthly_sales_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    outlier_indices_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    margin: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    last_purchased: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    last_sold: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    image_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    ordered_qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    calculated_recommended_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    double_order_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    confirmed_by: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    is_special_order: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    confirmed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+
+
+class OrderTicket(Base):
+    __tablename__ = "order_tickets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticket_number: Mapped[str] = mapped_column(String(32), nullable=False, unique=True, index=True)
+    po_number: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    supplier_key: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    supplier_display: Mapped[str] = mapped_column(String(256), nullable=False)
+
+    # pending_po | po_created | quote_received | dispatched | booked_in | cancelled
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending_po", index=True)
+    # standard | action_required
+    ticket_kind: Mapped[str] = mapped_column(String(32), nullable=False, default="standard", index=True)
+
+    parent_ticket_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("order_tickets.id", ondelete="SET NULL"), nullable=True
+    )
+    action_reason: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    resolved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    resolved_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+    cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    items: Mapped[list["OrderTicketItem"]] = relationship(
+        back_populates="ticket", cascade="all, delete-orphan", order_by="OrderTicketItem.id"
+    )
+    documents: Mapped[list["TicketDocument"]] = relationship(
+        back_populates="ticket", cascade="all, delete-orphan", order_by="TicketDocument.uploaded_at.desc()"
+    )
+    events: Mapped[list["TicketEvent"]] = relationship(
+        back_populates="ticket", cascade="all, delete-orphan", order_by="TicketEvent.created_at.desc()"
+    )
+
+
+class OrderTicketItem(Base):
+    __tablename__ = "order_ticket_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticket_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("order_tickets.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+
+    item_no: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    sku: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    source_item_no: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    is_alternative: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    group_id: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    supplier_raw: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    cat: Mapped[str] = mapped_column(String(64), nullable=False, default="—")
+
+    unit_price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    in_stock: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    average_sales: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    monthly_sales_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    outlier_indices_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    margin: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    last_purchased: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    last_sold: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    image_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    original_ordered_qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    current_qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    quoted_qty: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    received_qty: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    qty_lowered_by_quote: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    calculated_recommended_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    double_order_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    confirmed_by: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    is_special_order: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    confirmed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    shortfall_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    shortfall_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    ticket: Mapped["OrderTicket"] = relationship(back_populates="items")
+
+
+class TicketDocument(Base):
+    __tablename__ = "ticket_documents"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticket_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("order_tickets.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # po | quote | sales_order | grv
+    doc_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    is_revision: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    original_filename: Mapped[str] = mapped_column(String(512), nullable=False)
+    stored_filename: Mapped[str] = mapped_column(String(512), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(128), nullable=False, default="application/octet-stream")
+    file_size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    uploaded_by: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+    ticket: Mapped["OrderTicket"] = relationship(back_populates="documents")
+
+
+class TicketEvent(Base):
+    __tablename__ = "ticket_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticket_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("order_tickets.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    from_status: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    to_status: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    actor_name: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+    ticket: Mapped["OrderTicket"] = relationship(back_populates="events")

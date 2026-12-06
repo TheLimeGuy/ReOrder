@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TableEntry } from "../lib/stockViewHelpers";
+import { AddToCartItemInput, ItemPendingStatus } from "../types/orders";
 import { DevicePosition } from "../types/stock";
 import { ImageLightbox, LightboxItem } from "./ImageLightbox";
 import { StockDeckCard } from "./StockDeckCard";
@@ -25,6 +26,8 @@ interface StockVerticalFeedProps {
   savedPosition: DevicePosition | null;
   resetToken: number;
   onActiveEntryChange?: (entryKey: string, itemNo: string) => void;
+  getPendingStatus?: (itemNo: string, sku?: string) => ItemPendingStatus;
+  onAddToCart?: (items: AddToCartItemInput[]) => void;
 }
 
 function getEntryMeta(entry: TableEntry): { entryKey: string; itemNo: string } {
@@ -51,6 +54,8 @@ export function StockVerticalFeed({
   savedPosition,
   resetToken,
   onActiveEntryChange,
+  getPendingStatus,
+  onAddToCart,
 }: StockVerticalFeedProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -199,6 +204,8 @@ export function StockVerticalFeed({
                   onSupplierChange={onSupplierChange}
                   onSplitItem={onSplitItem}
                   onOpenLightbox={setLightboxItem}
+                  getPendingStatus={getPendingStatus}
+                  onAddToCart={onAddToCart}
                   compactForFeed
                 />
               ) : (

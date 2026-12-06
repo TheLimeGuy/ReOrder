@@ -2,6 +2,8 @@ import { Fragment, ReactNode, useMemo } from "react";
 import { Badge, Button, Table } from "flowbite-react";
 import { SortKey } from "../types/stock";
 import {
+  buildCartItemFromAltMatch,
+  buildCartItemFromStockRow,
   buildSupplierTags,
   buildTableEntries,
   computeGroupSalesSeries,
@@ -15,8 +17,10 @@ import {
   StockRowItem,
   StockViewProps,
 } from "../lib/stockViewHelpers";
+import { AddToCartItemInput } from "../types/orders";
 import { ColumnFilterPopover } from "./ColumnFilterPopover";
 import { PaginationBar } from "./PaginationBar";
+import { PendingOrderBadges } from "./PendingOrderBadges";
 import { QtyDeltaBadge } from "./QtyDeltaBadge";
 import { SalesComparisonChart } from "./SalesComparisonChart";
 import { SupplierAutocompleteInput } from "./SupplierAutocompleteInput";
@@ -37,7 +41,45 @@ const HEADERS: { label: string; key?: SortKey; align?: "right" | "left" }[] = [
   { label: "Margin", key: "margin", align: "right" },
   { label: "Last Purchased", key: "lastPurchased" },
   { label: "Last Sold", key: "lastSold" },
+  { label: "Cart" },
 ];
+
+function CartActionButton({
+  label,
+  title,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  title: string;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      title={title}
+      className="inline-flex h-7 w-[106px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 text-xs font-medium text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none dark:bg-blue-600 dark:hover:bg-blue-500 dark:disabled:bg-neutral-800 dark:disabled:text-neutral-500"
+    >
+      <svg
+        className="h-3.5 w-3.5 shrink-0"
+        fill="none"
+        stroke="currentColor"
+        viewBox="0 0 24 24"
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={2}
+          d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"
+        />
+      </svg>
+      <span>{label}</span>
+    </button>
+  );
+}
 
 export function StockTable({
   items,
@@ -71,6 +113,8 @@ export function StockTable({
   groupCount,
   allGroupsExpanded,
   onToggleExpandAll,
+  getPendingStatus,
+  onAddToCart,
 }: StockViewProps) {
   const baseSupplierOptions = supplierOptions ?? suppliers;
   const entries = useMemo(
@@ -101,6 +145,8 @@ export function StockTable({
       avgTitle?: string;
       descAdornment?: ReactNode;
       hideSupplierTags?: boolean;
+      groupCartItems?: AddToCartItemInput[];
+      groupTotalQty?: number;
       salesOverride?: {
         monthlySales: number[];
         averageSales: number;
@@ -134,6 +180,8 @@ export function StockTable({
 
     const showNoSupplierMatchPill =
       !opts.hideSupplierTags && hasSupplierFeeds && supplierMatches.length === 0;
+    const pending = getPendingStatus?.(item.itemNo, item.itemNo);
+    const canAddRow = !isOutOfStockAtSupplier && item.recommendedQty > 0;
 
     return (
       <Fragment key={item.itemNo}>
@@ -144,10 +192,12 @@ export function StockTable({
           <Table.Cell className="min-w-[220px] text-sm text-gray-800 dark:text-neutral-200 whitespace-normal">
             <div>{item.description}</div>
             {(opts.descAdornment ||
+              pending?.isPending ||
               visibleSupplierTags.length > 0 ||
               showNoSupplierMatchPill) && (
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 {opts.descAdornment}
+                <PendingOrderBadges pending={pending} compact />
                 {showNoSupplierMatchPill && (
                   <span
                     className="inline-flex shrink-0 items-center rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-600 dark:bg-neutral-900 dark:text-neutral-400"
@@ -308,6 +358,39 @@ export function StockTable({
             );
           })()}
         </Table.Cell>
+        <Table.Cell className="whitespace-nowrap align-middle">
+          {onAddToCart && (
+            <div className="flex items-center justify-start">
+              {opts.groupCartItems ? (
+                <CartActionButton
+                  label="Add Group"
+                  title={
+                    (opts.groupTotalQty ?? 0) > 0
+                      ? `Add group (${opts.groupTotalQty} units) to cart`
+                      : "No items with quantity > 0 in group"
+                  }
+                  disabled={(opts.groupTotalQty ?? 0) <= 0}
+                  onClick={() => {
+                    if (opts.groupCartItems && opts.groupCartItems.length > 0) {
+                      onAddToCart(opts.groupCartItems);
+                    }
+                  }}
+                />
+              ) : (
+                <CartActionButton
+                  label="Add to Cart"
+                  title={
+                    canAddRow
+                      ? `Add ${item.recommendedQty} unit(s) to cart`
+                      : "Set quantity above 0 to add to cart"
+                  }
+                  disabled={!canAddRow}
+                  onClick={() => onAddToCart([buildCartItemFromStockRow(item)])}
+                />
+              )}
+            </div>
+          )}
+        </Table.Cell>
       </Table.Row>
       {expandedTags.map((tag) => {
         const showAltQtyCol = tag.key === "sup-alternatives";
@@ -351,6 +434,9 @@ export function StockTable({
                       </th>
                       <th className="px-2.5 py-1.5 text-right">Price</th>
                       <th className="px-2.5 py-1.5">Match</th>
+                      {showAltQtyCol && onAddToCart && (
+                        <th className="px-2.5 py-1.5">Cart</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100 dark:divide-neutral-800">
@@ -528,6 +614,26 @@ export function StockTable({
                                 : "Alternative"}
                             </Badge>
                           </td>
+                          {showAltQtyCol && onAddToCart && (
+                            <td className="whitespace-nowrap px-2.5 py-1.5 align-middle">
+                              <div className="flex items-center justify-start">
+                                <CartActionButton
+                                  label="Add to Cart"
+                                  title={
+                                    canOrderAlt && altQty > 0
+                                      ? `Add ${altQty} unit(s) of ${m.sku} to cart`
+                                      : "Set quantity above 0 to add to cart"
+                                  }
+                                  disabled={!canOrderAlt || altQty <= 0}
+                                  onClick={() =>
+                                    onAddToCart([
+                                      buildCartItemFromAltMatch(item, m, altQty, autoAltQty),
+                                    ])
+                                  }
+                                />
+                              </div>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -625,6 +731,28 @@ export function StockTable({
                 }
 
                 const isExpanded = expandedGroups.has(entry.groupId);
+                const groupCartItems: AddToCartItemInput[] = [];
+                for (const m of entry.members) {
+                  const st = computeItemOrderState(m, altQtyOverrides);
+                  if (!st.isOutOfStockAtSupplier && m.recommendedQty > 0) {
+                    groupCartItems.push(buildCartItemFromStockRow(m));
+                  }
+                  for (const ordered of st.orderedAlternatives) {
+                    groupCartItems.push(
+                      buildCartItemFromAltMatch(
+                        m,
+                        ordered.match,
+                        ordered.qty,
+                        st.getAutoAltQty(ordered.match)
+                      )
+                    );
+                  }
+                }
+                const groupTotalQty = groupCartItems.reduce(
+                  (acc, g) => acc + g.orderedQty,
+                  0
+                );
+
                 if (!isExpanded) {
                   const groupSeries = computeGroupSalesSeries(entry.members);
                   return renderItemRow(entry.primary, {
@@ -639,6 +767,8 @@ export function StockTable({
                       entry.primary.averageSales
                     )} for ${entry.primary.itemNo})`,
                     hideSupplierTags: true,
+                    groupCartItems,
+                    groupTotalQty,
                     salesOverride: {
                       ...groupSeries,
                       tooltipTitle: "Group Monthly Sales vs. Group Avg",
@@ -700,6 +830,26 @@ export function StockTable({
                       </Table.Cell>
                       <Table.Cell colSpan={7} className="py-2 text-xs text-blue-700 dark:text-blue-300">
                         Catalog group totals (recommended quantity assigned to highest-selling variant)
+                      </Table.Cell>
+                      <Table.Cell className="whitespace-nowrap py-2 align-middle">
+                        {onAddToCart && (
+                          <div className="flex items-center justify-start">
+                            <CartActionButton
+                              label="Add Group"
+                              title={
+                                groupTotalQty > 0
+                                  ? `Add group (${groupTotalQty} units) to cart`
+                                  : "No items with quantity > 0 in group"
+                              }
+                              disabled={groupTotalQty <= 0}
+                              onClick={() => {
+                                if (groupCartItems.length > 0) {
+                                  onAddToCart(groupCartItems);
+                                }
+                              }}
+                            />
+                          </div>
+                        )}
                       </Table.Cell>
                     </Table.Row>
 

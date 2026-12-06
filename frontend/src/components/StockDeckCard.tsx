@@ -3,6 +3,9 @@ import { Accordion, Badge, Button } from "flowbite-react";
 import { useHorizontalSwipe } from "../hooks/useHorizontalSwipe";
 import {
   buildCardDeck,
+  buildCartItemFromAltMatch,
+  buildCartItemFromStockRow,
+  buildCartItemsFromDeck,
   computeItemOrderState,
   formatNumber,
   getAltOverrideKey,
@@ -13,8 +16,10 @@ import {
   StockRowItem,
   TableEntry,
 } from "../lib/stockViewHelpers";
+import { AddToCartItemInput, ItemPendingStatus } from "../types/orders";
 import { LightboxItem } from "./ImageLightbox";
 import { OosAlternativesGrid } from "./OosAlternativesGrid";
+import { PendingOrderBadges } from "./PendingOrderBadges";
 import { ProductImage } from "./ProductImage";
 import { QtyDeltaBadge } from "./QtyDeltaBadge";
 import { QtyStepper } from "./QtyStepper";
@@ -40,6 +45,8 @@ interface StockDeckCardProps {
   onSupplierChange?: (itemNo: string, supplier: string | null) => void;
   onSplitItem: (itemNo: string, groupMemberNos: string[]) => void;
   onOpenLightbox: (item: LightboxItem) => void;
+  getPendingStatus?: (itemNo: string, sku?: string) => ItemPendingStatus;
+  onAddToCart?: (items: AddToCartItemInput[]) => void;
   compactForFeed?: boolean;
 }
 
@@ -54,6 +61,8 @@ export function StockDeckCard({
   onSupplierChange,
   onSplitItem,
   onOpenLightbox,
+  getPendingStatus,
+  onAddToCart,
   compactForFeed = false,
 }: StockDeckCardProps) {
   const deck = buildCardDeck(entry, altQtyOverrides);
@@ -197,6 +206,9 @@ export function StockDeckCard({
     const daysSinceSold = getDaysSinceDate(item.lastSold);
     const isStaleSold =
       daysSinceSold !== null && daysSinceSold > STALE_SOLD_DAYS;
+    const pending = getPendingStatus?.(item.itemNo, item.itemNo);
+    const canAddSlide =
+      !orderState.isOutOfStockAtSupplier && item.recommendedQty > 0;
 
     return (
       <>
@@ -313,8 +325,10 @@ export function StockDeckCard({
           {(showNoMatchPill ||
             priceIncTag ||
             isStaleSold ||
+            pending?.isPending ||
             (!isOriginalSlide && orderState.isOutOfStockAtSupplier)) && (
             <div className="flex flex-wrap items-center gap-1.5">
+              <PendingOrderBadges pending={pending} compact />
               {!isOriginalSlide && orderState.isOutOfStockAtSupplier && (
                 <span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800 dark:bg-red-950/70 dark:text-red-300">
                   Out of stock at supplier
@@ -464,52 +478,86 @@ export function StockDeckCard({
           </div>
 
           <div
-            className={`mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 dark:border-neutral-800 ${
+            className={`mt-auto flex flex-col gap-1.5 border-t border-gray-100 dark:border-neutral-800 ${
               compactForFeed ? "pt-1.5" : "pt-2.5"
             }`}
           >
-            <span className="text-xs font-semibold text-gray-700 dark:text-neutral-300">
-              Order Qty
-            </span>
-            {orderState.isOutOfStockAtSupplier ? (
-              <div className="flex flex-col items-end">
-                <span className="inline-flex items-center rounded bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300">
-                  No stock
-                </span>
-                {orderState.orderedAlternatives.map(({ match, qty }) => (
-                  <div
-                    key={getAltOverrideKey(item.itemNo, match)}
-                    className="mt-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400"
-                  >
-                    Alt: {match.sku} ({qty})
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="flex flex-col items-end">
-                <QtyStepper
-                  value={item.recommendedQty}
-                  ariaLabel={`Recommended quantity for ${item.itemNo}`}
-                  onChange={(nextQty) =>
-                    onRecommendedQtyChange(item.itemNo, nextQty, calcQty)
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-gray-700 dark:text-neutral-300">
+                Order Qty
+              </span>
+              {orderState.isOutOfStockAtSupplier ? (
+                <div className="flex flex-col items-end">
+                  <span className="inline-flex items-center rounded bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                    No stock
+                  </span>
+                  {orderState.orderedAlternatives.map(({ match, qty }) => (
+                    <div
+                      key={getAltOverrideKey(item.itemNo, match)}
+                      className="mt-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400"
+                    >
+                      Alt: {match.sku} ({qty})
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-col items-end">
+                  <QtyStepper
+                    value={item.recommendedQty}
+                    ariaLabel={`Recommended quantity for ${item.itemNo}`}
+                    onChange={(nextQty) =>
+                      onRecommendedQtyChange(item.itemNo, nextQty, calcQty)
+                    }
+                  />
+                  <QtyDeltaBadge
+                    current={item.recommendedQty}
+                    calculated={calcQty}
+                  />
+                  {orderState.orderedAlternatives.map(({ match, qty }) => (
+                    <div
+                      key={getAltOverrideKey(item.itemNo, match)}
+                      className="mt-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400"
+                    >
+                      Alt: {match.sku} ({qty})
+                    </div>
+                  ))}
+                  {orderState.showMainAsbisNotice && (
+                    <div className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                      Check Asbis stock &amp; price
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+            {onAddToCart && (
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="xs"
+                  color="blue"
+                  className="flex-1"
+                  disabled={!canAddSlide}
+                  title={
+                    canAddSlide
+                      ? `Add ${item.recommendedQty} unit(s) to cart`
+                      : "Set quantity above 0 to add to cart"
                   }
-                />
-                <QtyDeltaBadge
-                  current={item.recommendedQty}
-                  calculated={calcQty}
-                />
-                {orderState.orderedAlternatives.map(({ match, qty }) => (
-                  <div
-                    key={getAltOverrideKey(item.itemNo, match)}
-                    className="mt-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400"
+                  onClick={() => onAddToCart([buildCartItemFromStockRow(item)])}
+                >
+                  Add to Cart
+                </Button>
+                {hasDeck && (
+                  <Button
+                    size="xs"
+                    color="light"
+                    disabled={deck.actualOrderedTotal === 0}
+                    onClick={() => {
+                      const groupItems = buildCartItemsFromDeck(deck, altQtyOverrides);
+                      if (groupItems.length > 0) onAddToCart(groupItems);
+                    }}
+                    title={`Add all slides in this group (${deck.actualOrderedTotal} units) to Cart`}
                   >
-                    Alt: {match.sku} ({qty})
-                  </div>
-                ))}
-                {orderState.showMainAsbisNotice && (
-                  <div className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400">
-                    Check Asbis stock &amp; price
-                  </div>
+                    Add Group
+                  </Button>
                 )}
               </div>
             )}
@@ -530,6 +578,7 @@ export function StockDeckCard({
     const isAltInStock = match.stockQty !== null && match.stockQty > 0;
     const isAltAsbis = isAsbisMatch(match);
     const canOrderAlt = isAltInStock || isAltAsbis;
+    const altPending = getPendingStatus?.(parentItem.itemNo, match.sku);
     const diff =
       match.price !== null && parentItem.cost > 0
         ? match.price - parentItem.cost
@@ -668,6 +717,10 @@ export function StockDeckCard({
             )}
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <PendingOrderBadges pending={altPending} compact />
+          </div>
+
           <div
             className={`grid grid-cols-2 gap-2 rounded-lg border border-gray-100 bg-gray-50/70 px-2.5 text-xs dark:border-neutral-800/80 dark:bg-black/60 ${
               compactForFeed ? "py-1" : "py-1.5"
@@ -704,34 +757,72 @@ export function StockDeckCard({
           {renderSalesGraph()}
 
           <div
-            className={`mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 dark:border-neutral-800 ${
+            className={`mt-auto flex flex-col gap-1.5 border-t border-gray-100 dark:border-neutral-800 ${
               compactForFeed ? "pt-1.5" : "pt-2.5"
             }`}
           >
-            <span className="text-xs font-semibold text-gray-700 dark:text-neutral-300">
-              Alt Order Qty
-            </span>
-            {canOrderAlt ? (
-              <div className="flex flex-col items-end">
-                <QtyStepper
-                  value={altQty}
-                  highlightAmber={altQty > 0}
-                  ariaLabel={`Recommended quantity for alternative ${match.sku}`}
-                  onChange={(nextQty) =>
-                    onAltRecommendedQtyChange(altKey, nextQty, autoAltQty)
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-gray-700 dark:text-neutral-300">
+                Alt Order Qty
+              </span>
+              {canOrderAlt ? (
+                <div className="flex flex-col items-end">
+                  <QtyStepper
+                    value={altQty}
+                    highlightAmber={altQty > 0}
+                    ariaLabel={`Recommended quantity for alternative ${match.sku}`}
+                    onChange={(nextQty) =>
+                      onAltRecommendedQtyChange(altKey, nextQty, autoAltQty)
+                    }
+                  />
+                  <QtyDeltaBadge current={altQty} calculated={autoAltQty} />
+                  {isAltAsbis && !isAltInStock && (
+                    <span className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                      Check stock &amp; price
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <span className="text-xs text-gray-400 dark:text-neutral-600">
+                  No stock
+                </span>
+              )}
+            </div>
+            {onAddToCart && (
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="xs"
+                  color="blue"
+                  className="flex-1"
+                  disabled={!canOrderAlt || altQty <= 0}
+                  title={
+                    canOrderAlt && altQty > 0
+                      ? `Add ${altQty} unit(s) of ${match.sku} to cart`
+                      : "Set quantity above 0 to add to cart"
                   }
-                />
-                <QtyDeltaBadge current={altQty} calculated={autoAltQty} />
-                {isAltAsbis && !isAltInStock && (
-                  <span className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400">
-                    Check stock &amp; price
-                  </span>
+                  onClick={() =>
+                    onAddToCart([
+                      buildCartItemFromAltMatch(parentItem, match, altQty, autoAltQty),
+                    ])
+                  }
+                >
+                  Add to Cart
+                </Button>
+                {hasDeck && (
+                  <Button
+                    size="xs"
+                    color="light"
+                    disabled={deck.actualOrderedTotal === 0}
+                    onClick={() => {
+                      const groupItems = buildCartItemsFromDeck(deck, altQtyOverrides);
+                      if (groupItems.length > 0) onAddToCart(groupItems);
+                    }}
+                    title={`Add all slides in this group (${deck.actualOrderedTotal} units) to Cart`}
+                  >
+                    Add Group
+                  </Button>
                 )}
               </div>
-            ) : (
-              <span className="text-xs text-gray-400 dark:text-neutral-600">
-                No stock
-              </span>
             )}
           </div>
         </div>

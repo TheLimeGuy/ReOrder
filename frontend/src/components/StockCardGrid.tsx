@@ -46,6 +46,8 @@ export function StockCardGrid({
   savedPosition = null,
   resetToken = 0,
   onActiveEntryChange,
+  getPendingStatus,
+  onAddToCart,
 }: StockCardGridProps) {
   const [lightboxItem, setLightboxItem] = useState<LightboxItem | null>(null);
   const baseSupplierOptions = supplierOptions ?? suppliers;
@@ -70,6 +72,8 @@ export function StockCardGrid({
         savedPosition={savedPosition}
         resetToken={resetToken}
         onActiveEntryChange={onActiveEntryChange}
+        getPendingStatus={getPendingStatus}
+        onAddToCart={onAddToCart}
       />
     );
   }
@@ -125,6 +129,8 @@ export function StockCardGrid({
                 onSupplierChange={onSupplierChange}
                 onSplitItem={onSplitItem}
                 onOpenLightbox={setLightboxItem}
+                getPendingStatus={getPendingStatus}
+                onAddToCart={onAddToCart}
               />
             );
           })}
