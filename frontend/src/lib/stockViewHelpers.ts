@@ -1,4 +1,5 @@
 import { parseDate } from "./dateUtils";
+import { AddToCartItemInput, ItemPendingStatus } from "../types/orders";
 import {
   GroupPlacement,
   PageSizeOption,
@@ -54,6 +55,8 @@ export interface StockViewProps {
   groupCount: number;
   allGroupsExpanded: boolean;
   onToggleExpandAll: () => void;
+  getPendingStatus?: (itemNo: string, sku?: string) => ItemPendingStatus;
+  onAddToCart?: (items: AddToCartItemInput[]) => void;
 }
 
 export type TableEntry =
@@ -593,4 +596,105 @@ export function buildCardDeck(
     groupTotalAvg,
     salesSeries,
   };
+}
+
+function resolveDistributorPriceForRow(item: StockRowItem): number {
+  const matches = item.supplierMatches;
+  if (!matches || matches.length === 0) return item.cost;
+  const priced = matches.filter(
+    (m) => m.matchType !== "alternative" && m.price !== null && m.price > 0
+  );
+  if (priced.length === 0) return item.cost;
+  const rank = (m: SupplierMatch) =>
+    (m.matchType === "exact" ? 4 : 0) +
+    (m.isPrimarySupplier ? 2 : 0) +
+    (m.stockQty !== null && m.stockQty > 0 ? 1 : 0);
+  priced.sort((a, b) => rank(b) - rank(a));
+  return priced[0].price ?? item.cost;
+}
+
+export function buildCartItemFromStockRow(
+  item: StockRowItem,
+  qtyOverride?: number
+): AddToCartItemInput {
+  const orderedQty = qtyOverride ?? item.recommendedQty;
+  return {
+    itemNo: item.itemNo,
+    sku: item.itemNo,
+    sourceItemNo: null,
+    isAlternative: false,
+    groupId: item.groupId,
+    description: item.description,
+    supplierRaw: item.supplier,
+    cat: item.cat,
+    unitPrice: resolveDistributorPriceForRow(item),
+    inStock: item.inStock,
+    averageSales: item.averageSales,
+    monthlySales: item.monthlySales,
+    outlierIndices: item.outlierIndices,
+    margin: item.margin,
+    lastPurchased: item.lastPurchased,
+    lastSold: item.lastSold,
+    imageUrl: item.imageUrl ?? null,
+    orderedQty,
+    calculatedRecommendedQty: item.calculatedRecommendedQty ?? item.recommendedQty,
+  };
+}
+
+export function buildCartItemFromAltMatch(
+  parentItem: StockRowItem,
+  match: SupplierMatch,
+  orderedQty: number,
+  autoAltQty: number
+): AddToCartItemInput {
+  return {
+    itemNo: match.sku,
+    sku: match.sku,
+    sourceItemNo: parentItem.itemNo,
+    isAlternative: true,
+    groupId: parentItem.groupId,
+    description: match.description,
+    supplierRaw: match.supplierName,
+    cat: parentItem.cat,
+    unitPrice: match.price ?? 0,
+    inStock: 0,
+    averageSales: parentItem.averageSales,
+    monthlySales: parentItem.monthlySales,
+    outlierIndices: parentItem.outlierIndices,
+    margin: parentItem.margin,
+    lastPurchased: "",
+    lastSold: "",
+    imageUrl: match.imageUrl ?? null,
+    orderedQty,
+    calculatedRecommendedQty: autoAltQty,
+  };
+}
+
+export function buildCartItemsFromDeck(
+  deck: CardDeckModel,
+  altQtyOverrides: Record<string, number>
+): AddToCartItemInput[] {
+  const result: AddToCartItemInput[] = [];
+  for (const slide of deck.slides) {
+    if (slide.kind === "supplier-alt") {
+      const state = computeItemOrderState(slide.parentItem, altQtyOverrides);
+      const qty = state.getEffectiveAltQty(slide.match);
+      if (qty > 0) {
+        result.push(
+          buildCartItemFromAltMatch(
+            slide.parentItem,
+            slide.match,
+            qty,
+            state.getAutoAltQty(slide.match)
+          )
+        );
+      }
+    } else {
+      const state = computeItemOrderState(slide.item, altQtyOverrides);
+      if (!state.isOutOfStockAtSupplier && slide.item.recommendedQty > 0) {
+        result.push(buildCartItemFromStockRow(slide.item));
+      }
+    }
+  }
+  return result;
 }

@@ -1,4 +1,5 @@
 import { Button, Drawer, HR, Select, ToggleSwitch } from "flowbite-react";
+import { useNavigate } from "react-router-dom";
 import {
   GroupPlacement,
   SortDirection,
@@ -25,6 +26,8 @@ interface OptionsDrawerProps {
   onViewModeChange: (mode: ViewMode) => void;
   needsOrderOnly: boolean;
   onNeedsOrderOnlyChange: (value: boolean) => void;
+  hidePendingItems: boolean;
+  onHidePendingItemsChange: (value: boolean) => void;
   coverMonths: number;
   onCoverMonthsChange: (value: number) => void;
   groupSimilar: boolean;
@@ -37,9 +40,10 @@ interface OptionsDrawerProps {
   onOpenXmlModal: () => void;
   totalOverrideCount: number;
   onOpenResetModal: () => void;
-  onExportCsv: () => void;
+  cartItemCount: number;
+  activeOrderCount: number;
+  actionRequiredCount: number;
   loading: boolean;
-  exportDisabled: boolean;
   isDark: boolean;
   onToggleTheme: () => void;
 }
@@ -76,6 +80,8 @@ export function OptionsDrawer({
   onViewModeChange,
   needsOrderOnly,
   onNeedsOrderOnlyChange,
+  hidePendingItems,
+  onHidePendingItemsChange,
   coverMonths,
   onCoverMonthsChange,
   groupSimilar,
@@ -88,16 +94,59 @@ export function OptionsDrawer({
   onOpenXmlModal,
   totalOverrideCount,
   onOpenResetModal,
-  onExportCsv,
+  cartItemCount,
+  activeOrderCount,
+  actionRequiredCount,
   loading,
-  exportDisabled,
   isDark,
   onToggleTheme,
 }: OptionsDrawerProps) {
+  const navigate = useNavigate();
+
   return (
     <Drawer open={open} onClose={onClose} position="left">
-      <Drawer.Header title="Options & Filters" />
+      <Drawer.Header title="Menu & Options" />
       <Drawer.Items className="space-y-4">
+        <div className="space-y-2">
+          <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-neutral-400">
+            Pages
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            <Button
+              size="xs"
+              color="light"
+              onClick={() => {
+                navigate("/");
+                onClose();
+              }}
+            >
+              Reorder
+            </Button>
+            <Button
+              size="xs"
+              color="light"
+              onClick={() => {
+                navigate("/checkout");
+                onClose();
+              }}
+            >
+              Cart ({cartItemCount})
+            </Button>
+            <Button
+              size="xs"
+              color={actionRequiredCount > 0 ? "failure" : "light"}
+              onClick={() => {
+                navigate("/orders");
+                onClose();
+              }}
+            >
+              Orders ({activeOrderCount})
+            </Button>
+          </div>
+        </div>
+
+        <HR className="my-2 dark:border-neutral-800" />
+
         <div className="space-y-2.5">
           <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-neutral-400">
             Sort &amp; Filter
@@ -222,6 +271,12 @@ export function OptionsDrawer({
             onChange={onNeedsOrderOnlyChange}
           />
 
+          <ToggleSwitch
+            checked={hidePendingItems}
+            label="Hide In-Cart & On-Order Items"
+            onChange={onHidePendingItemsChange}
+          />
+
           <div>
             <label
               htmlFor="drawer-cover-select"
@@ -269,19 +324,6 @@ export function OptionsDrawer({
           <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-neutral-400">
             Files &amp; Actions
           </div>
-
-          <Button
-            size="sm"
-            color="blue"
-            className="w-full"
-            disabled={exportDisabled}
-            onClick={() => {
-              onExportCsv();
-              onClose();
-            }}
-          >
-            Download Purchase Orders
-          </Button>
 
           <Button
             size="sm"

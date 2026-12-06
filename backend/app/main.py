@@ -2,14 +2,18 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import Cookie, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import Cookie, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
+from app import order_service
+from app.db import get_db, init_db
 from app.description_matcher import (
     load_dictionary,
     match_catalog_to_supplier_items,
@@ -19,7 +23,14 @@ from app.reorder import analyze_stock, export_reorder_zip, load_stock_dataframe
 from app.session_store import DEVICE_COOKIE_NAME, session_store
 from app.xml_feeds import xml_registry
 
-app = FastAPI(title="ReOrder API", version="1.0.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(title="ReOrder API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -66,6 +77,32 @@ class DevicePositionRequest(BaseModel):
     entryKey: str
     itemNo: str
     epoch: int
+
+
+class DoubleOrderConfirmationRequest(BaseModel):
+    confirmedBy: str
+    isSpecialOrder: bool = False
+
+
+class AddCartItemsRequest(BaseModel):
+    items: list[dict[str, Any]]
+    confirmation: DoubleOrderConfirmationRequest | None = None
+
+
+class UndoCartRequest(BaseModel):
+    deltas: list[dict[str, Any]]
+
+
+class UpdateCartQtyRequest(BaseModel):
+    orderedQty: int
+
+
+class CancelTicketRequest(BaseModel):
+    reason: str | None = None
+
+
+class ResolveActionRequest(BaseModel):
+    note: str | None = None
 
 
 def _set_device_cookie(response: Response, device_id: str) -> None:
@@ -294,7 +331,7 @@ async def analyze_upload(
     return result
 
 
-@app.post("/api/export")
+@app.post("/api/export", deprecated=True)
 def export_csv(payload: ExportRequest) -> Response:
     zip_bytes = export_reorder_zip(payload.items)
     return Response(
@@ -302,3 +339,210 @@ def export_csv(payload: ExportRequest) -> Response:
         media_type="application/zip",
         headers={"Content-Disposition": 'attachment; filename="reorder-export.zip"'},
     )
+
+
+@app.get("/api/cart")
+def get_cart(db: Session = Depends(get_db)) -> dict[str, Any]:
+    return order_service.get_cart_response(db)
+
+
+@app.post("/api/cart/items")
+def add_cart_items(
+    payload: AddCartItemsRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    confirmation = payload.confirmation.model_dump() if payload.confirmation else None
+    result = order_service.add_cart_items(db, payload.items, confirmation=confirmation)
+    session_store.broadcast({"type": "cart_updated"})
+    return result
+
+
+@app.post("/api/cart/undo")
+def undo_cart_items(
+    payload: UndoCartRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    cart = order_service.undo_cart_add(db, payload.deltas)
+    session_store.broadcast({"type": "cart_updated"})
+    return cart
+
+
+@app.patch("/api/cart/items/{item_id}")
+def update_cart_item_qty(
+    item_id: int,
+    payload: UpdateCartQtyRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    cart = order_service.update_cart_item_qty(db, item_id, payload.orderedQty)
+    session_store.broadcast({"type": "cart_updated"})
+    return cart
+
+
+@app.delete("/api/cart/items/{item_id}")
+def delete_cart_item(
+    item_id: int,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    cart = order_service.remove_cart_item(db, item_id)
+    session_store.broadcast({"type": "cart_updated"})
+    return cart
+
+
+@app.post("/api/cart/clear")
+def clear_cart(db: Session = Depends(get_db)) -> dict[str, Any]:
+    cart = order_service.clear_cart(db)
+    session_store.broadcast({"type": "cart_updated"})
+    return cart
+
+
+@app.post("/api/cart/checkout/{supplier_key}")
+def checkout_supplier(
+    supplier_key: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    ticket = order_service.checkout_supplier(db, supplier_key)
+    session_store.broadcast({"type": "cart_updated"})
+    session_store.broadcast({"type": "orders_updated"})
+    return {"ticket": ticket, "cart": order_service.get_cart_response(db)}
+
+
+@app.get("/api/orders")
+def list_orders(db: Session = Depends(get_db)) -> dict[str, Any]:
+    return order_service.get_orders_dashboard(db)
+
+
+@app.get("/api/orders/aggregate/all")
+def get_all_on_order(db: Session = Depends(get_db)) -> dict[str, Any]:
+    return order_service.get_all_on_order_detail(db)
+
+
+@app.get("/api/orders/aggregate/supplier/{supplier_key}")
+def get_supplier_on_order(
+    supplier_key: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return order_service.get_all_on_order_detail(db, supplier_key=supplier_key)
+
+
+@app.get("/api/orders/{ticket_id}")
+def get_order_ticket(
+    ticket_id: int,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return order_service.get_ticket_detail(db, ticket_id)
+
+
+@app.get("/api/orders/{ticket_id}/export-po")
+def export_ticket_po(
+    ticket_id: int,
+    db: Session = Depends(get_db),
+) -> Response:
+    filename, csv_text = order_service.export_ticket_po_csv(db, ticket_id)
+    return Response(
+        content=csv_text,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.post("/api/orders/extract-po-number")
+async def extract_po_number(file: UploadFile = File(...)) -> dict[str, str | None]:
+    raw = await file.read()
+    po_number = order_service.extract_po_number_from_pdf(raw, file.filename or "")
+    return {"poNumber": po_number}
+
+
+@app.post("/api/orders/{ticket_id}/documents")
+async def upload_order_document(
+    ticket_id: int,
+    file: UploadFile = File(...),
+    doc_type: str = Form(...),
+    is_revision: bool = Form(default=False),
+    notes: str | None = Form(default=None),
+    uploaded_by: str | None = Form(default=None),
+    po_number: str | None = Form(default=None),
+    reconciliation_json: str | None = Form(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    raw = await file.read()
+    reconciliation: list[dict[str, Any]] | None = None
+    if reconciliation_json:
+        try:
+            parsed = json.loads(reconciliation_json)
+            if isinstance(parsed, list):
+                reconciliation = parsed
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid reconciliation_json") from exc
+
+    ticket = order_service.upload_ticket_document(
+        db=db,
+        ticket_id=ticket_id,
+        filename=file.filename or "document.bin",
+        content_type=file.content_type,
+        raw_bytes=raw,
+        doc_type=doc_type,
+        is_revision=is_revision,
+        notes=notes,
+        uploaded_by=uploaded_by,
+        po_number=po_number,
+        reconciliation=reconciliation,
+    )
+    session_store.broadcast({"type": "orders_updated"})
+    return ticket
+
+
+@app.get("/api/orders/{ticket_id}/documents/{doc_id}")
+def download_order_document(
+    ticket_id: int,
+    doc_id: int,
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    doc, path = order_service.get_document_file(db, ticket_id, doc_id)
+    return FileResponse(
+        path=path,
+        media_type=doc.content_type,
+        headers={"Content-Disposition": f'inline; filename="{doc.original_filename}"'},
+    )
+
+
+@app.post("/api/orders/{ticket_id}/cancel")
+def cancel_order_ticket(
+    ticket_id: int,
+    payload: CancelTicketRequest | None = None,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    ticket = order_service.cancel_ticket(db, ticket_id, reason=payload.reason if payload else None)
+    session_store.broadcast({"type": "orders_updated"})
+    return ticket
+
+
+@app.delete("/api/orders/{ticket_id}")
+def delete_order_ticket(
+    ticket_id: int,
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    order_service.delete_cancelled_ticket(db, ticket_id)
+    session_store.broadcast({"type": "orders_updated"})
+    return {"deleted": True}
+
+
+@app.post("/api/orders/{ticket_id}/resolve")
+def resolve_action_ticket(
+    ticket_id: int,
+    payload: ResolveActionRequest | None = None,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    ticket = order_service.resolve_action_ticket(db, ticket_id, note=payload.note if payload else None)
+    session_store.broadcast({"type": "orders_updated"})
+    return ticket
+
+
+@app.post("/api/orders/{ticket_id}/readd-to-cart")
+def readd_action_shortfall(
+    ticket_id: int,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    res = order_service.readd_shortfall_to_cart(db, ticket_id)
+    session_store.broadcast({"type": "cart_updated"})
+    session_store.broadcast({"type": "orders_updated"})
+    return res

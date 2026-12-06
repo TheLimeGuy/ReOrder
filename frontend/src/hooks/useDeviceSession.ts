@@ -40,14 +40,18 @@ function saveLocalPosition(pos: DevicePosition | null): void {
 
 interface UseDeviceSessionOptions {
   onRemoteDatasetReset: (epoch: number, reason: string | null) => void;
+  onCartUpdated?: () => void;
+  onOrdersUpdated?: () => void;
 }
 
 /**
  * Coordinates cookie-based per-device position persistence with the server
- * and listens for global datasetEpoch resets via SSE + visibility wake checks.
+ * and listens for global datasetEpoch resets + shared cart/orders updates via SSE.
  */
 export function useDeviceSession({
   onRemoteDatasetReset,
+  onCartUpdated,
+  onOrdersUpdated,
 }: UseDeviceSessionOptions) {
   const [datasetEpoch, setDatasetEpoch] = useState<number>(1);
   const datasetEpochRef = useRef<number>(1);
@@ -60,6 +64,10 @@ export function useDeviceSession({
 
   const onRemoteResetRef = useRef(onRemoteDatasetReset);
   onRemoteResetRef.current = onRemoteDatasetReset;
+  const onCartUpdatedRef = useRef(onCartUpdated);
+  onCartUpdatedRef.current = onCartUpdated;
+  const onOrdersUpdatedRef = useRef(onOrdersUpdated);
+  onOrdersUpdatedRef.current = onOrdersUpdated;
 
   const saveTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
@@ -164,11 +172,19 @@ export function useDeviceSession({
           // Ignore malformed event
         }
       });
+      es.addEventListener("cart_updated", () => {
+        onCartUpdatedRef.current?.();
+      });
+      es.addEventListener("orders_updated", () => {
+        onOrdersUpdatedRef.current?.();
+      });
     }
 
     const handleWake = () => {
       if (document.visibilityState === "visible") {
         void fetchSessionSnapshot(true);
+        onCartUpdatedRef.current?.();
+        onOrdersUpdatedRef.current?.();
       }
     };
     document.addEventListener("visibilitychange", handleWake);

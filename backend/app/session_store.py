@@ -131,6 +131,16 @@ class DeviceSessionStore:
                 pass
         return self.dataset_epoch
 
+    def broadcast(self, event: dict[str, Any]) -> None:
+        """Broadcast a real-time event (e.g. cart_updated, orders_updated) to SSE clients."""
+        with self._lock:
+            subscribers = list(self._subscribers)
+        for queue in subscribers:
+            try:
+                queue.put_nowait(event)
+            except asyncio.QueueFull:
+                pass
+
     def subscribe(self) -> asyncio.Queue[dict[str, Any]]:
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=32)
         with self._lock:

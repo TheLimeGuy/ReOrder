@@ -1,19 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Flowbite, Spinner } from "flowbite-react";
+import { Route, Routes, useLocation } from "react-router-dom";
 import { AppHeader } from "./components/AppHeader";
 import { ConfirmDatasetResetModal } from "./components/ConfirmDatasetResetModal";
+import {
+  DoubleOrderConfirmModal,
+  DoubleOrderPreviewItem,
+} from "./components/DoubleOrderConfirmModal";
 import { ImportSupplierProductsModal } from "./components/ImportSupplierProductsModal";
 import { OptionsDrawer } from "./components/OptionsDrawer";
 import { ResetQuantitiesModal } from "./components/ResetQuantitiesModal";
 import { StockCardGrid } from "./components/StockCardGrid";
 import {
   buildSupplierTags,
-  getAltOverrideKey,
-  isAsbisMatch,
   StockRowItem,
   StockTable,
 } from "./components/StockTable";
+import { UndoToast } from "./components/UndoToast";
 import { useDeviceSession } from "./hooks/useDeviceSession";
+import { useSharedCartAndOrders } from "./hooks/useSharedCartAndOrders";
 import { useTheme } from "./hooks/useTheme";
 import { useViewMode } from "./hooks/useViewMode";
 import { parseDate } from "./lib/dateUtils";
@@ -24,7 +29,14 @@ import {
   pruneStaleQtyOverrides,
   saveQtyOverrides,
 } from "./lib/qtyOverridesStorage";
+import { CheckoutPage } from "./pages/CheckoutPage";
+import { OrderDetailPage } from "./pages/OrderDetailPage";
+import { OrdersPage } from "./pages/OrdersPage";
 import { amoledTheme } from "./theme/amoledTheme";
+import {
+  AddToCartItemInput,
+  DoubleOrderConfirmPayload,
+} from "./types/orders";
 import {
   AnalyzeResponse,
   GroupPlacement,
@@ -33,19 +45,6 @@ import {
   SortKey,
   SupplierMatch,
 } from "./types/stock";
-
-function normalizeSupplierKey(rawSupplier: string): string {
-  const cleaned = rawSupplier
-    .trim()
-    .replace(
-      /(?:\(\s*pty\s*\)\s*ltd\.?|\b(?:pty|ptd)\s*ltd\.?|\bconsignment\s+account\b|\bconsignment\b|\brage\s+stock\b|\bdistribution\b|\blimited\b|\bcc\b)/gi,
-      " "
-    )
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^(.{4,}?)\s+\b(?:africa|micro)\b(.*)$/i, "$1 $2");
-  return cleaned.toLowerCase().replace(/[^a-z0-9]+/g, "");
-}
 
 function isPrimarySupplierMatch(
   itemSupplier: string,
@@ -86,23 +85,18 @@ function applySupplierOverrideToMatches(
     });
 }
 
-function getMainDistributorPrice(
-  matches: SupplierMatch[] | undefined
-): number | null {
-  if (!matches || matches.length === 0) return null;
-  const priced = matches.filter(
-    (m) => m.matchType !== "alternative" && m.price !== null && m.price > 0
-  );
-  if (priced.length === 0) return null;
-  const rank = (m: SupplierMatch) =>
-    (m.matchType === "exact" ? 4 : 0) +
-    (m.isPrimarySupplier ? 2 : 0) +
-    (m.stockQty !== null && m.stockQty > 0 ? 1 : 0);
-  priced.sort((a, b) => rank(b) - rank(a));
-  return priced[0].price;
+function loadHidePendingSetting(): boolean {
+  try {
+    const raw = localStorage.getItem("reorder-hide-pending");
+    if (raw === null) return true;
+    return raw === "true";
+  } catch {
+    return true;
+  }
 }
 
 export default function App() {
+  const location = useLocation();
   const { isDark, toggleTheme } = useTheme();
   const { viewMode, setViewMode, isMobile } = useViewMode();
   const stockFileInputRef = useRef<HTMLInputElement>(null);
@@ -117,6 +111,9 @@ export default function App() {
   const [selectedSuppliers, setSelectedSuppliers] = useState<string[]>([]);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [needsOrderOnly, setNeedsOrderOnly] = useState(true);
+  const [hidePendingItems, setHidePendingItems] = useState<boolean>(
+    loadHidePendingSetting
+  );
   const [groupSimilar, setGroupSimilar] = useState(true);
   const [groupPlacement, setGroupPlacement] = useState<GroupPlacement>("natural");
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
@@ -124,6 +121,11 @@ export default function App() {
     () => new Set()
   );
   const [coverMonths, setCoverMonths] = useState(1);
+
+  const [pendingDoubleOrder, setPendingDoubleOrder] = useState<{
+    items: AddToCartItemInput[];
+    conflicts: DoubleOrderPreviewItem[];
+  } | null>(null);
 
   const [initialQtyOverrides] = useState(loadQtyOverrides);
   const [recommendedQtyOverrides, setRecommendedQtyOverrides] = useState<
@@ -212,6 +214,31 @@ export default function App() {
     void fetchStockData(needsOrderOnlyRef.current, coverMonthsRef.current);
   }, [fetchStockData, resetAllQuantitiesAndView]);
 
+  const shared = useSharedCartAndOrders();
+  const {
+    cart,
+    orders,
+    activeOrderCount,
+    actionRequiredCount,
+    busy: cartBusy,
+    undoState,
+    refreshCart,
+    refreshOrders,
+    getPendingStatus,
+    addToCart,
+    undoLastAdd,
+    dismissUndo,
+    updateCartQty,
+    removeCartItem,
+    clearCart,
+    checkoutSupplier,
+    uploadTicketDocument,
+    cancelTicket,
+    deleteTicket,
+    resolveActionTicket,
+    readdShortfallToCart,
+  } = shared;
+
   const {
     savedPosition,
     activeStockName,
@@ -222,7 +249,17 @@ export default function App() {
     reportPosition,
   } = useDeviceSession({
     onRemoteDatasetReset: handleRemoteDatasetReset,
+    onCartUpdated: () => void refreshCart(),
+    onOrdersUpdated: () => void refreshOrders(),
   });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("reorder-hide-pending", String(hidePendingItems));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [hidePendingItems]);
 
   useEffect(() => {
     void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse);
@@ -413,16 +450,35 @@ export default function App() {
   ]);
 
   const filteredAndSortedItems = useMemo((): StockRowItem[] => {
-    if (Object.keys(recommendedQtyOverrides).length === 0) {
-      return sortedBaseRows;
+    const withOverrides =
+      Object.keys(recommendedQtyOverrides).length === 0
+        ? sortedBaseRows
+        : sortedBaseRows.map((item) => {
+            const override = recommendedQtyOverrides[item.itemNo];
+            return override !== undefined
+              ? { ...item, recommendedQty: override }
+              : item;
+          });
+
+    // Hide In-Cart & On-Order items when toggle is ON and no search query is active
+    if (!hidePendingItems || search.trim().length > 0) {
+      return withOverrides;
     }
-    return sortedBaseRows.map((item) => {
-      const override = recommendedQtyOverrides[item.itemNo];
-      return override !== undefined
-        ? { ...item, recommendedQty: override }
-        : item;
+
+    return withOverrides.filter((item) => {
+      const st = getPendingStatus(item.itemNo, item.itemNo);
+      if (st.isPending) return false;
+      // Also hide if an alternative for this item is in cart / on order
+      if (item.supplierMatches) {
+        for (const m of item.supplierMatches) {
+          if (getPendingStatus(item.itemNo, m.sku).isPending) {
+            return false;
+          }
+        }
+      }
+      return true;
     });
-  }, [sortedBaseRows, recommendedQtyOverrides]);
+  }, [sortedBaseRows, recommendedQtyOverrides, hidePendingItems, search, getPendingStatus]);
 
   const filterSuppliers = useMemo(() => {
     const set = new Set(data?.suppliers ?? []);
@@ -625,89 +681,45 @@ export default function App() {
     }
   };
 
-  const handleExportCsv = async () => {
-    if (filteredAndSortedItems.length === 0) return;
-    try {
-      const supplierSet = new Set(selectedSuppliers);
-      const selectedSupplierKeys = new Set(
-        selectedSuppliers.map(normalizeSupplierKey)
-      );
-      const isSupplierAllowed = (supplierName: string) =>
-        supplierSet.size === 0 ||
-        supplierSet.has(supplierName) ||
-        selectedSupplierKeys.has(normalizeSupplierKey(supplierName));
+  const handleRequestAddToCart = useCallback(
+    (itemsToAdd: AddToCartItemInput[]) => {
+      const valid = itemsToAdd.filter((it) => it.orderedQty > 0);
+      if (valid.length === 0) return;
 
-      const exportItems: StockRowItem[] = [];
-      for (const item of filteredAndSortedItems) {
-        const { isOutOfStockAtSupplier, sortedAlternatives } = buildSupplierTags(
-          item.supplierMatches,
-          item.cost
-        );
-        const bestAlternative =
-          isOutOfStockAtSupplier && sortedAlternatives.length > 0
-            ? sortedAlternatives.find(
-                (m) => m.stockQty !== null && m.stockQty > 0
-              ) ??
-              sortedAlternatives.find((m) => isAsbisMatch(m)) ??
-              null
-            : null;
-
-        if (isSupplierAllowed(item.supplier)) {
-          const distributorPrice = getMainDistributorPrice(item.supplierMatches);
-          exportItems.push(
-            isOutOfStockAtSupplier
-              ? { ...item, recommendedQty: 0 }
-              : { ...item, cost: distributorPrice ?? item.cost }
-          );
-        }
-
-        for (const alt of sortedAlternatives) {
-          if (!isSupplierAllowed(alt.supplierName)) continue;
-          const isInStock = alt.stockQty !== null && alt.stockQty > 0;
-          if (!isInStock && !isAsbisMatch(alt)) continue;
-          const isBest = Boolean(
-            isOutOfStockAtSupplier &&
-              bestAlternative &&
-              alt.supplierName === bestAlternative.supplierName &&
-              alt.sku === bestAlternative.sku &&
-              item.recommendedQty > 0
-          );
-          const autoQty = isBest ? item.recommendedQty : 0;
-          const altQty =
-            altQtyOverrides[getAltOverrideKey(item.itemNo, alt)] ?? autoQty;
-          if (altQty > 0) {
-            exportItems.push({
-              ...item,
-              itemNo: alt.sku,
-              description: alt.description,
-              recommendedQty: altQty,
-              inStock: 0,
-              supplier: alt.supplierName,
-              cost: alt.price ?? 0,
-              lastPurchased: "",
-              lastSold: "",
-            });
-          }
+      const conflicts: DoubleOrderPreviewItem[] = [];
+      for (const it of valid) {
+        const pending = getPendingStatus(it.itemNo, it.sku);
+        if (pending.isPending) {
+          conflicts.push({ item: it, pending });
         }
       }
 
-      const response = await fetch("/api/export", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items: exportItems }),
+      if (conflicts.length > 0) {
+        setPendingDoubleOrder({ items: valid, conflicts });
+        return;
+      }
+
+      void addToCart(valid).catch((err) => {
+        setError(err instanceof Error ? err.message : "Failed to add to cart");
       });
-      if (!response.ok) throw new Error("Failed to export CSV");
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "reorder-export.zip";
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Export failed");
-    }
-  };
+    },
+    [getPendingStatus, addToCart]
+  );
+
+  const handleConfirmDoubleOrder = useCallback(
+    (payload: DoubleOrderConfirmPayload) => {
+      if (!pendingDoubleOrder) return;
+      const itemsToAdd = pendingDoubleOrder.items;
+      void addToCart(itemsToAdd, payload)
+        .then(() => {
+          setPendingDoubleOrder(null);
+        })
+        .catch((err) => {
+          setError(err instanceof Error ? err.message : "Failed to add to cart");
+        });
+    },
+    [pendingDoubleOrder, addToCart]
+  );
 
   const itemOverrideCount = Object.keys(recommendedQtyOverrides).length;
   const altOverrideCount = Object.keys(altQtyOverrides).length;
@@ -718,7 +730,8 @@ export default function App() {
     selectedCategories.length +
     (search.trim() ? 1 : 0);
 
-  const isMobileFeedLayout = viewMode === "cards" && isMobile;
+  const isReorderRoute = location.pathname === "/";
+  const isMobileFeedLayout = isReorderRoute && viewMode === "cards" && isMobile;
 
   useEffect(() => {
     if (isMobileFeedLayout) {
@@ -782,8 +795,10 @@ export default function App() {
             setPage(1);
           }}
           onOpenMenu={() => setDrawerOpen(true)}
-          onExportCsv={handleExportCsv}
-          exportDisabled={filteredAndSortedItems.length === 0 || loading}
+          cartItemCount={cart.totalItems}
+          cartUnitCount={cart.totalUnits}
+          activeOrderCount={activeOrderCount}
+          actionRequiredCount={actionRequiredCount}
           isDark={isDark}
           onToggleTheme={toggleTheme}
         />
@@ -817,6 +832,8 @@ export default function App() {
           onViewModeChange={setViewMode}
           needsOrderOnly={needsOrderOnly}
           onNeedsOrderOnlyChange={setNeedsOrderOnly}
+          hidePendingItems={hidePendingItems}
+          onHidePendingItemsChange={setHidePendingItems}
           coverMonths={coverMonths}
           onCoverMonthsChange={setCoverMonths}
           groupSimilar={groupSimilar}
@@ -835,9 +852,10 @@ export default function App() {
           onOpenXmlModal={() => setImportModalOpen(true)}
           totalOverrideCount={totalOverrideCount}
           onOpenResetModal={() => setResetModalOpen(true)}
-          onExportCsv={handleExportCsv}
+          cartItemCount={cart.totalItems}
+          activeOrderCount={activeOrderCount}
+          actionRequiredCount={actionRequiredCount}
           loading={loading}
-          exportDisabled={filteredAndSortedItems.length === 0 || loading}
           isDark={isDark}
           onToggleTheme={toggleTheme}
         />
@@ -854,101 +872,197 @@ export default function App() {
         </Alert>
       )}
 
-      {loading && !data ? (
-        <div className="flex items-center justify-center py-16">
-          <Spinner size="xl" />
-        </div>
-      ) : viewMode === "cards" ? (
-        <StockCardGrid
-          items={filteredAndSortedItems}
-          page={page}
-          pageSize={pageSize}
-          onPageChange={setPage}
-          onPageSizeChange={(size) => {
-            setPageSize(size);
-            setPage(1);
-          }}
-          onRecommendedQtyChange={handleRecommendedQtyChange}
-          sortKey={sortKey}
-          sortDir={sortDir}
-          onSort={handleSort}
-          groupSimilar={groupSimilar}
-          groupPlacement={groupPlacement}
-          expandedGroups={expandedGroups}
-          onToggleGroupExpand={handleToggleGroupExpand}
-          expandedSupplierItems={expandedSupplierItems}
-          onToggleSupplierExpand={handleToggleSupplierExpand}
-          onSplitItem={handleSplitItem}
-          hasSupplierFeeds={(data?.loadedFeeds?.length ?? 0) > 0}
-          altQtyOverrides={altQtyOverrides}
-          onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
-          periodLabels={data?.periodLabels}
-          suppliers={filterSuppliers}
-          supplierOptions={supplierOptions}
-          onSupplierChange={handleSupplierChange}
-          selectedSuppliers={selectedSuppliers}
-          onSelectedSuppliersChange={(v) => {
-            setSelectedSuppliers(v);
-            setPage(1);
-          }}
-          categories={data?.categories ?? []}
-          selectedCategories={selectedCategories}
-          onSelectedCategoriesChange={(v) => {
-            setSelectedCategories(v);
-            setPage(1);
-          }}
-          groupCount={totalExpandableCount}
-          allGroupsExpanded={allGroupsExpanded}
-          onToggleExpandAll={handleToggleExpandAll}
-          isMobile={isMobile}
-          savedPosition={savedPosition}
-          resetToken={resetToken}
-          onActiveEntryChange={reportPosition}
+      <Routes>
+        <Route
+          path="/"
+          element={
+            loading && !data ? (
+              <div className="flex items-center justify-center py-16">
+                <Spinner size="xl" />
+              </div>
+            ) : viewMode === "cards" ? (
+              <StockCardGrid
+                items={filteredAndSortedItems}
+                page={page}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setPage(1);
+                }}
+                onRecommendedQtyChange={handleRecommendedQtyChange}
+                sortKey={sortKey}
+                sortDir={sortDir}
+                onSort={handleSort}
+                groupSimilar={groupSimilar}
+                groupPlacement={groupPlacement}
+                expandedGroups={expandedGroups}
+                onToggleGroupExpand={handleToggleGroupExpand}
+                expandedSupplierItems={expandedSupplierItems}
+                onToggleSupplierExpand={handleToggleSupplierExpand}
+                onSplitItem={handleSplitItem}
+                hasSupplierFeeds={(data?.loadedFeeds?.length ?? 0) > 0}
+                altQtyOverrides={altQtyOverrides}
+                onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
+                periodLabels={data?.periodLabels}
+                suppliers={filterSuppliers}
+                supplierOptions={supplierOptions}
+                onSupplierChange={handleSupplierChange}
+                selectedSuppliers={selectedSuppliers}
+                onSelectedSuppliersChange={(v) => {
+                  setSelectedSuppliers(v);
+                  setPage(1);
+                }}
+                categories={data?.categories ?? []}
+                selectedCategories={selectedCategories}
+                onSelectedCategoriesChange={(v) => {
+                  setSelectedCategories(v);
+                  setPage(1);
+                }}
+                groupCount={totalExpandableCount}
+                allGroupsExpanded={allGroupsExpanded}
+                onToggleExpandAll={handleToggleExpandAll}
+                isMobile={isMobile}
+                savedPosition={savedPosition}
+                resetToken={resetToken}
+                onActiveEntryChange={reportPosition}
+                getPendingStatus={getPendingStatus}
+                onAddToCart={handleRequestAddToCart}
+              />
+            ) : (
+              <StockTable
+                items={filteredAndSortedItems}
+                page={page}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setPage(1);
+                }}
+                onRecommendedQtyChange={handleRecommendedQtyChange}
+                sortKey={sortKey}
+                sortDir={sortDir}
+                onSort={handleSort}
+                groupSimilar={groupSimilar}
+                groupPlacement={groupPlacement}
+                expandedGroups={expandedGroups}
+                onToggleGroupExpand={handleToggleGroupExpand}
+                expandedSupplierItems={expandedSupplierItems}
+                onToggleSupplierExpand={handleToggleSupplierExpand}
+                onSplitItem={handleSplitItem}
+                hasSupplierFeeds={(data?.loadedFeeds?.length ?? 0) > 0}
+                altQtyOverrides={altQtyOverrides}
+                onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
+                periodLabels={data?.periodLabels}
+                suppliers={filterSuppliers}
+                supplierOptions={supplierOptions}
+                onSupplierChange={handleSupplierChange}
+                selectedSuppliers={selectedSuppliers}
+                onSelectedSuppliersChange={(v) => {
+                  setSelectedSuppliers(v);
+                  setPage(1);
+                }}
+                categories={data?.categories ?? []}
+                selectedCategories={selectedCategories}
+                onSelectedCategoriesChange={(v) => {
+                  setSelectedCategories(v);
+                  setPage(1);
+                }}
+                groupCount={totalExpandableCount}
+                allGroupsExpanded={allGroupsExpanded}
+                onToggleExpandAll={handleToggleExpandAll}
+                getPendingStatus={getPendingStatus}
+                onAddToCart={handleRequestAddToCart}
+              />
+            )
+          }
         />
-      ) : (
-        <StockTable
-          items={filteredAndSortedItems}
-          page={page}
-          pageSize={pageSize}
-          onPageChange={setPage}
-          onPageSizeChange={(size) => {
-            setPageSize(size);
-            setPage(1);
-          }}
-          onRecommendedQtyChange={handleRecommendedQtyChange}
-          sortKey={sortKey}
-          sortDir={sortDir}
-          onSort={handleSort}
-          groupSimilar={groupSimilar}
-          groupPlacement={groupPlacement}
-          expandedGroups={expandedGroups}
-          onToggleGroupExpand={handleToggleGroupExpand}
-          expandedSupplierItems={expandedSupplierItems}
-          onToggleSupplierExpand={handleToggleSupplierExpand}
-          onSplitItem={handleSplitItem}
-          hasSupplierFeeds={(data?.loadedFeeds?.length ?? 0) > 0}
-          altQtyOverrides={altQtyOverrides}
-          onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
-          periodLabels={data?.periodLabels}
-          suppliers={filterSuppliers}
-          supplierOptions={supplierOptions}
-          onSupplierChange={handleSupplierChange}
-          selectedSuppliers={selectedSuppliers}
-          onSelectedSuppliersChange={(v) => {
-            setSelectedSuppliers(v);
-            setPage(1);
-          }}
-          categories={data?.categories ?? []}
-          selectedCategories={selectedCategories}
-          onSelectedCategoriesChange={(v) => {
-            setSelectedCategories(v);
-            setPage(1);
-          }}
-          groupCount={totalExpandableCount}
-          allGroupsExpanded={allGroupsExpanded}
-          onToggleExpandAll={handleToggleExpandAll}
+        <Route
+          path="/checkout"
+          element={
+            <CheckoutPage
+              cart={cart}
+              stockItems={data?.items ?? []}
+              getPendingStatus={getPendingStatus}
+              onUpdateQty={updateCartQty}
+              onRemoveItem={removeCartItem}
+              onClearCart={clearCart}
+              onCheckoutSupplier={checkoutSupplier}
+              busy={cartBusy}
+            />
+          }
         />
-      )}
+        <Route
+          path="/orders"
+          element={
+            <OrdersPage
+              dashboard={orders}
+              onResolveActionTicket={resolveActionTicket}
+              onReaddShortfall={readdShortfallToCart}
+              onDeleteTicket={deleteTicket}
+            />
+          }
+        />
+        <Route
+          path="/orders/all"
+          element={
+            <OrderDetailPage
+              mode="all"
+              viewMode={viewMode}
+              periodLabels={data?.periodLabels}
+              onUploadDocument={uploadTicketDocument}
+              onCancelTicket={cancelTicket}
+              onDeleteTicket={deleteTicket}
+              onResolveActionTicket={resolveActionTicket}
+              onReaddShortfall={readdShortfallToCart}
+            />
+          }
+        />
+        <Route
+          path="/orders/supplier/:supplierKey"
+          element={
+            <OrderDetailPage
+              mode="supplier"
+              viewMode={viewMode}
+              periodLabels={data?.periodLabels}
+              onUploadDocument={uploadTicketDocument}
+              onCancelTicket={cancelTicket}
+              onDeleteTicket={deleteTicket}
+              onResolveActionTicket={resolveActionTicket}
+              onReaddShortfall={readdShortfallToCart}
+            />
+          }
+        />
+        <Route
+          path="/orders/:ticketId"
+          element={
+            <OrderDetailPage
+              mode="ticket"
+              viewMode={viewMode}
+              periodLabels={data?.periodLabels}
+              onUploadDocument={uploadTicketDocument}
+              onCancelTicket={cancelTicket}
+              onDeleteTicket={deleteTicket}
+              onResolveActionTicket={resolveActionTicket}
+              onReaddShortfall={readdShortfallToCart}
+            />
+          }
+        />
+      </Routes>
+
+      <DoubleOrderConfirmModal
+        open={pendingDoubleOrder !== null}
+        onClose={() => !cartBusy && setPendingDoubleOrder(null)}
+        onConfirm={handleConfirmDoubleOrder}
+        conflicts={pendingDoubleOrder?.conflicts ?? []}
+        busy={cartBusy}
+      />
+
+      <UndoToast
+        message={undoState?.label ?? null}
+        onUndo={() => void undoLastAdd()}
+        onDismiss={dismissUndo}
+      />
 
       <ImportSupplierProductsModal
         open={importModalOpen}

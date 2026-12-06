@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import os
+from collections.abc import Generator
+from pathlib import Path
+
+from sqlalchemy import Engine, create_engine, event, inspect, text
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_DATA_DIR = PROJECT_ROOT / "backend" / "data"
+DEFAULT_DB_PATH = DEFAULT_DATA_DIR / "reorder.db"
+DOCUMENTS_DIR = DEFAULT_DATA_DIR / "documents"
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+def _default_database_url() -> str:
+    env_url = os.environ.get("DATABASE_URL", "").strip()
+    if env_url:
+        return env_url
+    return f"sqlite:///{DEFAULT_DB_PATH}"
+
+
+def _build_engine(database_url: str) -> Engine:
+    if database_url.startswith("sqlite"):
+        if ":///" in database_url and ":memory:" not in database_url:
+            db_file = Path(database_url.split(":///", 1)[1])
+            db_file.parent.mkdir(parents=True, exist_ok=True)
+        eng = create_engine(
+            database_url,
+            connect_args={"check_same_thread": False},
+            future=True,
+        )
+
+        @event.listens_for(eng, "connect")
+        def _set_sqlite_pragma(dbapi_connection, _connection_record) -> None:  # type: ignore[no-untyped-def]
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+        return eng
+
+    return create_engine(database_url, pool_pre_ping=True, future=True)
+
+
+engine: Engine = _build_engine(_default_database_url())
+SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+_initialized = False
+
+
+def configure_database(database_url: str, documents_dir: Path | None = None) -> None:
+    """Rebind the global SQLAlchemy engine/sessionmaker (used by isolated tests)."""
+    global engine, SessionLocal, DOCUMENTS_DIR, _initialized
+    engine.dispose()
+    engine = _build_engine(database_url)
+    SessionLocal = sessionmaker(
+        bind=engine, autoflush=False, autocommit=False, expire_on_commit=False
+    )
+    if documents_dir is not None:
+        DOCUMENTS_DIR = documents_dir
+    DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
+    _initialized = False
+    init_db()
+
+
+def init_db() -> None:
+    """Create database tables and document directory if they do not exist."""
+    global _initialized
+    import app.models  # noqa: F401
+
+    DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
+    Base.metadata.create_all(bind=engine)
+    inspector = inspect(engine)
+    if inspector.has_table("order_tickets"):
+        cols = {c["name"] for c in inspector.get_columns("order_tickets")}
+        if "po_number" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE order_tickets ADD COLUMN po_number VARCHAR(64)"))
+    _initialized = True
+
+
+def get_db() -> Generator[Session, None, None]:
+    """FastAPI dependency yielding a scoped SQLAlchemy session."""
+    if not _initialized:
+        init_db()
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()

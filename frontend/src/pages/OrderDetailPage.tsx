@@ -1,0 +1,509 @@
+import { useCallback, useEffect, useState } from "react";
+import { Alert, Badge, Button, Spinner } from "flowbite-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { DeleteTicketModal } from "../components/DeleteTicketModal";
+import { OrderItemsCardGrid } from "../components/OrderItemsCardGrid";
+import { OrderItemsTable } from "../components/OrderItemsTable";
+import { UploadTicketDocModal } from "../components/UploadTicketDocModal";
+import { triggerFileDownload } from "../hooks/useSharedCartAndOrders";
+import {
+  AggregateOrderDetailResponse,
+  OrderTicket,
+  TicketDocType,
+  TicketStatus,
+} from "../types/orders";
+import { ViewMode } from "../types/stock";
+
+interface OrderDetailPageProps {
+  mode: "ticket" | "all" | "supplier";
+  viewMode: ViewMode;
+  periodLabels?: string[];
+  onUploadDocument: (
+    ticketId: number,
+    params: {
+      file: File;
+      docType: TicketDocType;
+      isRevision: boolean;
+      notes?: string;
+      uploadedBy?: string;
+      poNumber?: string;
+      reconciliation?: Array<{
+        itemId: number;
+        quotedQty?: number;
+        receivedQty?: number;
+        reason?: string;
+      }>;
+    }
+  ) => Promise<OrderTicket>;
+  onCancelTicket: (ticketId: number, reason?: string) => Promise<OrderTicket>;
+  onDeleteTicket: (ticketId: number) => Promise<void>;
+  onResolveActionTicket: (ticketId: number, note?: string) => Promise<OrderTicket>;
+  onReaddShortfall: (ticketId: number) => Promise<void>;
+}
+
+const STATUS_LABELS: Record<TicketStatus, string> = {
+  pending_po: "Pending PO",
+  po_created: "PO Created",
+  quote_received: "Quote Received",
+  dispatched: "Dispatched for Delivery",
+  booked_in: "Booked In",
+  cancelled: "Cancelled",
+};
+
+const DOC_SHORT_LABELS: Record<TicketDocType, string> = {
+  po: "PO",
+  quote: "Quote",
+  sales_order: "Sales Order",
+  grv: "GRV",
+};
+
+export function OrderDetailPage({
+  mode,
+  viewMode,
+  periodLabels,
+  onUploadDocument,
+  onCancelTicket,
+  onDeleteTicket,
+  onResolveActionTicket,
+  onReaddShortfall,
+}: OrderDetailPageProps) {
+  const navigate = useNavigate();
+  const { ticketId, supplierKey } = useParams<{
+    ticketId?: string;
+    supplierKey?: string;
+  }>();
+
+  const [ticket, setTicket] = useState<OrderTicket | null>(null);
+  const [aggregate, setAggregate] = useState<AggregateOrderDetailResponse | null>(
+    null
+  );
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [uploadDocType, setUploadDocType] = useState<TicketDocType>("sales_order");
+  const [uploadIsRevision, setUploadIsRevision] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const loadDetail = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      if (mode === "ticket" && ticketId) {
+        const res = await fetch(`/api/orders/${ticketId}`, {
+          credentials: "same-origin",
+        });
+        if (!res.ok) throw new Error(`Failed to load ticket (${res.status})`);
+        setTicket(await res.json());
+        setAggregate(null);
+      } else if (mode === "all") {
+        const res = await fetch("/api/orders/aggregate/all", {
+          credentials: "same-origin",
+        });
+        if (!res.ok) throw new Error("Failed to load all on-order items");
+        setAggregate(await res.json());
+        setTicket(null);
+      } else if (mode === "supplier" && supplierKey) {
+        const res = await fetch(
+          `/api/orders/aggregate/supplier/${encodeURIComponent(supplierKey)}`,
+          { credentials: "same-origin" }
+        );
+        if (!res.ok) throw new Error("Failed to load supplier on-order items");
+        setAggregate(await res.json());
+        setTicket(null);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load details");
+    } finally {
+      setLoading(false);
+    }
+  }, [mode, ticketId, supplierKey]);
+
+  useEffect(() => {
+    void loadDetail();
+  }, [loadDetail]);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-16">
+        <Spinner size="xl" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="space-y-3">
+        <Alert color="failure">{error}</Alert>
+        <Link to="/orders" className="text-sm font-semibold text-blue-600 underline">
+          ← Back to Orders
+        </Link>
+      </div>
+    );
+  }
+
+  if (aggregate) {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+          <div>
+            <Link
+              to="/orders"
+              className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+            >
+              ← Back to Orders
+            </Link>
+            <h1 className="mt-1 text-lg font-bold text-gray-900 dark:text-neutral-100">
+              {aggregate.scope === "all"
+                ? "All Items On Order"
+                : `All Items On Order — ${
+                    aggregate.supplierDisplay || aggregate.supplierKey
+                  }`}
+            </h1>
+            <p className="text-xs text-gray-500 dark:text-neutral-400">
+              {aggregate.ticketCount} active ticket(s) · {aggregate.items.length} line(s) ·{" "}
+              {aggregate.totalUnits} unit(s) ·{" "}
+              <span className="font-mono font-semibold">
+                {aggregate.totalCost.toFixed(2)}
+              </span>
+            </p>
+          </div>
+        </div>
+
+        {viewMode === "cards" ? (
+          <OrderItemsCardGrid
+            items={aggregate.items}
+            periodLabels={periodLabels}
+            showTicketBadge
+          />
+        ) : (
+          <OrderItemsTable
+            items={aggregate.items}
+            periodLabels={periodLabels}
+            showTicketColumn
+          />
+        )}
+      </div>
+    );
+  }
+
+  if (!ticket) return null;
+
+  const isStandard = ticket.ticketKind === "standard";
+  const isCancelled = ticket.status === "cancelled";
+  const isActionRequired = ticket.ticketKind === "action_required";
+
+  const nextRecommendedDoc: TicketDocType =
+    ticket.status === "pending_po"
+      ? "po"
+      : ticket.status === "po_created"
+      ? "quote"
+      : ticket.status === "quote_received"
+      ? "sales_order"
+      : ticket.status === "dispatched"
+      ? "grv"
+      : "po";
+
+  const openUploadModal = (docType: TicketDocType, revision: boolean) => {
+    setUploadDocType(docType);
+    setUploadIsRevision(revision);
+    setUploadModalOpen(true);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <Link
+              to="/orders"
+              className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+            >
+              ← Back to Orders
+            </Link>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <h1 className="font-mono text-xl font-bold text-gray-900 dark:text-neutral-100">
+                {ticket.ticketNumber}
+              </h1>
+              <Badge
+                color={
+                  isActionRequired
+                    ? "failure"
+                    : ticket.status === "booked_in"
+                    ? "success"
+                    : isCancelled
+                    ? "failure"
+                    : "info"
+                }
+              >
+                {isActionRequired
+                  ? ticket.resolved
+                    ? "Action Resolved"
+                    : "Action Required"
+                  : STATUS_LABELS[ticket.status]}
+              </Badge>
+              {ticket.hasDuplicateSkus && (
+                <Badge color="failure">Duplicate SKUs Across Orders</Badge>
+              )}
+              {ticket.hasLoweredQty && (
+                <Badge color="pink">Quote Lowered Qty</Badge>
+              )}
+            </div>
+            <div className="mt-1 text-sm font-semibold text-gray-700 dark:text-neutral-300">
+              {ticket.supplierDisplay}
+            </div>
+            <div className="mt-0.5 text-xs text-gray-500 dark:text-neutral-400">
+              {ticket.itemCount} item(s) · {ticket.totalUnits} unit(s) · Total:{" "}
+              <span className="font-mono font-semibold text-gray-800 dark:text-neutral-200">
+                {ticket.totalCost.toFixed(2)}
+              </span>
+              {ticket.parentTicketId && (
+                <>
+                  {" · "}
+                  <Link
+                    to={`/orders/${ticket.parentTicketId}`}
+                    className="font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                  >
+                    View Parent Order →
+                  </Link>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {isStandard && (
+              <Button
+                size="xs"
+                color="light"
+                onClick={() =>
+                  triggerFileDownload(
+                    `/api/orders/${ticket.id}/export-po`,
+                    `${ticket.supplierDisplay}-${ticket.ticketNumber}.csv`
+                  )
+                }
+              >
+                Re-download PO CSV
+              </Button>
+            )}
+
+            {isStandard && !isCancelled && ticket.status !== "booked_in" && (
+              <>
+                {ticket.status === "pending_po" && (
+                  <Button
+                    size="xs"
+                    color="blue"
+                    onClick={() => openUploadModal("po", false)}
+                  >
+                    Upload PO PDF &amp; Set PO #
+                  </Button>
+                )}
+                {ticket.status === "po_created" && (
+                  <>
+                    <Button
+                      size="xs"
+                      color="purple"
+                      onClick={() => openUploadModal("quote", false)}
+                    >
+                      Upload Quote (Optional)
+                    </Button>
+                    <Button
+                      size="xs"
+                      color="blue"
+                      onClick={() => openUploadModal("sales_order", false)}
+                    >
+                      Upload Sales Order
+                    </Button>
+                  </>
+                )}
+                {ticket.status === "quote_received" && (
+                  <Button
+                    size="xs"
+                    color="blue"
+                    onClick={() => openUploadModal("sales_order", false)}
+                  >
+                    Upload Sales Order
+                  </Button>
+                )}
+                {ticket.status === "dispatched" && (
+                  <Button
+                    size="xs"
+                    color="success"
+                    onClick={() => openUploadModal("grv", false)}
+                  >
+                    Upload GRV (Book In)
+                  </Button>
+                )}
+              </>
+            )}
+
+            {isStandard && !isCancelled && (
+              <Button
+                size="xs"
+                color="light"
+                onClick={() => openUploadModal(nextRecommendedDoc, true)}
+              >
+                Upload Revised Doc
+              </Button>
+            )}
+
+            {isActionRequired && !ticket.resolved && (
+              <>
+                <Button
+                  size="xs"
+                  color="blue"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    void onReaddShortfall(ticket.id)
+                      .then(() => loadDetail())
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  Re-add Shortfall to Cart
+                </Button>
+                <Button
+                  size="xs"
+                  color="light"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    void onResolveActionTicket(ticket.id)
+                      .then(() => loadDetail())
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  Mark Resolved
+                </Button>
+              </>
+            )}
+
+            {!isCancelled && (
+              <Button
+                size="xs"
+                color="failure"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  void onCancelTicket(ticket.id)
+                    .then(() => loadDetail())
+                    .finally(() => setBusy(false));
+                }}
+              >
+                Cancel Ticket
+              </Button>
+            )}
+
+            {isCancelled && (
+              <Button
+                size="xs"
+                color="failure"
+                onClick={() => setDeleteModalOpen(true)}
+              >
+                Delete Permanently
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {isStandard && ticket.status === "pending_po" && (
+          <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50/70 p-2.5 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-200">
+            Import the downloaded CSV into your inventory management software, then upload the generated PO PDF here to fill in the PO number and advance this ticket.
+          </div>
+        )}
+
+        {/* Uploaded Documents Bar */}
+        {ticket.documents.length > 0 && (
+          <div className="mt-4 border-t border-gray-100 pt-3 dark:border-neutral-800">
+            <div className="mb-1.5 text-xs font-semibold uppercase text-gray-500 dark:text-neutral-400">
+              Supplier &amp; Order Documents ({ticket.documents.length})
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {ticket.documents.map((doc) => (
+                <a
+                  key={doc.id}
+                  href={doc.downloadUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-100 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                >
+                  <Badge color={doc.isRevision ? "warning" : "info"} size="xs">
+                    {DOC_SHORT_LABELS[doc.docType]} v{doc.version}
+                  </Badge>
+                  <span className="max-w-[180px] truncate">
+                    {doc.originalFilename}
+                  </span>
+                  <span>↗</span>
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {viewMode === "cards" ? (
+        <OrderItemsCardGrid
+          items={ticket.items ?? []}
+          periodLabels={periodLabels}
+        />
+      ) : (
+        <OrderItemsTable
+          items={ticket.items ?? []}
+          periodLabels={periodLabels}
+        />
+      )}
+
+      {/* Event Audit Log */}
+      {ticket.events && ticket.events.length > 0 && (
+        <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+          <h2 className="mb-2 text-xs font-semibold uppercase text-gray-500 dark:text-neutral-400">
+            Ticket Activity Log
+          </h2>
+          <div className="space-y-1.5 text-xs">
+            {ticket.events.map((ev) => (
+              <div
+                key={ev.id}
+                className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-1 last:border-b-0 dark:border-neutral-900"
+              >
+                <span className="text-gray-800 dark:text-neutral-200">
+                  {ev.summary}
+                  {ev.actorName ? ` (by ${ev.actorName})` : ""}
+                </span>
+                <span className="text-[11px] text-gray-400">
+                  {ev.createdAt ? new Date(ev.createdAt).toLocaleString() : ""}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <UploadTicketDocModal
+        open={uploadModalOpen}
+        onClose={() => setUploadModalOpen(false)}
+        ticket={ticket}
+        initialDocType={uploadDocType}
+        initialIsRevision={uploadIsRevision}
+        onUpload={async (params) => {
+          const updated = await onUploadDocument(ticket.id, params);
+          setTicket(updated);
+        }}
+      />
+
+      <DeleteTicketModal
+        open={deleteModalOpen}
+        onClose={() => !busy && setDeleteModalOpen(false)}
+        onConfirm={() => {
+          setBusy(true);
+          void onDeleteTicket(ticket.id)
+            .then(() => navigate("/orders"))
+            .finally(() => setBusy(false));
+        }}
+        ticketNumber={ticket.ticketNumber}
+        supplierDisplay={ticket.supplierDisplay}
+        busy={busy}
+      />
+    </div>
+  );
+}
