@@ -265,3 +265,25 @@ def test_cross_brand_alternative_grouping_cables_and_supplier_categories() -> No
     ft_sup = _FeatureTable(sup_items, cfg, code_key="sku")
     flash_idx = next(i for i, g in enumerate(cfg["exclusiveTypes"]) if "flashdrive" in g)
     assert ft_sup.type_sets[0] == {flash_idx}
+
+
+def test_high_volume_items_above_4_avg_sales_are_not_grouped() -> None:
+    cfg = load_dictionary()
+    items = [
+        {"itemNo": "CAB-A", "description": "2M CAT6 CABLE BLUE", "averageSales": 6},
+        {"itemNo": "CAB-B", "description": "2M CAT6 CABLE BLACK", "averageSales": 2},
+        {"itemNo": "CAB-C", "description": "2M CAT6 CABLE GREY", "averageSales": 3},
+        {"itemNo": "FD-A", "description": "64GB USB2 FLASH DRIVE RED", "averageSales": 5},
+        {"itemNo": "FD-B", "description": "64GB USB2 FLASH DRIVE BLUE", "averageSales": 1},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    by_id = {it["itemNo"]: it for it in grouped}
+
+    # CAB-A (avg 6 > 4) stays standalone, while CAB-B & CAB-C (<= 4) group together
+    assert by_id["CAB-A"]["groupId"] is None
+    assert by_id["CAB-B"]["groupId"] is not None
+    assert by_id["CAB-B"]["groupId"] == by_id["CAB-C"]["groupId"]
+
+    # FD-A (avg 5 > 4) stays standalone, leaving FD-B alone
+    assert by_id["FD-A"]["groupId"] is None
+    assert by_id["FD-B"]["groupId"] is None

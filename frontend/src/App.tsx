@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Badge, Button, Flowbite, Spinner } from "flowbite-react";
-import { FilterBar } from "./components/FilterBar";
+import { Alert, Flowbite, Spinner } from "flowbite-react";
+import { AppHeader } from "./components/AppHeader";
+import { ConfirmDatasetResetModal } from "./components/ConfirmDatasetResetModal";
 import { ImportSupplierProductsModal } from "./components/ImportSupplierProductsModal";
+import { OptionsDrawer } from "./components/OptionsDrawer";
 import { ResetQuantitiesModal } from "./components/ResetQuantitiesModal";
+import { StockCardGrid } from "./components/StockCardGrid";
 import {
   buildSupplierTags,
   getAltOverrideKey,
@@ -10,7 +13,9 @@ import {
   StockRowItem,
   StockTable,
 } from "./components/StockTable";
+import { useDeviceSession } from "./hooks/useDeviceSession";
 import { useTheme } from "./hooks/useTheme";
+import { useViewMode } from "./hooks/useViewMode";
 import { parseDate } from "./lib/dateUtils";
 import { fuzzyMatchScore } from "./lib/fuzzySearch";
 import {
@@ -99,11 +104,14 @@ function getMainDistributorPrice(
 
 export default function App() {
   const { isDark, toggleTheme } = useTheme();
+  const { viewMode, setViewMode, isMobile } = useViewMode();
   const stockFileInputRef = useRef<HTMLInputElement>(null);
   const [data, setData] = useState<AnalyzeResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
+  const [pendingStockFile, setPendingStockFile] = useState<File | null>(null);
+  const [uploadingStock, setUploadingStock] = useState(false);
 
   const [search, setSearch] = useState("");
   const [selectedSuppliers, setSelectedSuppliers] = useState<string[]>([]);
@@ -133,15 +141,41 @@ export default function App() {
   >({});
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [resetVersion, setResetVersion] = useState(0);
+  const [resetToken, setResetToken] = useState(0);
+  const [showScrollTop, setShowScrollTop] = useState(false);
 
   const [sortKey, setSortKey] = useState<SortKey>("averageSales");
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(50);
 
+  const resetAllQuantitiesAndView = useCallback((scrollWindowTop = true) => {
+    recommendedQtyOverridesRef.current = {};
+    altQtyOverridesRef.current = {};
+    setRecommendedQtyOverrides({});
+    setAltQtyOverrides({});
+    clearQtyOverrides();
+    setResetVersion((v) => v + 1);
+    setPage(1);
+    setResetToken((t) => t + 1);
+    if (scrollWindowTop && typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }, []);
+
+  const needsOrderOnlyRef = useRef(needsOrderOnly);
+  needsOrderOnlyRef.current = needsOrderOnly;
+  const coverMonthsRef = useRef(coverMonths);
+  coverMonthsRef.current = coverMonths;
+
   const fetchStockData = useCallback(
-    async (file: File | null, orderOnly: boolean, cover: number) => {
+    async (
+      orderOnly: boolean,
+      cover: number,
+      onEpoch?: (epoch?: number, stockName?: string | null) => void
+    ) => {
       setLoading(true);
       setError(null);
       try {
@@ -150,17 +184,9 @@ export default function App() {
           cover_months: String(cover),
         });
 
-        let response: Response;
-        if (file) {
-          const formData = new FormData();
-          formData.append("file", file);
-          response = await fetch(`/api/analyze?${params.toString()}`, {
-            method: "POST",
-            body: formData,
-          });
-        } else {
-          response = await fetch(`/api/default?${params.toString()}`);
-        }
+        const response = await fetch(`/api/default?${params.toString()}`, {
+          credentials: "same-origin",
+        });
 
         if (!response.ok) {
           const detail = await response.text();
@@ -170,6 +196,7 @@ export default function App() {
         const json: AnalyzeResponse = await response.json();
         setData(json);
         setPage(1);
+        onEpoch?.(json.datasetEpoch, json.activeStockName);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load stock data");
       } finally {
@@ -179,9 +206,27 @@ export default function App() {
     []
   );
 
+  const handleRemoteDatasetReset = useCallback(() => {
+    resetAllQuantitiesAndView(true);
+    setUploadedFile(null);
+    void fetchStockData(needsOrderOnlyRef.current, coverMonthsRef.current);
+  }, [fetchStockData, resetAllQuantitiesAndView]);
+
+  const {
+    savedPosition,
+    activeStockName,
+    resetNotice,
+    dismissResetNotice,
+    syncEpochFromResponse,
+    acknowledgeLocalReset,
+    reportPosition,
+  } = useDeviceSession({
+    onRemoteDatasetReset: handleRemoteDatasetReset,
+  });
+
   useEffect(() => {
-    void fetchStockData(uploadedFile, needsOrderOnly, coverMonths);
-  }, [fetchStockData, uploadedFile, needsOrderOnly, coverMonths]);
+    void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse);
+  }, [fetchStockData, needsOrderOnly, coverMonths, syncEpochFromResponse]);
 
   useEffect(() => {
     saveQtyOverrides(recommendedQtyOverrides, altQtyOverrides);
@@ -527,6 +572,45 @@ export default function App() {
     });
   };
 
+  const handleConfirmStockUpload = async () => {
+    if (!pendingStockFile) return;
+    setUploadingStock(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({
+        needs_order_only: String(needsOrderOnly),
+        cover_months: String(coverMonths),
+      });
+      const formData = new FormData();
+      formData.append("file", pendingStockFile);
+      const response = await fetch(`/api/analyze?${params.toString()}`, {
+        method: "POST",
+        credentials: "same-origin",
+        body: formData,
+      });
+      if (!response.ok) {
+        const detail = await response.text();
+        throw new Error(detail || `Upload failed (${response.status})`);
+      }
+      const json: AnalyzeResponse = await response.json();
+      resetAllQuantitiesAndView(true);
+      setUploadedFile(pendingStockFile);
+      setData(json);
+      acknowledgeLocalReset(
+        json.datasetEpoch,
+        `New stock file uploaded: ${pendingStockFile.name}`
+      );
+      setPendingStockFile(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to upload stock file"
+      );
+      setPendingStockFile(null);
+    } finally {
+      setUploadingStock(false);
+    }
+  };
+
   const handleSplitItem = async (itemNo: string, otherItemNos: string[]) => {
     try {
       const res = await fetch("/api/grouping/never-group", {
@@ -535,7 +619,7 @@ export default function App() {
         body: JSON.stringify({ itemNo, otherItemNos }),
       });
       if (!res.ok) throw new Error("Failed to split item from group");
-      await fetchStockData(uploadedFile, needsOrderOnly, coverMonths);
+      await fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Split failed");
     }
@@ -634,143 +718,107 @@ export default function App() {
     selectedCategories.length +
     (search.trim() ? 1 : 0);
 
+  const isMobileFeedLayout = viewMode === "cards" && isMobile;
+
+  useEffect(() => {
+    if (isMobileFeedLayout) {
+      setShowScrollTop(false);
+      return;
+    }
+    const handleWindowScroll = () => {
+      setShowScrollTop(window.scrollY > 240);
+    };
+    handleWindowScroll();
+    window.addEventListener("scroll", handleWindowScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleWindowScroll);
+  }, [isMobileFeedLayout]);
+
   return (
     <Flowbite theme={{ theme: amoledTheme }}>
-      <div className="w-full px-3 sm:px-5 py-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {data && (
-              <>
-                <Badge color="gray" size="sm">
-                  Total: {data.totalCount}
-                </Badge>
-                <Badge color="failure" size="sm">
-                  Stock Needed: {data.reorderCount}
-                </Badge>
-                <Badge color="info" size="sm">
-                  Showing: {filteredAndSortedItems.length}
-                </Badge>
-              </>
-            )}
-            {activeFilterCount > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch("");
-                  setSelectedSuppliers([]);
-                  setSelectedCategories([]);
-                  setPage(1);
-                }}
-                className="inline-flex items-center gap-1 rounded-full border border-gray-300 bg-white px-2.5 py-0.5 text-xs font-medium text-gray-700 hover:bg-gray-100 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-900"
-              >
-                <span>Clear filters</span>
-                <span className="text-gray-400">×</span>
-              </button>
-            )}
-          </div>
+      <div
+        className={
+          isMobileFeedLayout
+            ? "flex h-[100dvh] w-full flex-col overflow-hidden px-2.5 pt-2 pb-1"
+            : "w-full px-2.5 py-2.5 sm:px-5 sm:py-4"
+        }
+      >
+        <input
+          ref={stockFileInputRef}
+          type="file"
+          accept=".txt,.csv"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              setPendingStockFile(file);
+            }
+            e.target.value = "";
+          }}
+        />
 
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={stockFileInputRef}
-              type="file"
-              accept=".txt,.csv"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  setUploadedFile(file);
-                }
-                e.target.value = "";
-              }}
-            />
-            <Button
-              size="xs"
-              color="light"
-              disabled={loading}
-              onClick={() => stockFileInputRef.current?.click()}
-              title="Pick a stock report file (STOCKLEVELINFO.TXT) from your computer."
-            >
-              {uploadedFile ? `Stock: ${uploadedFile.name}` : "Upload Stock File"}
-            </Button>
-            <Button
-              size="xs"
-              color="light"
-              onClick={() => setImportModalOpen(true)}
-              title="Add or view supplier price and stock files."
-            >
-              Supplier XML{(data?.loadedFeeds?.length ?? 0) > 0 ? ` (${data?.loadedFeeds?.length})` : ""}
-            </Button>
-            <Button
-              size="xs"
-              color="light"
-              disabled={totalOverrideCount === 0 || loading}
-              onClick={() => setResetModalOpen(true)}
-              title={
-                totalOverrideCount === 0
-                  ? "No manual quantity overrides to reset."
-                  : `Revert ${totalOverrideCount} manually edited ${totalOverrideCount === 1 ? "quantity" : "quantities"} back to system-calculated defaults.`
-              }
-            >
-              Reset to Recommended{totalOverrideCount > 0 ? ` (${totalOverrideCount})` : ""}
-            </Button>
-            <Button
-              size="xs"
-              color="blue"
-              onClick={handleExportCsv}
-              disabled={filteredAndSortedItems.length === 0 || loading}
-              title="Download a zip folder with one order file per supplier."
-            >
-              Download Purchase Orders
-            </Button>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={isDark ? "Switch to light mode" : "Switch to AMOLED dark mode"}
-              title={isDark ? "Switch to bright light colors" : "Switch to pure black dark colors"}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:bg-neutral-900"
-            >
-              {isDark ? (
-                <svg
-                  className="h-3.5 w-3.5 text-amber-400"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"
-                  />
-                </svg>
-              ) : (
-                <svg
-                  className="h-3.5 w-3.5 text-gray-600"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"
-                  />
-                </svg>
-              )}
-              <span>{isDark ? "Light" : "Dark"}</span>
-            </button>
-          </div>
-        </div>
-
-        <FilterBar
+        <AppHeader
           search={search}
           onSearchChange={(v) => {
             setSearch(v);
             setPage(1);
           }}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          activeFilterCount={activeFilterCount}
+          selectedSuppliers={selectedSuppliers}
+          selectedCategories={selectedCategories}
+          onClearSuppliers={() => {
+            setSelectedSuppliers([]);
+            setPage(1);
+          }}
+          onClearCategories={() => {
+            setSelectedCategories([]);
+            setPage(1);
+          }}
+          onClearAllFilters={() => {
+            setSearch("");
+            setSelectedSuppliers([]);
+            setSelectedCategories([]);
+            setPage(1);
+          }}
+          onOpenMenu={() => setDrawerOpen(true)}
+          onExportCsv={handleExportCsv}
+          exportDisabled={filteredAndSortedItems.length === 0 || loading}
+          isDark={isDark}
+          onToggleTheme={toggleTheme}
+        />
+
+        <OptionsDrawer
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          sortKey={sortKey}
+          sortDir={sortDir}
+          onSort={handleSort}
+          suppliers={filterSuppliers}
+          selectedSuppliers={selectedSuppliers}
+          onSelectedSuppliersChange={(v) => {
+            setSelectedSuppliers(v);
+            setPage(1);
+          }}
+          categories={data?.categories ?? []}
+          selectedCategories={selectedCategories}
+          onSelectedCategoriesChange={(v) => {
+            setSelectedCategories(v);
+            setPage(1);
+          }}
+          activeFilterCount={activeFilterCount}
+          onClearFilters={() => {
+            setSearch("");
+            setSelectedSuppliers([]);
+            setSelectedCategories([]);
+            setPage(1);
+          }}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
           needsOrderOnly={needsOrderOnly}
           onNeedsOrderOnlyChange={setNeedsOrderOnly}
+          coverMonths={coverMonths}
+          onCoverMonthsChange={setCoverMonths}
           groupSimilar={groupSimilar}
           onGroupSimilarChange={(v) => {
             setGroupSimilar(v);
@@ -781,9 +829,24 @@ export default function App() {
             setGroupPlacement(v);
             setPage(1);
           }}
-          coverMonths={coverMonths}
-          onCoverMonthsChange={setCoverMonths}
+          uploadedFileName={uploadedFile?.name ?? activeStockName}
+          onUploadStockClick={() => stockFileInputRef.current?.click()}
+          feedCount={data?.loadedFeeds?.length ?? 0}
+          onOpenXmlModal={() => setImportModalOpen(true)}
+          totalOverrideCount={totalOverrideCount}
+          onOpenResetModal={() => setResetModalOpen(true)}
+          onExportCsv={handleExportCsv}
+          loading={loading}
+          exportDisabled={filteredAndSortedItems.length === 0 || loading}
+          isDark={isDark}
+          onToggleTheme={toggleTheme}
         />
+
+      {resetNotice && (
+        <Alert color="info" className="mb-2" onDismiss={dismissResetNotice}>
+          {resetNotice}
+        </Alert>
+      )}
 
       {error && (
         <Alert color="failure" className="mb-4" onDismiss={() => setError(null)}>
@@ -795,6 +858,53 @@ export default function App() {
         <div className="flex items-center justify-center py-16">
           <Spinner size="xl" />
         </div>
+      ) : viewMode === "cards" ? (
+        <StockCardGrid
+          items={filteredAndSortedItems}
+          page={page}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+          onRecommendedQtyChange={handleRecommendedQtyChange}
+          sortKey={sortKey}
+          sortDir={sortDir}
+          onSort={handleSort}
+          groupSimilar={groupSimilar}
+          groupPlacement={groupPlacement}
+          expandedGroups={expandedGroups}
+          onToggleGroupExpand={handleToggleGroupExpand}
+          expandedSupplierItems={expandedSupplierItems}
+          onToggleSupplierExpand={handleToggleSupplierExpand}
+          onSplitItem={handleSplitItem}
+          hasSupplierFeeds={(data?.loadedFeeds?.length ?? 0) > 0}
+          altQtyOverrides={altQtyOverrides}
+          onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
+          periodLabels={data?.periodLabels}
+          suppliers={filterSuppliers}
+          supplierOptions={supplierOptions}
+          onSupplierChange={handleSupplierChange}
+          selectedSuppliers={selectedSuppliers}
+          onSelectedSuppliersChange={(v) => {
+            setSelectedSuppliers(v);
+            setPage(1);
+          }}
+          categories={data?.categories ?? []}
+          selectedCategories={selectedCategories}
+          onSelectedCategoriesChange={(v) => {
+            setSelectedCategories(v);
+            setPage(1);
+          }}
+          groupCount={totalExpandableCount}
+          allGroupsExpanded={allGroupsExpanded}
+          onToggleExpandAll={handleToggleExpandAll}
+          isMobile={isMobile}
+          savedPosition={savedPosition}
+          resetToken={resetToken}
+          onActiveEntryChange={reportPosition}
+        />
       ) : (
         <StockTable
           items={filteredAndSortedItems}
@@ -844,9 +954,28 @@ export default function App() {
         open={importModalOpen}
         onClose={() => setImportModalOpen(false)}
         feeds={data?.loadedFeeds ?? []}
+        totalOverrideCount={totalOverrideCount}
+        onDatasetResetConfirmed={(epoch, reason) => {
+          resetAllQuantitiesAndView(true);
+          acknowledgeLocalReset(epoch, reason ?? "Supplier XML updated");
+        }}
         onFeedsUpdated={() =>
-          void fetchStockData(uploadedFile, needsOrderOnly, coverMonths)
+          void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse)
         }
+      />
+      <ConfirmDatasetResetModal
+        open={pendingStockFile !== null}
+        onClose={() => !uploadingStock && setPendingStockFile(null)}
+        onConfirm={() => void handleConfirmStockUpload()}
+        busy={uploadingStock}
+        totalOverrideCount={totalOverrideCount}
+        actionTitle="Upload New Stock File & Reset"
+        actionDetail={
+          pendingStockFile
+            ? `Uploading "${pendingStockFile.name}" will replace the active stock list for all users.`
+            : ""
+        }
+        confirmButtonLabel="Upload & Reset All"
       />
       <ResetQuantitiesModal
         open={resetModalOpen}
@@ -855,6 +984,30 @@ export default function App() {
         itemOverrideCount={itemOverrideCount}
         altOverrideCount={altOverrideCount}
       />
+
+      {!isMobileFeedLayout && showScrollTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+          aria-label="Go to top"
+          title="Go to top"
+          className="fixed bottom-5 right-5 z-30 inline-flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg transition hover:bg-blue-700 active:scale-95 focus:outline-none focus:ring-2 focus:ring-blue-400 dark:bg-blue-500 dark:hover:bg-blue-600"
+        >
+          <svg
+            className="h-5 w-5"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2.5}
+              d="M5 15l7-7 7 7"
+            />
+          </svg>
+        </button>
+      )}
       </div>
     </Flowbite>
   );

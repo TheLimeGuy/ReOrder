@@ -1,253 +1,28 @@
 import { Fragment, ReactNode, useMemo } from "react";
+import { Badge, Button, Table } from "flowbite-react";
+import { SortKey } from "../types/stock";
 import {
-  Badge,
-  Button,
-  Label,
-  Pagination,
-  Select,
-  Table,
-} from "flowbite-react";
-import {
-  GroupPlacement,
-  PageSizeOption,
-  SortDirection,
-  SortKey,
-  StockItem,
-  SupplierMatch,
-} from "../types/stock";
+  buildSupplierTags,
+  buildTableEntries,
+  computeGroupSalesSeries,
+  computeItemOrderState,
+  formatNumber,
+  getAltOverrideKey,
+  getDaysSinceDate,
+  getStockBadgeColor,
+  isAsbisMatch,
+  STALE_SOLD_DAYS,
+  StockRowItem,
+  StockViewProps,
+} from "../lib/stockViewHelpers";
 import { ColumnFilterPopover } from "./ColumnFilterPopover";
+import { PaginationBar } from "./PaginationBar";
+import { QtyDeltaBadge } from "./QtyDeltaBadge";
 import { SalesComparisonChart } from "./SalesComparisonChart";
 import { SupplierAutocompleteInput } from "./SupplierAutocompleteInput";
-import { parseDate } from "../lib/dateUtils";
 
-export interface StockRowItem extends StockItem {
-  recommendedQty: number;
-  calculatedRecommendedQty?: number;
-  originalSupplier?: string;
-}
-
-interface StockTableProps {
-  items: StockRowItem[];
-  page: number;
-  pageSize: PageSizeOption;
-  onPageChange: (page: number) => void;
-  onPageSizeChange: (size: PageSizeOption) => void;
-  onRecommendedQtyChange: (
-    itemNo: string,
-    qty: number,
-    calculatedQty?: number
-  ) => void;
-  sortKey: SortKey;
-  sortDir: SortDirection;
-  onSort: (key: SortKey) => void;
-  groupSimilar: boolean;
-  groupPlacement: GroupPlacement;
-  expandedGroups: Set<string>;
-  onToggleGroupExpand: (groupId: string) => void;
-  expandedSupplierItems: Set<string>;
-  onToggleSupplierExpand: (itemNo: string) => void;
-  onSplitItem: (itemNo: string, groupMemberNos: string[]) => void;
-  hasSupplierFeeds?: boolean;
-  altQtyOverrides: Record<string, number>;
-  onAltRecommendedQtyChange: (
-    altKey: string,
-    qty: number,
-    autoAltQty?: number
-  ) => void;
-  periodLabels?: string[];
-  suppliers: string[];
-  supplierOptions?: string[];
-  onSupplierChange?: (itemNo: string, supplier: string | null) => void;
-  selectedSuppliers: string[];
-  onSelectedSuppliersChange: (value: string[]) => void;
-  categories: string[];
-  selectedCategories: string[];
-  onSelectedCategoriesChange: (value: string[]) => void;
-  groupCount: number;
-  allGroupsExpanded: boolean;
-  onToggleExpandAll: () => void;
-}
-
-type TableEntry =
-  | { kind: "single"; item: StockRowItem }
-  | {
-      kind: "group";
-      groupId: string;
-      label: string;
-      primary: StockRowItem;
-      members: StockRowItem[];
-      totalRecommended: number;
-      totalCalculatedRecommended: number;
-      totalStock: number;
-      totalAvg: number;
-    };
-
-function pickPrimaryMember(members: StockRowItem[]): StockRowItem {
-  let top = members[0];
-  let topMonthlySum = top.monthlySales.reduce((a, b) => a + b, 0);
-  for (let i = 1; i < members.length; i++) {
-    const cand = members[i];
-    const candSum = cand.monthlySales.reduce((a, b) => a + b, 0);
-    if (
-      cand.averageSales > top.averageSales ||
-      (cand.averageSales === top.averageSales && candSum > topMonthlySum)
-    ) {
-      top = cand;
-      topMonthlySum = candSum;
-    }
-  }
-  return top;
-}
-
-function formatNumber(val: number): string {
-  return Number.isInteger(val) ? String(val) : val.toFixed(2);
-}
-
-function getStockBadgeColor(stock: number): "failure" | "success" {
-  return stock <= 0 ? "failure" : "success";
-}
-
-const STALE_SOLD_DAYS = 120;
-
-function getDaysSinceDate(dateStr: string): number | null {
-  const parsed = parseDate(dateStr);
-  if (!parsed) return null;
-
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const diffMs = today.getTime() - parsed.getTime();
-  return Math.floor(diffMs / (1000 * 60 * 60 * 24));
-}
-
-interface SupplierTag {
-  key: "sup-oos" | "sup-price-increase" | "sup-alternatives";
-  label: string;
-  className: string;
-  title: string;
-  panelTitle: string;
-  panelBorderClass: string;
-  panelBgClass: string;
-  panelHeaderBgClass: string;
-  panelTitleClass: string;
-  matches: SupplierMatch[];
-}
-
-interface SupplierTagResult {
-  tags: SupplierTag[];
-  isOutOfStockAtSupplier: boolean;
-  sortedAlternatives: SupplierMatch[];
-}
-
-export function getAltOverrideKey(
-  itemNo: string,
-  match: SupplierMatch
-): string {
-  return `${itemNo}::${match.supplierName}::${match.sku}`;
-}
-
-export function isAsbisMatch(match: SupplierMatch): boolean {
-  return match.supplierName.trim().toLowerCase() === "asbis";
-}
-
-export function buildSupplierTags(
-  matches: SupplierMatch[] | undefined,
-  ourCost: number
-): SupplierTagResult {
-  if (!matches || matches.length === 0) {
-    return { tags: [], isOutOfStockAtSupplier: false, sortedAlternatives: [] };
-  }
-  const tags: SupplierTag[] = [];
-
-  const primaryMatches = matches.filter(
-    (m) => m.isPrimarySupplier && m.matchType !== "alternative"
-  );
-  const primaryInStock = primaryMatches.filter(
-    (m) => m.stockQty !== null && m.stockQty > 0
-  );
-  const primaryOutOfStock = primaryMatches.filter((m) => m.stockQty === 0);
-  const isOutOfStockAtSupplier =
-    primaryInStock.length === 0 && primaryOutOfStock.length > 0;
-  const oosMatches = primaryOutOfStock;
-
-  // Only show a pill when the supplier is out of stock (no "Supplier in stock" pill)
-  if (isOutOfStockAtSupplier) {
-    tags.push({
-      key: "sup-oos",
-      label: "Out of stock at supplier",
-      className:
-        "bg-red-100 text-red-800 hover:bg-red-200 dark:bg-red-950/70 dark:text-red-300 dark:hover:bg-red-900/70",
-      title: "The supplier has 0 of this item. Click to see details.",
-      panelTitle: "Out of Stock Supplier Matches",
-      panelBorderClass:
-        "border-l-red-400 border-red-200 dark:border-l-red-500 dark:border-red-900/60",
-      panelBgClass: "bg-red-50/20 dark:bg-red-950/15",
-      panelHeaderBgClass: "bg-red-50/70 dark:bg-red-950/40",
-      panelTitleClass: "text-red-900 dark:text-red-300",
-      matches: oosMatches,
-    });
-  }
-
-  // Exact SKU matches with a higher supplier price get a "Price increase (+X%)" tag
-  const exactHigher = matches.filter(
-    (m) =>
-      m.matchType === "exact" &&
-      m.price !== null &&
-      ourCost > 0 &&
-      m.priceRelation === "higher"
-  );
-  if (exactHigher.length > 0) {
-    const ref = exactHigher.find((m) => m.isPrimarySupplier) ?? exactHigher[0];
-    const pct = (((ref.price as number) - ourCost) / ourCost) * 100;
-    const pctLabel = pct >= 10 ? Math.round(pct).toString() : pct.toFixed(1);
-    tags.push({
-      key: "sup-price-increase",
-      label: `Price increase (+${pctLabel}%)`,
-      className:
-        "bg-orange-100 text-orange-800 hover:bg-orange-200 dark:bg-orange-950/70 dark:text-orange-300 dark:hover:bg-orange-900/70",
-      title: `The supplier now charges ${(ref.price as number).toFixed(2)}, which is more than our last cost of ${ourCost.toFixed(2)}. Click to see details.`,
-      panelTitle: "Exact Matches with Price Increase",
-      panelBorderClass:
-        "border-l-orange-400 border-orange-200 dark:border-l-orange-500 dark:border-orange-900/60",
-      panelBgClass: "bg-orange-50/20 dark:bg-orange-950/15",
-      panelHeaderBgClass: "bg-orange-50/70 dark:bg-orange-950/40",
-      panelTitleClass: "text-orange-900 dark:text-orange-300",
-      matches: exactHigher,
-    });
-  }
-
-  // Combine all available alternative matches into one pill, sorted lowest to highest price
-  const sortedAlternatives = matches
-    .filter(
-      (m) => m.matchType !== "exact" && (m.stockQty === null || m.stockQty > 0)
-    )
-    .sort((a, b) => {
-      const priceA = a.price ?? Number.POSITIVE_INFINITY;
-      const priceB = b.price ?? Number.POSITIVE_INFINITY;
-      if (priceA !== priceB) return priceA - priceB;
-      return b.matchScore - a.matchScore;
-    });
-
-  if (sortedAlternatives.length > 0) {
-    tags.push({
-      key: "sup-alternatives",
-      label: `Supplier alternatives (${sortedAlternatives.length})`,
-      className:
-        "bg-teal-100 text-teal-800 hover:bg-teal-200 dark:bg-teal-950/70 dark:text-teal-300 dark:hover:bg-teal-900/70",
-      title:
-        "In-stock cross-brand or substitute items from supplier XML feeds (cheapest first). Click to view or order.",
-      panelTitle:
-        "Supplier Alternatives — Cross-Brand / Substitute Matches (Cheapest First)",
-      panelBorderClass:
-        "border-l-teal-400 border-teal-200 dark:border-l-teal-500 dark:border-teal-900/60",
-      panelBgClass: "bg-teal-50/20 dark:bg-teal-950/15",
-      panelHeaderBgClass: "bg-teal-50/70 dark:bg-teal-950/40",
-      panelTitleClass: "text-teal-900 dark:text-teal-300",
-      matches: sortedAlternatives,
-    });
-  }
-
-  return { tags, isOutOfStockAtSupplier, sortedAlternatives };
-}
+export type { StockRowItem };
+export { buildSupplierTags, getAltOverrideKey, isAsbisMatch };
 
 const HEADERS: { label: string; key?: SortKey; align?: "right" | "left" }[] = [
   { label: "Itemno", key: "itemNo" },
@@ -263,43 +38,6 @@ const HEADERS: { label: string; key?: SortKey; align?: "right" | "left" }[] = [
   { label: "Last Purchased", key: "lastPurchased" },
   { label: "Last Sold", key: "lastSold" },
 ];
-
-function QtyDeltaBadge({
-  current,
-  calculated,
-  inline = false,
-}: {
-  current: number;
-  calculated: number;
-  inline?: boolean;
-}) {
-  const delta = current - calculated;
-  if (delta === 0) {
-    if (inline) return null;
-    return (
-      <span
-        aria-hidden="true"
-        className="mt-0.5 inline-flex h-3.5 select-none items-center text-[10px] leading-none invisible"
-      >
-        &nbsp;
-      </span>
-    );
-  }
-  const sign = delta > 0 ? "+" : "";
-  const colorClass =
-    delta > 0
-      ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-      : "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300";
-  return (
-    <span
-      className={`${inline ? "" : "mt-0.5 "}inline-flex h-3.5 items-center rounded px-1.5 text-[10px] font-semibold leading-none ${colorClass}`}
-      title={`Recommended: ${calculated} (${sign}${delta})`}
-    >
-      {sign}
-      {delta} (was {calculated})
-    </span>
-  );
-}
 
 export function StockTable({
   items,
@@ -333,79 +71,12 @@ export function StockTable({
   groupCount,
   allGroupsExpanded,
   onToggleExpandAll,
-}: StockTableProps) {
+}: StockViewProps) {
   const baseSupplierOptions = supplierOptions ?? suppliers;
-  // Build top-level table entries (multi-item groups + single items)
-  const entries = useMemo<TableEntry[]>(() => {
-    if (!groupSimilar) {
-      return items.map((item) => ({ kind: "single", item }));
-    }
-
-    const groupedBuckets = new Map<string, StockRowItem[]>();
-    for (const item of items) {
-      if (item.groupId && item.groupSize > 1) {
-        const list = groupedBuckets.get(item.groupId) ?? [];
-        list.push(item);
-        groupedBuckets.set(item.groupId, list);
-      }
-    }
-
-    const naturalEntries: TableEntry[] = [];
-    const seenGroups = new Set<string>();
-
-    for (const item of items) {
-      if (item.groupId && item.groupSize > 1) {
-        if (seenGroups.has(item.groupId)) continue;
-        seenGroups.add(item.groupId);
-        const bucket = groupedBuckets.get(item.groupId) ?? [item];
-        if (bucket.length < 2) {
-          naturalEntries.push({ kind: "single", item: bucket[0] });
-          continue;
-        }
-        const primary = pickPrimaryMember(bucket);
-        const orderedMembers = [
-          primary,
-          ...bucket
-            .filter((m) => m.itemNo !== primary.itemNo)
-            .sort((a, b) => b.averageSales - a.averageSales),
-        ];
-        const totalRecommended = orderedMembers.reduce(
-          (acc, m) => acc + m.recommendedQty,
-          0
-        );
-        const totalCalculatedRecommended = orderedMembers.reduce(
-          (acc, m) => acc + (m.calculatedRecommendedQty ?? m.recommendedQty),
-          0
-        );
-        const totalStock = orderedMembers.reduce((acc, m) => acc + m.inStock, 0);
-        const totalAvg = orderedMembers.reduce(
-          (acc, m) => acc + m.averageSales,
-          0
-        );
-        naturalEntries.push({
-          kind: "group",
-          groupId: item.groupId,
-          label: item.groupLabel || item.normalizedDescription.toUpperCase(),
-          primary,
-          members: orderedMembers,
-          totalRecommended,
-          totalCalculatedRecommended,
-          totalStock,
-          totalAvg,
-        });
-      } else {
-        naturalEntries.push({ kind: "single", item });
-      }
-    }
-
-    if (groupPlacement === "groups-first") {
-      const groups = naturalEntries.filter((e) => e.kind === "group");
-      const singles = naturalEntries.filter((e) => e.kind === "single");
-      return [...groups, ...singles];
-    }
-
-    return naturalEntries;
-  }, [items, groupSimilar, groupPlacement]);
+  const entries = useMemo(
+    () => buildTableEntries(items, groupSimilar, groupPlacement),
+    [items, groupSimilar, groupPlacement]
+  );
 
   const effectiveSize =
     pageSize === "all" ? Math.max(1, entries.length) : pageSize;
@@ -430,6 +101,12 @@ export function StockTable({
       avgTitle?: string;
       descAdornment?: ReactNode;
       hideSupplierTags?: boolean;
+      salesOverride?: {
+        monthlySales: number[];
+        averageSales: number;
+        outlierIndices: number[];
+        tooltipTitle?: string;
+      };
     }
   ) => {
     const stockVal = opts.displayStock ?? item.inStock;
@@ -438,59 +115,13 @@ export function StockTable({
     const {
       tags: supplierTags,
       isOutOfStockAtSupplier,
-      sortedAlternatives,
-    } = buildSupplierTags(supplierMatches, item.cost);
-    const bestAlternative =
-      isOutOfStockAtSupplier && sortedAlternatives.length > 0
-        ? sortedAlternatives.find(
-            (m) => m.stockQty !== null && m.stockQty > 0
-          ) ??
-          sortedAlternatives.find((m) => isAsbisMatch(m)) ??
-          null
-        : null;
-    const hasAutoAlternativeOrder = Boolean(
-      bestAlternative && item.recommendedQty > 0
-    );
-    const getAutoAltQty = (m: SupplierMatch): number => {
-      const canOrder =
-        (m.stockQty !== null && m.stockQty > 0) || isAsbisMatch(m);
-      if (!canOrder) return 0;
-      const isBest = Boolean(
-        hasAutoAlternativeOrder &&
-          bestAlternative &&
-          m.supplierName === bestAlternative.supplierName &&
-          m.sku === bestAlternative.sku
-      );
-      return isBest ? item.recommendedQty : 0;
-    };
-    const getEffectiveAltQty = (m: SupplierMatch): number => {
-      const canOrder =
-        (m.stockQty !== null && m.stockQty > 0) || isAsbisMatch(m);
-      if (!canOrder) return 0;
-      const autoQty = getAutoAltQty(m);
-      return altQtyOverrides[getAltOverrideKey(item.itemNo, m)] ?? autoQty;
-    };
+      getAutoAltQty,
+      getEffectiveAltQty,
+      orderedAlternatives,
+      hasOrderedAlternative,
+      showMainAsbisNotice,
+    } = computeItemOrderState(item, altQtyOverrides);
     const calcQty = item.calculatedRecommendedQty ?? item.recommendedQty;
-    const orderedAlternatives = sortedAlternatives
-      .map((m) => ({ match: m, qty: getEffectiveAltQty(m) }))
-      .filter((entry) => entry.qty > 0);
-    const hasOrderedAlternative = orderedAlternatives.length > 0;
-    const hasAsbisExactOrFuzzy = supplierMatches.some(
-      (m) =>
-        isAsbisMatch(m) &&
-        (m.matchType === "exact" || m.matchType === "fuzzy") &&
-        m.stockQty === null
-    );
-    const hasNonAsbisInStockExact = supplierMatches.some(
-      (m) =>
-        (m.matchType === "exact" || m.isPrimarySupplier) &&
-        m.stockQty !== null &&
-        m.stockQty > 0
-    );
-    const showMainAsbisNotice =
-      !isOutOfStockAtSupplier &&
-      hasAsbisExactOrFuzzy &&
-      !hasNonAsbisInStockExact;
     const effectiveRowClassName = hasOrderedAlternative
       ? `${opts.rowClassName} outline outline-2 -outline-offset-2 outline-amber-500 bg-amber-50/30 dark:bg-amber-950/20 dark:outline-amber-500/80`
       : opts.rowClassName;
@@ -621,10 +252,13 @@ export function StockTable({
         </Table.Cell>
         <Table.Cell className="whitespace-nowrap">
           <SalesComparisonChart
-            monthlySales={item.monthlySales}
-            averageSales={item.averageSales}
-            outlierIndices={item.outlierIndices}
+            monthlySales={opts.salesOverride?.monthlySales ?? item.monthlySales}
+            averageSales={opts.salesOverride?.averageSales ?? item.averageSales}
+            outlierIndices={
+              opts.salesOverride?.outlierIndices ?? item.outlierIndices
+            }
             periodLabels={periodLabels}
+            tooltipTitle={opts.salesOverride?.tooltipTitle}
           />
         </Table.Cell>
         <Table.Cell className="whitespace-nowrap text-sm text-gray-700 dark:text-neutral-300">
@@ -992,6 +626,7 @@ export function StockTable({
 
                 const isExpanded = expandedGroups.has(entry.groupId);
                 if (!isExpanded) {
+                  const groupSeries = computeGroupSalesSeries(entry.members);
                   return renderItemRow(entry.primary, {
                     rowClassName:
                       "bg-blue-50/40 hover:bg-blue-50/70 dark:bg-blue-950/20 dark:hover:bg-blue-950/35",
@@ -1004,6 +639,10 @@ export function StockTable({
                       entry.primary.averageSales
                     )} for ${entry.primary.itemNo})`,
                     hideSupplierTags: true,
+                    salesOverride: {
+                      ...groupSeries,
+                      tooltipTitle: "Group Monthly Sales vs. Group Avg",
+                    },
                     descAdornment: (
                       <button
                         type="button"
@@ -1101,55 +740,18 @@ export function StockTable({
         </Table>
       </div>
 
-      <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
-        <div className="flex items-center gap-3">
-          <span className="text-sm text-gray-600 dark:text-neutral-400">
-            {entries.length === 0
-              ? "Showing 0 entries"
-              : `Showing ${start + 1}–${Math.min(
-                  start + effectiveSize,
-                  entries.length
-                )} of ${entries.length} ${
-                  groupSimilar ? "entries" : "items"
-                }${
-                  groupSimilar && entries.length !== items.length
-                    ? ` (${items.length} items)`
-                    : ""
-                }`}
-          </span>
-          <div className="flex items-center gap-2">
-            <Label
-              htmlFor="page-size-select"
-              value="Per page:"
-              className="text-xs text-gray-600 dark:text-neutral-400"
-            />
-            <Select
-              id="page-size-select"
-              sizing="sm"
-              value={String(pageSize)}
-              onChange={(e) => {
-                const val = e.target.value;
-                onPageSizeChange(val === "all" ? "all" : Number(val));
-              }}
-            >
-              <option value="25">25</option>
-              <option value="50">50</option>
-              <option value="100">100</option>
-              <option value="250">250</option>
-              <option value="all">All ({entries.length})</option>
-            </Select>
-          </div>
-        </div>
-
-        {totalPages > 1 && (
-          <Pagination
-            currentPage={safePage}
-            totalPages={totalPages}
-            onPageChange={onPageChange}
-            showIcons
-          />
-        )}
-      </div>
+      <PaginationBar
+        totalEntries={entries.length}
+        totalItems={items.length}
+        groupSimilar={groupSimilar}
+        page={safePage}
+        pageSize={pageSize}
+        totalPages={totalPages}
+        start={start}
+        effectiveSize={effectiveSize}
+        onPageChange={onPageChange}
+        onPageSizeChange={onPageSizeChange}
+      />
     </div>
   );
 }

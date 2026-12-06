@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
+import json
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import Cookie, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 from app.description_matcher import (
@@ -14,6 +16,7 @@ from app.description_matcher import (
     save_dictionary,
 )
 from app.reorder import analyze_stock, export_reorder_zip, load_stock_dataframe
+from app.session_store import DEVICE_COOKIE_NAME, session_store
 from app.xml_feeds import xml_registry
 
 app = FastAPI(title="ReOrder API", version="1.0.0")
@@ -21,6 +24,7 @@ app = FastAPI(title="ReOrder API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -56,6 +60,23 @@ class NeverGroupRequest(BaseModel):
 
 class AlwaysGroupRequest(BaseModel):
     itemNos: list[str]
+
+
+class DevicePositionRequest(BaseModel):
+    entryKey: str
+    itemNo: str
+    epoch: int
+
+
+def _set_device_cookie(response: Response, device_id: str) -> None:
+    response.set_cookie(
+        key=DEVICE_COOKIE_NAME,
+        value=device_id,
+        max_age=60 * 60 * 24 * 365,
+        path="/",
+        samesite="lax",
+        httponly=False,
+    )
 
 
 @app.get("/api/dictionary")
@@ -119,6 +140,59 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/api/session")
+def get_session(
+    response: Response,
+    device_cookie: str | None = Cookie(default=None, alias=DEVICE_COOKIE_NAME),
+) -> dict[str, Any]:
+    device_id, created = session_store.ensure_device_id(device_cookie)
+    if created:
+        _set_device_cookie(response, device_id)
+    return session_store.snapshot(device_id)
+
+
+@app.put("/api/session/position")
+def update_session_position(
+    payload: DevicePositionRequest,
+    response: Response,
+    device_cookie: str | None = Cookie(default=None, alias=DEVICE_COOKIE_NAME),
+) -> dict[str, Any]:
+    device_id, created = session_store.ensure_device_id(device_cookie)
+    if created:
+        _set_device_cookie(response, device_id)
+    saved = session_store.set_device_position(
+        device_id, payload.entryKey, payload.itemNo, payload.epoch
+    )
+    return {"saved": saved, "datasetEpoch": session_store.dataset_epoch}
+
+
+@app.get("/api/events")
+async def stream_events(request: Request) -> StreamingResponse:
+    queue = session_store.subscribe()
+
+    async def event_generator():
+        try:
+            init_payload = json.dumps({"datasetEpoch": session_store.dataset_epoch})
+            yield f"event: connected\ndata: {init_payload}\n\n"
+            while not await request.is_disconnected():
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=25.0)
+                    yield f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+        finally:
+            session_store.unsubscribe(queue)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @app.get("/api/xml/status")
 def xml_status() -> dict[str, Any]:
     return {"feeds": xml_registry.sync_local_directory(PROJECT_ROOT)}
@@ -139,7 +213,9 @@ async def xml_upload(
             source="upload",
             supplier_override=supplier_name,
         )
-    return {"feeds": xml_registry.sync_local_directory(PROJECT_ROOT)}
+    feeds = xml_registry.sync_local_directory(PROJECT_ROOT)
+    new_epoch = session_store.bump_dataset_epoch("Supplier XML updated")
+    return {"feeds": feeds, "datasetEpoch": new_epoch}
 
 
 @app.post("/api/xml/url")
@@ -150,42 +226,72 @@ async def xml_from_url(payload: XmlUrlRequest) -> dict[str, Any]:
         await xml_registry.add_url(payload.url.strip(), supplier_override=payload.supplierName)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Failed to fetch XML feed: {exc}") from exc
-    return {"feeds": xml_registry.sync_local_directory(PROJECT_ROOT)}
+    feeds = xml_registry.sync_local_directory(PROJECT_ROOT)
+    new_epoch = session_store.bump_dataset_epoch("Supplier XML imported from URL")
+    return {"feeds": feeds, "datasetEpoch": new_epoch}
 
 
 @app.delete("/api/xml/{feed_id:path}")
 def xml_delete(feed_id: str) -> dict[str, Any]:
     if not xml_registry.remove_feed(feed_id):
         raise HTTPException(status_code=404, detail="XML feed not found")
-    return {"feeds": xml_registry.summaries()}
+    feeds = xml_registry.summaries()
+    new_epoch = session_store.bump_dataset_epoch("Supplier XML removed")
+    return {"feeds": feeds, "datasetEpoch": new_epoch}
 
 
 @app.get("/api/default")
 def analyze_default(
+    response: Response,
     needs_order_only: bool = Query(default=True),
     cover_months: float = Query(default=1.0, ge=0.25, le=12.0),
     include_xml: bool = Query(default=True),
+    device_cookie: str | None = Cookie(default=None, alias=DEVICE_COOKIE_NAME),
 ) -> dict[str, Any]:
-    if not DEFAULT_STOCK_FILE.exists():
-        raise HTTPException(status_code=404, detail="STOCKLEVELINFO.TXT not found in project root")
-    df = load_stock_dataframe(DEFAULT_STOCK_FILE.read_bytes())
+    device_id, created = session_store.ensure_device_id(device_cookie)
+    if created:
+        _set_device_cookie(response, device_id)
+
+    raw = session_store.active_stock_bytes
+    if raw is None:
+        if not DEFAULT_STOCK_FILE.exists():
+            raise HTTPException(status_code=404, detail="STOCKLEVELINFO.TXT not found in project root")
+        raw = DEFAULT_STOCK_FILE.read_bytes()
+
+    df = load_stock_dataframe(raw)
     result = analyze_stock(df, needs_order_only=needs_order_only, cover_months=cover_months)
-    return _attach_xml_matches(result, include_xml=include_xml)
+    result = _attach_xml_matches(result, include_xml=include_xml)
+    result["datasetEpoch"] = session_store.dataset_epoch
+    result["activeStockName"] = session_store.active_stock_filename
+    return result
 
 
 @app.post("/api/analyze")
 async def analyze_upload(
+    response: Response,
     file: UploadFile = File(...),
     needs_order_only: bool = Query(default=True),
     cover_months: float = Query(default=1.0, ge=0.25, le=12.0),
     include_xml: bool = Query(default=True),
+    device_cookie: str | None = Cookie(default=None, alias=DEVICE_COOKIE_NAME),
 ) -> dict[str, Any]:
+    device_id, created = session_store.ensure_device_id(device_cookie)
+    if created:
+        _set_device_cookie(response, device_id)
+
     raw = await file.read()
     if not raw:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
+    filename = file.filename or "STOCKLEVELINFO.TXT"
     df = load_stock_dataframe(raw)
     result = analyze_stock(df, needs_order_only=needs_order_only, cover_months=cover_months)
-    return _attach_xml_matches(result, include_xml=include_xml)
+    result = _attach_xml_matches(result, include_xml=include_xml)
+
+    session_store.set_active_stock(raw, filename)
+    new_epoch = session_store.bump_dataset_epoch(f"New stock file uploaded: {filename}")
+    result["datasetEpoch"] = new_epoch
+    result["activeStockName"] = filename
+    return result
 
 
 @app.post("/api/export")

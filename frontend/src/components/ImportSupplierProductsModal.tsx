@@ -9,92 +9,112 @@ import {
   TextInput,
 } from "flowbite-react";
 import { XmlFeedSummary } from "../types/stock";
+import { ConfirmDatasetResetModal } from "./ConfirmDatasetResetModal";
 
 interface ImportSupplierProductsModalProps {
   open: boolean;
   onClose: () => void;
   feeds: XmlFeedSummary[];
   onFeedsUpdated: () => void;
+  totalOverrideCount?: number;
+  onDatasetResetConfirmed?: (epoch?: number, reason?: string) => void;
 }
+
+type PendingXmlAction =
+  | { type: "upload"; files: File[] }
+  | { type: "url"; url: string }
+  | { type: "remove"; feedId: string; feedName: string };
 
 export function ImportSupplierProductsModal({
   open,
   onClose,
   feeds,
   onFeedsUpdated,
+  totalOverrideCount = 0,
+  onDatasetResetConfirmed,
 }: ImportSupplierProductsModalProps) {
   const [url, setUrl] = useState("");
   const [supplierName, setSupplierName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingXmlAction | null>(
+    null
+  );
 
-  const handleFileUpload = async (files: FileList | null) => {
+  const handleFileUpload = (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const formData = new FormData();
-      Array.from(files).forEach((f) => formData.append("files", f));
-      const params = new URLSearchParams();
-      if (supplierName.trim()) {
-        params.set("supplier_name", supplierName.trim());
-      }
-      const res = await fetch(
-        `/api/xml/upload${params.toString() ? `?${params.toString()}` : ""}`,
-        { method: "POST", body: formData }
-      );
-      if (!res.ok) {
-        const detail = await res.text();
-        throw new Error(detail || `Upload failed (${res.status})`);
-      }
-      onFeedsUpdated();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to upload XML file");
-    } finally {
-      setBusy(false);
-    }
+    setPendingAction({ type: "upload", files: Array.from(files) });
   };
 
-  const handleUrlImport = async (e: FormEvent) => {
+  const handleUrlImport = (e: FormEvent) => {
     e.preventDefault();
     if (!url.trim()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/xml/url", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          url: url.trim(),
-          supplierName: supplierName.trim() || null,
-        }),
-      });
-      if (!res.ok) {
-        const detail = await res.text();
-        throw new Error(detail || `Import failed (${res.status})`);
-      }
-      setUrl("");
-      onFeedsUpdated();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to import XML URL");
-    } finally {
-      setBusy(false);
-    }
+    setPendingAction({ type: "url", url: url.trim() });
   };
 
-  const handleRemoveFeed = async (feedId: string) => {
+  const handleRemoveFeed = (feedId: string, feedName: string) => {
+    setPendingAction({ type: "remove", feedId, feedName });
+  };
+
+  const executePendingAction = async () => {
+    if (!pendingAction) return;
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/xml/${encodeURIComponent(feedId)}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) {
-        throw new Error(`Failed to remove feed (${res.status})`);
+      let json: { datasetEpoch?: number } = {};
+      let reason = "Supplier XML updated";
+
+      if (pendingAction.type === "upload") {
+        const formData = new FormData();
+        pendingAction.files.forEach((f) => formData.append("files", f));
+        const params = new URLSearchParams();
+        if (supplierName.trim()) {
+          params.set("supplier_name", supplierName.trim());
+        }
+        const res = await fetch(
+          `/api/xml/upload${params.toString() ? `?${params.toString()}` : ""}`,
+          { method: "POST", body: formData }
+        );
+        if (!res.ok) {
+          const detail = await res.text();
+          throw new Error(detail || `Upload failed (${res.status})`);
+        }
+        json = await res.json();
+        reason = "Supplier XML uploaded";
+      } else if (pendingAction.type === "url") {
+        const res = await fetch("/api/xml/url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url: pendingAction.url,
+            supplierName: supplierName.trim() || null,
+          }),
+        });
+        if (!res.ok) {
+          const detail = await res.text();
+          throw new Error(detail || `Import failed (${res.status})`);
+        }
+        json = await res.json();
+        setUrl("");
+        reason = "Supplier XML imported from URL";
+      } else if (pendingAction.type === "remove") {
+        const res = await fetch(
+          `/api/xml/${encodeURIComponent(pendingAction.feedId)}`,
+          { method: "DELETE" }
+        );
+        if (!res.ok) {
+          throw new Error(`Failed to remove feed (${res.status})`);
+        }
+        json = await res.json();
+        reason = "Supplier XML removed";
       }
+
+      setPendingAction(null);
+      onDatasetResetConfirmed?.(json.datasetEpoch, reason);
       onFeedsUpdated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to remove feed");
+      setPendingAction(null);
+      setError(err instanceof Error ? err.message : "XML operation failed");
     } finally {
       setBusy(false);
     }
@@ -141,6 +161,11 @@ export function ImportSupplierProductsModal({
                     <Badge color={feed.source === "local" ? "info" : "purple"} size="xs">
                       {feed.source}
                     </Badge>
+                    {feed.hasImages && (
+                      <Badge color="indigo" size="xs">
+                        Images
+                      </Badge>
+                    )}
                     {!feed.hasStock && !feed.hasPrice && (
                       <Badge color="warning" size="xs">
                         Catalog only
@@ -152,7 +177,7 @@ export function ImportSupplierProductsModal({
                       size="xs"
                       color="light"
                       disabled={busy}
-                      onClick={() => void handleRemoveFeed(feed.feedId)}
+                      onClick={() => handleRemoveFeed(feed.feedId, feed.name)}
                     >
                       Remove
                     </Button>
@@ -190,7 +215,10 @@ export function ImportSupplierProductsModal({
               accept=".xml"
               multiple
               disabled={busy}
-              onChange={(e) => void handleFileUpload(e.target.files)}
+              onChange={(e) => {
+                handleFileUpload(e.target.files);
+                e.target.value = "";
+              }}
             />
           </div>
         </div>
@@ -218,6 +246,33 @@ export function ImportSupplierProductsModal({
           Close
         </Button>
       </Modal.Footer>
+
+      <ConfirmDatasetResetModal
+        open={pendingAction !== null}
+        onClose={() => !busy && setPendingAction(null)}
+        onConfirm={() => void executePendingAction()}
+        busy={busy}
+        totalOverrideCount={totalOverrideCount}
+        actionTitle={
+          pendingAction?.type === "remove"
+            ? "Remove Supplier XML & Reset"
+            : "Update Supplier XML & Reset"
+        }
+        actionDetail={
+          pendingAction?.type === "upload"
+            ? `Uploading ${pendingAction.files.length} XML file(s) will update supplier matches.`
+            : pendingAction?.type === "url"
+            ? "Importing this supplier XML URL will update supplier matches."
+            : pendingAction?.type === "remove"
+            ? `Removing "${pendingAction.feedName}" will update supplier matches.`
+            : ""
+        }
+        confirmButtonLabel={
+          pendingAction?.type === "remove"
+            ? "Remove & Reset All"
+            : "Apply XML & Reset All"
+        }
+      />
     </Modal>
   );
 }

@@ -581,3 +581,161 @@ def test_category_assisted_flash_drive_alternatives_and_usb2_isolation() -> None
 
     hub_matches = {m["sku"] for m in catalog[1]["supplierMatches"]}
     assert "SD-32GB-FD" not in hub_matches
+
+
+def test_xml_image_url_extraction_and_validation() -> None:
+    syntech_xml = b"""<syntechstock>
+      <stock>
+        <product>
+          <sku>IMG-SYN-1</sku>
+          <name>Syntech Item With Featured</name>
+          <featured_image>https://www.syntech.co.za/img1.jpg</featured_image>
+          <all_images>https://www.syntech.co.za/fallback.jpg | https://www.syntech.co.za/img2.jpg</all_images>
+        </product>
+        <product>
+          <sku>IMG-SYN-2</sku>
+          <name>Syntech Item With AllImages Fallback</name>
+          <featured_image>no_selection</featured_image>
+          <all_images>https://www.syntech.co.za/from-all.jpg | https://www.syntech.co.za/img3.jpg</all_images>
+        </product>
+      </stock>
+    </syntechstock>"""
+    _, syn_items = parse_xml_feed(io.BytesIO(syntech_xml), "feedhandler.php.xml")
+    assert syn_items[0]["imageUrl"] == "https://www.syntech.co.za/img1.jpg"
+    assert syn_items[1]["imageUrl"] == "https://www.syntech.co.za/from-all.jpg"
+
+    pinnacle_xml = b"""<Pinnacle>
+      <PTH_XaltPL_Feed_SPMRH001>
+        <StockCode>PIN-1</StockCode>
+        <ProdName>Pinnacle Item</ProdName>
+        <ProdImg>https://www.pinnacle.co.za/media/pin1.jpg</ProdImg>
+      </PTH_XaltPL_Feed_SPMRH001>
+      <PTH_XaltPL_Feed_SPMRH001>
+        <StockCode>PIN-BAD</StockCode>
+        <ProdName>Pinnacle Bad Img</ProdName>
+        <ProdImg>ftp://invalid.example.com/placeholder.jpg</ProdImg>
+      </PTH_XaltPL_Feed_SPMRH001>
+    </Pinnacle>"""
+    _, pin_items = parse_xml_feed(io.BytesIO(pinnacle_xml), "www.pinnacle.co.za.xml")
+    assert pin_items[0]["imageUrl"] == "https://www.pinnacle.co.za/media/pin1.jpg"
+    assert pin_items[1]["imageUrl"] is None
+
+    asbis_xml = b"""<ProductCatalog>
+      <Product>
+        <ProductCode>ASB-1</ProductCode>
+        <ProductDescription>Asbis Item</ProductDescription>
+        <Image>https://www.it4profit.com/catalogimg/wic/1/ASB-1</Image>
+        <Images>
+          <Image>https://content.it4profit.com/pimg/s/resize/900x900x900x900/asb1.jpg</Image>
+        </Images>
+      </Product>
+    </ProductCatalog>"""
+    _, asb_items = parse_xml_feed(io.BytesIO(asbis_xml), "itemList.xml")
+    assert (
+        asb_items[0]["imageUrl"]
+        == "https://content.it4profit.com/pimg/s/resize/900x900x900x900/asb1.jpg"
+    )
+
+    rct_xml = b"""<CollectionOfProductDto>
+      <Value>
+        <ProductDto>
+          <Code>RCT-1</Code>
+          <Title>Rectron Item</Title>
+          <SellingPrice>100.0</SellingPrice>
+          <OnHand>5</OnHand>
+        </ProductDto>
+      </Value>
+    </CollectionOfProductDto>"""
+    _, rct_items = parse_xml_feed(io.BytesIO(rct_xml), "Products.xml")
+    assert rct_items[0]["imageUrl"] is None
+
+
+def test_strict_exact_match_image_resolution_preserves_imageless_feeds() -> None:
+    cfg = load_dictionary()
+    catalog = [
+        {
+            "itemNo": "920-002562",
+            "description": "LOGITECH MK120 USB KB MS COMBO",
+            "supplier": "RECTRON",
+            "cost": 169.95,
+        },
+        {
+            "itemNo": "SE2725HM",
+            "description": '27" FHD 100HZ DELL MONITOR',
+            "supplier": "PINNACLE",
+            "cost": 1889.97,
+        },
+        {
+            "itemNo": "900097",
+            "description": "65W TYPE-C POWER ADAPTER PORT",
+            "supplier": "SYNTECH",
+            "cost": 350.0,
+        },
+    ]
+    supplier_items = [
+        {
+            "supplierName": "Rectron",
+            "sku": "LOGI MK120 920-002562",
+            "vendorCode": "920-002562",
+            "brand": "Logitech",
+            "description": "Logitech MK120 Combo",
+            "price": 165.0,
+            "stockQty": 50,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+            "imageUrl": None,
+        },
+        {
+            "supplierName": "Pinnacle",
+            "sku": "920-002562",
+            "vendorCode": "920-002562",
+            "brand": "Logitech",
+            "description": "Logitech MK120 Desktop",
+            "price": 175.0,
+            "stockQty": 12,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+            "imageUrl": "https://www.pinnacle.co.za/mk120.jpg",
+        },
+        {
+            "supplierName": "Pinnacle",
+            "sku": "210-BQZW",
+            "vendorCode": "210-BQZW",
+            "brand": "Dell",
+            "description": 'Dell SE2725HM 27" FHD Monitor',
+            "price": 1850.0,
+            "stockQty": 8,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+            "imageUrl": "https://www.pinnacle.co.za/se2725hm.jpg",
+        },
+        {
+            "supplierName": "Syntech",
+            "sku": "WX-WC105",
+            "vendorCode": "WX-WC105",
+            "brand": "WINX",
+            "description": "WINX POWER Pro Type-C 65W GaN Wall Charger",
+            "price": 273.0,
+            "stockQty": 240,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+            "imageUrl": "https://www.syntech.co.za/wx-wc105.jpg",
+        },
+    ]
+    match_catalog_to_supplier_items(catalog, supplier_items, cfg)
+
+    # Rectron (image-less) stays in matches, while Pinnacle exact SKU supplies card imageUrl
+    mk_suppliers = {m["supplierName"] for m in catalog[0]["supplierMatches"]}
+    assert mk_suppliers == {"Rectron", "Pinnacle"}
+    assert catalog[0]["imageUrl"] == "https://www.pinnacle.co.za/mk120.jpg"
+
+    # Exact same brand & model/spec match (SE2725HM) resolves imageUrl
+    assert catalog[1]["imageUrl"] == "https://www.pinnacle.co.za/se2725hm.jpg"
+
+    # Cross-brand alternative keeps its own imageUrl, never sets main catalog item imageUrl
+    assert catalog[2]["imageUrl"] is None
+    assert catalog[2]["supplierMatches"][0]["imageUrl"] == "https://www.syntech.co.za/wx-wc105.jpg"

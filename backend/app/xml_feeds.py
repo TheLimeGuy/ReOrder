@@ -33,6 +33,31 @@ def _text(elem: ET.Element, *names: str) -> str:
     return ""
 
 
+def _parse_image_url(raw: str) -> str | None:
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    lower = cleaned.lower()
+    if not lower.startswith(("http://", "https://")):
+        return None
+    if "no_selection" in lower or "placeholder" in lower:
+        return None
+    return cleaned
+
+
+def _first_nested_text(elem: ET.Element, parent_name: str, child_name: str) -> str:
+    want_parent = parent_name.lower()
+    want_child = child_name.lower()
+    for child in elem:
+        if _strip_ns(child.tag).lower() == want_parent:
+            for sub in child:
+                if _strip_ns(sub.tag).lower() == want_child and sub.text:
+                    val = sub.text.strip()
+                    if val:
+                        return val
+    return ""
+
+
 def _parse_float(raw: str) -> float | None:
     if not raw:
         return None
@@ -77,6 +102,13 @@ def _parse_syntech_product(elem: ET.Element, supplier_name: str) -> dict[str, An
     cpt = _parse_int(_text(elem, "cptstock")) or 0
     jhb = _parse_int(_text(elem, "jhbstock")) or 0
     dbn = _parse_int(_text(elem, "dbnstock")) or 0
+    all_images_raw = _text(elem, "all_images")
+    first_all_img = all_images_raw.split("|", 1)[0].strip() if all_images_raw else ""
+    image_url = (
+        _parse_image_url(_text(elem, "featured_image"))
+        or _parse_image_url(first_all_img)
+        or _parse_image_url(_first_nested_text(elem, "additional_images", "additional_image"))
+    )
     return {
         "supplierName": supplier_name,
         "sku": sku,
@@ -88,6 +120,7 @@ def _parse_syntech_product(elem: ET.Element, supplier_name: str) -> dict[str, An
         "stockBreakdown": f"CPT: {cpt}, JHB: {jhb}, DBN: {dbn}",
         "eta": _text(elem, "nextshipmenteta") or None,
         "url": _text(elem, "url") or None,
+        "imageUrl": image_url,
         "category": _text(elem, "categories", "categorytree") or None,
     }
 
@@ -108,6 +141,7 @@ def _parse_pinnacle_product(elem: ET.Element, supplier_name: str) -> dict[str, A
         "stockBreakdown": None,
         "eta": None,
         "url": _text(elem, "ProdExternalURL") or None,
+        "imageUrl": _parse_image_url(_text(elem, "ProdImg")),
         "category": _text(elem, "TopCat", "category_tree") or None,
     }
 
@@ -129,6 +163,7 @@ def _parse_rct_product(elem: ET.Element, supplier_name: str) -> dict[str, Any] |
         "stockBreakdown": None,
         "eta": eta[:10] if eta else None,
         "url": None,
+        "imageUrl": None,
         "category": _text(elem, "ProductLine") or None,
     }
 
@@ -138,6 +173,10 @@ def _parse_asbis_product(elem: ET.Element, supplier_name: str) -> dict[str, Any]
     desc = _text(elem, "ProductDescription")
     if not sku and not desc:
         return None
+    image_url = (
+        _parse_image_url(_first_nested_text(elem, "Images", "Image"))
+        or _parse_image_url(_text(elem, "Image"))
+    )
     return {
         "supplierName": supplier_name,
         "sku": sku,
@@ -149,6 +188,7 @@ def _parse_asbis_product(elem: ET.Element, supplier_name: str) -> dict[str, Any]
         "stockBreakdown": None,
         "eta": None,
         "url": _text(elem, "ProductCard") or None,
+        "imageUrl": image_url,
         "category": _text(elem, "ProductType", "Category") or None,
     }
 
@@ -160,6 +200,20 @@ def _parse_generic_product(elem: ET.Element, supplier_name: str) -> dict[str, An
         return None
     price = _parse_float(_text(elem, "price", "sellingprice", "prodpriceexclvat", "cost"))
     qty = _parse_int(_text(elem, "qty", "prodqty", "onhand", "stock", "stockqty"))
+    image_url = _parse_image_url(
+        _text(
+            elem,
+            "featured_image",
+            "prodimg",
+            "image",
+            "image_url",
+            "imageurl",
+            "img",
+            "img_url",
+            "thumbnail",
+            "picture",
+        )
+    ) or _parse_image_url(_first_nested_text(elem, "images", "image"))
     return {
         "supplierName": supplier_name,
         "sku": sku,
@@ -171,6 +225,7 @@ def _parse_generic_product(elem: ET.Element, supplier_name: str) -> dict[str, An
         "stockBreakdown": None,
         "eta": _text(elem, "eta", "nextshipmenteta") or None,
         "url": _text(elem, "url", "prodexternalurl", "productcard") or None,
+        "imageUrl": image_url,
         "category": _text(elem, "category", "categories", "categorytree", "topcat", "category_tree", "producttype") or None,
     }
 
@@ -246,6 +301,7 @@ class LoadedXmlFeed:
     def to_summary(self) -> dict[str, Any]:
         has_stock = any(it.get("stockQty") is not None for it in self.items[:50])
         has_price = any(it.get("price") is not None for it in self.items[:50])
+        has_images = any(bool(it.get("imageUrl")) for it in self.items[:50])
         return {
             "feedId": self.feed_id,
             "name": self.name,
@@ -254,6 +310,7 @@ class LoadedXmlFeed:
             "itemCount": len(self.items),
             "hasStock": has_stock,
             "hasPrice": has_price,
+            "hasImages": has_images,
         }
 
 

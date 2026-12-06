@@ -416,10 +416,12 @@ def assign_similarity_groups(
     items: list[dict[str, Any]],
     config: dict[str, Any],
     threshold: int = 89,
+    max_group_avg_sales: float | None = 4,
 ) -> list[dict[str, Any]]:
     """
     Normalize item descriptions and cluster likely-same items using RapidFuzz
     with capacity/color stripping, product-type guardrails, and manual rules.
+    Items with averageSales > max_group_avg_sales stay standalone.
     """
     n = len(items)
     if n == 0:
@@ -430,6 +432,17 @@ def assign_similarity_groups(
     for idx, item in enumerate(items):
         itemno_to_idx[ft.codes[idx]] = idx
         item["normalizedDescription"] = ft.search_texts[idx]
+
+    def is_high_volume(idx: int) -> bool:
+        if max_group_avg_sales is None:
+            return False
+        raw = items[idx].get("averageSales")
+        if raw is None:
+            return False
+        try:
+            return float(raw) > max_group_avg_sales
+        except (TypeError, ValueError):
+            return False
 
     # Build neverGroup pair set
     never_pairs: set[tuple[str, str]] = set()
@@ -465,8 +478,12 @@ def assign_similarity_groups(
             continue
         for bi in range(len(bucket)):
             i = bucket[bi]
+            if is_high_volume(i):
+                continue
             for bj in range(bi + 1, len(bucket)):
                 j = bucket[bj]
+                if is_high_volume(j):
+                    continue
                 if not is_forbidden(i, j):
                     uf.union(i, j)
 
@@ -476,8 +493,12 @@ def assign_similarity_groups(
             continue
         for bi in range(len(bucket)):
             i = bucket[bi]
+            if is_high_volume(i):
+                continue
             for bj in range(bi + 1, len(bucket)):
                 j = bucket[bj]
+                if is_high_volume(j):
+                    continue
                 pair = (i, j) if i < j else (j, i)
                 if pair in checked_pairs:
                     continue
@@ -503,11 +524,13 @@ def assign_similarity_groups(
     # Always group when one item's ItemNo (>= 4 chars) appears as a token in another's description,
     # unless both have disjoint exclusiveTypes (e.g. printer vs ink bottle / maintenance box / drum).
     for i in range(n):
+        if is_high_volume(i):
+            continue
         ino = ft.codes[i].lower()
         if len(ino) < 4:
             continue
         for j, dtokens in enumerate(ft.desc_token_sets):
-            if i == j or ino not in dtokens or is_forbidden(i, j):
+            if i == j or is_high_volume(j) or ino not in dtokens or is_forbidden(i, j):
                 continue
             if ft.type_sets[i] and ft.type_sets[j] and not (ft.type_sets[i] & ft.type_sets[j]):
                 continue
@@ -769,6 +792,35 @@ def _alternative_match_score(
     return score
 
 
+def _is_exact_brand_and_spec_match(
+    ft_cat: _FeatureTable,
+    i: int,
+    ft_sup: _FeatureTable,
+    j: int,
+    score: float,
+    via_itemno_in_desc: bool = False,
+) -> bool:
+    """Return True if a non-exact-SKU match still shares exact brand and full spec."""
+    if score < 95:
+        return False
+    if via_itemno_in_desc:
+        if (
+            ft_cat.brand_sets[i]
+            and ft_sup.brand_sets[j]
+            and ft_cat.brand_sets[i] != ft_sup.brand_sets[j]
+        ):
+            return False
+        return True
+    return (
+        bool(ft_cat.brand_sets[i])
+        and ft_cat.brand_sets[i] == ft_sup.brand_sets[j]
+        and ft_cat.size_sets[i] == ft_sup.size_sets[j]
+        and ft_cat.num_sets[i] == ft_sup.num_sets[j]
+        and ft_cat.strict_sets[i] == ft_sup.strict_sets[j]
+        and ft_cat.alnum_sets[i] == ft_sup.alnum_sets[j]
+    )
+
+
 def match_catalog_to_supplier_items(
     catalog_items: list[dict[str, Any]],
     supplier_items: list[dict[str, Any]],
@@ -781,13 +833,14 @@ def match_catalog_to_supplier_items(
       1) Exact SKU / vendorCode matches
       2) Fuzzy description matches using the same guardrails as assign_similarity_groups
       3) ItemNo-in-description / SKU-in-description matches
-    Attaches `supplierMatches` to each catalog item.
+    Attaches `supplierMatches` and strict exact-match `imageUrl` to each catalog item.
     """
     if not catalog_items:
         return catalog_items
     if not supplier_items:
         for item in catalog_items:
             item["supplierMatches"] = []
+            item["imageUrl"] = None
         return catalog_items
 
     brand_vocab, generic_type_words = _shared_vocab(config)
@@ -846,6 +899,7 @@ def match_catalog_to_supplier_items(
         c_cost = float(c_item.get("cost") or 0.0)
         c_supplier = str(c_item.get("supplier", "") or "")
         matched_map: dict[int, tuple[str, int]] = {}  # sup_idx -> (matchType, score)
+        exact_spec_sup_indices: set[int] = set()
 
         # 1) Exact SKU / vendorCode match + normalized SKU, UGREEN 5-digit ID, and alwaysGroup match
         if len(c_code) >= 3 and c_code in sku_index:
@@ -886,6 +940,8 @@ def match_catalog_to_supplier_items(
             )
             if score is not None:
                 matched_map[j] = ("fuzzy", round(score))
+                if _is_exact_brand_and_spec_match(ft_cat, i, ft_sup, j, score):
+                    exact_spec_sup_indices.add(j)
 
         # 3) ItemNo-in-supplier-description (for >= 4-char model/SKU codes containing a digit)
         c_code_lower = ft_cat.codes[i].lower()
@@ -903,6 +959,10 @@ def match_catalog_to_supplier_items(
                     ):
                         continue
                     matched_map[j] = ("fuzzy", 95)
+                    if _is_exact_brand_and_spec_match(
+                        ft_cat, i, ft_sup, j, 95.0, via_itemno_in_desc=True
+                    ):
+                        exact_spec_sup_indices.add(j)
 
         # 4) Cross-brand in-stock alternatives (same product type & specs, different brand)
         alt_candidates: list[tuple[int, float]] = []
@@ -931,7 +991,7 @@ def match_catalog_to_supplier_items(
         for j, alt_score in alt_candidates[:25]:
             matched_map[j] = ("alternative", round(alt_score))
 
-        matches: list[dict[str, Any]] = []
+        match_entries: list[tuple[dict[str, Any], bool]] = []
         for j, (mtype, mscore) in matched_map.items():
             s = supplier_items[j]
             s_price = s.get("price")
@@ -945,35 +1005,56 @@ def match_catalog_to_supplier_items(
             else:
                 price_rel = "equal"
 
-            matches.append(
-                {
-                    "supplierName": s["supplierName"],
-                    "sku": s["sku"],
-                    "description": s["description"],
-                    "price": s_price,
-                    "stockQty": s_qty,
-                    "stockBreakdown": s.get("stockBreakdown"),
-                    "eta": s.get("eta"),
-                    "url": s.get("url"),
-                    "matchType": mtype,
-                    "matchScore": mscore,
-                    "priceRelation": price_rel,
-                    "isPrimarySupplier": _is_primary_supplier(
-                        c_supplier, s["supplierName"]
-                    ),
-                }
+            is_image_eligible = (mtype == "exact") or (j in exact_spec_sup_indices)
+            match_entries.append(
+                (
+                    {
+                        "supplierName": s["supplierName"],
+                        "sku": s["sku"],
+                        "description": s["description"],
+                        "price": s_price,
+                        "stockQty": s_qty,
+                        "stockBreakdown": s.get("stockBreakdown"),
+                        "eta": s.get("eta"),
+                        "url": s.get("url"),
+                        "imageUrl": s.get("imageUrl"),
+                        "matchType": mtype,
+                        "matchScore": mscore,
+                        "priceRelation": price_rel,
+                        "isPrimarySupplier": _is_primary_supplier(
+                            c_supplier, s["supplierName"]
+                        ),
+                    },
+                    is_image_eligible,
+                )
             )
 
         # Sort: exact first, then fuzzy, then alternative; in-stock (>0), primary supplier, lowest price
-        matches.sort(
-            key=lambda m: (
-                0 if m["matchType"] == "exact" else (1 if m["matchType"] == "fuzzy" else 2),
-                0 if (m["stockQty"] is not None and m["stockQty"] > 0) else 1,
-                0 if m["isPrimarySupplier"] else 1,
-                m["price"] if m["price"] is not None else float("inf"),
-                -m["matchScore"],
+        match_entries.sort(
+            key=lambda pair: (
+                0 if pair[0]["matchType"] == "exact" else (1 if pair[0]["matchType"] == "fuzzy" else 2),
+                0 if (pair[0]["stockQty"] is not None and pair[0]["stockQty"] > 0) else 1,
+                0 if pair[0]["isPrimarySupplier"] else 1,
+                pair[0]["price"] if pair[0]["price"] is not None else float("inf"),
+                -pair[0]["matchScore"],
             )
         )
-        c_item["supplierMatches"] = matches[:max_matches_per_item]
+        resolved_image = next(
+            (
+                m["imageUrl"]
+                for m, _ in match_entries
+                if m["matchType"] == "exact" and m.get("imageUrl")
+            ),
+            None,
+        ) or next(
+            (
+                m["imageUrl"]
+                for m, elig in match_entries
+                if elig and m.get("imageUrl")
+            ),
+            None,
+        )
+        c_item["supplierMatches"] = [m for m, _ in match_entries[:max_matches_per_item]]
+        c_item["imageUrl"] = resolved_image
 
     return catalog_items
