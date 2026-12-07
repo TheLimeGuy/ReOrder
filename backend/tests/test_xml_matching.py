@@ -6,7 +6,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.description_matcher import load_dictionary, match_catalog_to_supplier_items
+from app.description_matcher import (
+    CatalogMatchContext,
+    load_dictionary,
+    match_catalog_to_supplier_items,
+    search_unmatched_supplier_items,
+)
 from app.xml_feeds import parse_xml_feed
 
 
@@ -739,3 +744,364 @@ def test_strict_exact_match_image_resolution_preserves_imageless_feeds() -> None
     # Cross-brand alternative keeps its own imageUrl, never sets main catalog item imageUrl
     assert catalog[2]["imageUrl"] is None
     assert catalog[2]["supplierMatches"][0]["imageUrl"] == "https://www.syntech.co.za/wx-wc105.jpg"
+
+
+def test_search_unmatched_supplier_items_excludes_catalog_and_keeps_alternatives() -> None:
+    cfg = load_dictionary()
+    cfg = {**cfg, "alwaysGroup": [*cfg.get("alwaysGroup", []), ["CAT-ALWAYS", "XML-ALWAYS"]]}
+    catalog = [
+        {
+            "itemNo": "UG-HDMI-10115",
+            "description": "HDMI M TO M 1 METER UGREEN",
+            "supplier": "SYNTECH",
+            "cat": "CAB",
+            "cost": 120.0,
+        },
+        {
+            "itemNo": "ZAMHFF4ZEA",
+            "description": "13-INCH MACBOOK NEO A18 PRO 8GB 256GB",
+            "supplier": "ASBIS AFRICA (PTY) LTD",
+            "cat": "NB",
+            "cost": 15000.0,
+        },
+        {
+            "itemNo": "HSC404U26Z1-4GB",
+            "description": "DK DDR4 4GB 2666MHZ HIKSEMI",
+            "supplier": "SYNTECH",
+            "cat": "MEM",
+            "cost": 250.0,
+        },
+        {
+            "itemNo": "CAT-ALWAYS",
+            "description": "SPECIAL ADAPTER",
+            "supplier": "PINNACLE MICRO",
+            "cat": "ADA",
+            "cost": 100.0,
+        },
+        {
+            "itemNo": "900097",
+            "description": "65W TYPE-C POWER ADAPTER PORT",
+            "supplier": "SYNTECH",
+            "cat": "ADA",
+            "cost": 350.0,
+        },
+    ]
+    supplier_items = [
+        # Matched via UGREEN 5-digit suffix
+        {
+            "supplierName": "Syntech",
+            "sku": "HD101-10115",
+            "vendorCode": "HD101-10115",
+            "brand": "UGREEN",
+            "description": "UGREEN HD101-10115 HDMI 4K Cable Male to Male 1m - Black",
+            "price": 99.0,
+            "stockQty": 8,
+            "stockBreakdown": "CPT: 2, JHB: 5, DBN: 1",
+            "eta": None,
+            "url": "https://www.syntech.co.za/hd101",
+            "imageUrl": "https://www.syntech.co.za/hd101.jpg",
+            "category": "Cables",
+        },
+        # Matched via Apple ZA prefix
+        {
+            "supplierName": "Asbis",
+            "sku": "MHFF4ZE/A",
+            "vendorCode": "MHFF4ZE/A",
+            "brand": "APPLE",
+            "description": "13-inch MacBook Neo A18 Pro 8GB 256GB",
+            "price": None,
+            "stockQty": None,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": "https://content.it4profit.com/macbook",
+            "imageUrl": "https://content.it4profit.com/macbook.jpg",
+            "category": "Notebooks",
+        },
+        # Matched via fuzzy description
+        {
+            "supplierName": "Syntech",
+            "sku": "HSC404U26Z1-4G",
+            "vendorCode": "HSC404U26Z1-4G",
+            "brand": "Hiksemi",
+            "description": "Hiksemi Hiker 4GB DDR4 2666MHz Desktop Memory",
+            "price": 210.0,
+            "stockQty": 5,
+            "stockBreakdown": "CPT: 1, JHB: 4, DBN: 0",
+            "eta": "2026-12-20",
+            "url": None,
+            "imageUrl": None,
+            "category": "Memory",
+        },
+        # Matched via alwaysGroup
+        {
+            "supplierName": "Pinnacle",
+            "sku": "XML-ALWAYS",
+            "vendorCode": "XML-ALWAYS",
+            "brand": "Port",
+            "description": "Port Special Adapter",
+            "price": 95.0,
+            "stockQty": 3,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+            "imageUrl": None,
+            "category": "Adapters",
+        },
+        # Cross-brand alternative (NOT in STOCKLEVELINFO) -> MUST stay searchable as New item
+        {
+            "supplierName": "Syntech",
+            "sku": "WX-WC105",
+            "vendorCode": "WX-WC105",
+            "brand": "WINX",
+            "description": "WINX POWER Pro Type-C 65W GaN Wall Charger",
+            "price": 273.0,
+            "stockQty": 240,
+            "stockBreakdown": "CPT: 100, JHB: 120, DBN: 20",
+            "eta": "2026-12-18",
+            "url": "https://www.syntech.co.za/wx-wc105",
+            "imageUrl": "https://www.syntech.co.za/wx-wc105.jpg",
+            "category": "Chargers",
+        },
+        # Brand new unmatched item at Pinnacle
+        {
+            "supplierName": "Pinnacle",
+            "sku": "160519",
+            "vendorCode": "PORT-160519",
+            "brand": "Port",
+            "description": 'Port Courchevel Black 14" Toploader Bag',
+            "price": 501.16,
+            "stockQty": 0,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": "https://www.pinnacle.co.za/160519",
+            "imageUrl": "https://www.pinnacle.co.za/160519.jpg",
+            "category": "Bags",
+        },
+    ]
+
+    ctx = CatalogMatchContext(catalog, cfg)
+
+    # Query < 2 chars returns empty
+    assert search_unmatched_supplier_items("w", supplier_items, ctx)["items"] == []
+
+    # Matched catalog items are excluded
+    assert search_unmatched_supplier_items("HD101-10115", supplier_items, ctx)["items"] == []
+    assert search_unmatched_supplier_items("MHFF4ZE/A", supplier_items, ctx)["items"] == []
+    assert search_unmatched_supplier_items("Hiksemi 4GB DDR4", supplier_items, ctx)["items"] == []
+    assert search_unmatched_supplier_items("XML-ALWAYS", supplier_items, ctx)["items"] == []
+
+    # Cross-brand alternative is still searchable via synonym/typo ("usb-c" -> "Type-C")
+    res_usbc = search_unmatched_supplier_items("usb-c 65w", supplier_items, ctx)
+    assert len(res_usbc["items"]) == 1
+    assert res_usbc["items"][0]["sku"] == "WX-WC105"
+    assert res_usbc["items"][0]["stockBreakdown"] == "CPT: 100, JHB: 120, DBN: 20"
+    assert res_usbc["items"][0]["eta"] == "2026-12-18"
+
+    # Search by vendorCode and supplier filter
+    res_bag = search_unmatched_supplier_items(
+        "PORT-160519", supplier_items, ctx, allowed_supplier_keys={"pinnacle"}
+    )
+    assert len(res_bag["items"]) == 1
+    assert res_bag["items"][0]["sku"] == "160519"
+    assert search_unmatched_supplier_items(
+        "PORT-160519", supplier_items, ctx, allowed_supplier_keys={"syntech"}
+    )["items"] == []
+
+
+def test_xml_search_endpoint_returns_unmatched_items(monkeypatch, tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+    from app import main as main_module
+    from app.session_store import session_store
+    from app.xml_feeds import LoadedXmlFeed, xml_registry
+
+    stock_csv = (
+        '"ITEMNO","DESCRIPTION","CAT","PERIOD 1","PERIOD 2","MARGIN","IN STOCK","COST","SUPPLIER"\n'
+        '"EXIST-1","EXISTING WIDGET","CAT1",1,1,20.0,10,50.0,"SYNTECH"\n'
+    ).encode("cp1252")
+    stock_file = tmp_path / "STOCKLEVELINFO.TXT"
+    stock_file.write_bytes(stock_csv)
+
+    monkeypatch.setattr(session_store, "active_stock_bytes", None)
+    monkeypatch.setattr(session_store, "active_stock_filename", None)
+    monkeypatch.setattr(main_module, "DEFAULT_STOCK_FILE", stock_file)
+    monkeypatch.setattr(main_module, "_catalog_ctx_cache", None)
+    monkeypatch.setattr(xml_registry, "sync_local_directory", lambda _d: xml_registry.summaries())
+    monkeypatch.setitem(
+        xml_registry._feeds,
+        "test:search",
+        LoadedXmlFeed(
+            feed_id="test:search",
+            name="test.xml",
+            supplier_name="Syntech",
+            source="upload",
+            items=[
+                {
+                    "supplierName": "Syntech",
+                    "sku": "EXIST-1",
+                    "vendorCode": "EXIST-1",
+                    "brand": None,
+                    "description": "Existing Widget",
+                    "price": 45.0,
+                    "stockQty": 5,
+                    "stockBreakdown": None,
+                    "eta": None,
+                    "url": None,
+                    "imageUrl": None,
+                    "category": "Cat",
+                },
+                {
+                    "supplierName": "Syntech",
+                    "sku": "NEW-999",
+                    "vendorCode": "NEW-999",
+                    "brand": "Ubiquiti",
+                    "description": "Ubiquiti Access Ultra Reader",
+                    "price": 1999.0,
+                    "stockQty": 3,
+                    "stockBreakdown": "CPT: 1, JHB: 2, DBN: 0",
+                    "eta": "2026-12-30",
+                    "url": "https://www.syntech.co.za/new-999",
+                    "imageUrl": "https://www.syntech.co.za/new-999.jpg",
+                    "category": "Networking",
+                },
+            ],
+        ),
+    )
+    try:
+        client = TestClient(main_module.app)
+        # Existing item even with needsOrder=False is excluded
+        r_exist = client.get("/api/xml/search", params={"q": "EXIST-1"})
+        assert r_exist.status_code == 200
+        assert r_exist.json()["items"] == []
+
+        # Unmatched item is returned with normalized supplier filter
+        r_new = client.get(
+            "/api/xml/search",
+            params=[("q", "Ubiquiti"), ("suppliers", "SYNTECH DISTRIBUTION (PTY) LTD")],
+        )
+        assert r_new.status_code == 200
+        body = r_new.json()
+        assert body["totalMatches"] == 1
+        assert body["truncated"] is False
+        assert body["items"][0]["sku"] == "NEW-999"
+        assert body["items"][0]["supplierKey"] == "syntech"
+        assert body["items"][0]["imageUrl"] == "https://www.syntech.co.za/new-999.jpg"
+    finally:
+        xml_registry.remove_feed("test:search")
+        monkeypatch.setattr(main_module, "_catalog_ctx_cache", None)
+
+
+def test_xml_search_sort_by_cost_asc_and_desc(monkeypatch, tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+    from app import main as main_module
+    from app.session_store import session_store
+    from app.xml_feeds import LoadedXmlFeed, xml_registry
+
+    stock_csv = (
+        '"ITEMNO","DESCRIPTION","CAT","PERIOD 1","PERIOD 2","MARGIN","IN STOCK","COST","SUPPLIER"\n'
+        '"EXIST-1","EXISTING WIDGET","CAT1",1,1,20.0,10,50.0,"SYNTECH"\n'
+    ).encode("cp1252")
+    stock_file = tmp_path / "STOCKLEVELINFO.TXT"
+    stock_file.write_bytes(stock_csv)
+
+    monkeypatch.setattr(session_store, "active_stock_bytes", None)
+    monkeypatch.setattr(session_store, "active_stock_filename", None)
+    monkeypatch.setattr(main_module, "DEFAULT_STOCK_FILE", stock_file)
+    monkeypatch.setattr(main_module, "_catalog_ctx_cache", None)
+    monkeypatch.setattr(xml_registry, "sync_local_directory", lambda _d: xml_registry.summaries())
+    monkeypatch.setitem(
+        xml_registry._feeds,
+        "test:sort",
+        LoadedXmlFeed(
+            feed_id="test:sort",
+            name="sort.xml",
+            supplier_name="Syntech",
+            source="upload",
+            items=[
+                {
+                    "supplierName": "Syntech",
+                    "sku": "NEW-MID",
+                    "vendorCode": "NEW-MID",
+                    "brand": "Acme",
+                    "description": "Acme Widget Mid",
+                    "price": 500.0,
+                    "stockQty": 5,
+                    "stockBreakdown": None,
+                    "eta": None,
+                    "url": None,
+                    "imageUrl": None,
+                    "category": "Cat",
+                },
+                {
+                    "supplierName": "Syntech",
+                    "sku": "NEW-HIGH",
+                    "vendorCode": "NEW-HIGH",
+                    "brand": "Acme",
+                    "description": "Acme Widget High",
+                    "price": 1500.0,
+                    "stockQty": 5,
+                    "stockBreakdown": None,
+                    "eta": None,
+                    "url": None,
+                    "imageUrl": None,
+                    "category": "Cat",
+                },
+                {
+                    "supplierName": "Syntech",
+                    "sku": "NEW-LOW",
+                    "vendorCode": "NEW-LOW",
+                    "brand": "Acme",
+                    "description": "Acme Widget Low",
+                    "price": 100.0,
+                    "stockQty": 5,
+                    "stockBreakdown": None,
+                    "eta": None,
+                    "url": None,
+                    "imageUrl": None,
+                    "category": "Cat",
+                },
+                {
+                    "supplierName": "Asbis",
+                    "sku": "NEW-NONE",
+                    "vendorCode": "NEW-NONE",
+                    "brand": "Acme",
+                    "description": "Acme Widget Unpriced",
+                    "price": None,
+                    "stockQty": None,
+                    "stockBreakdown": None,
+                    "eta": None,
+                    "url": None,
+                    "imageUrl": None,
+                    "category": "Cat",
+                },
+            ],
+        ),
+    )
+    try:
+        client = TestClient(main_module.app)
+
+        r_asc = client.get(
+            "/api/xml/search",
+            params={"q": "Acme Widget", "sort_key": "cost", "sort_dir": "asc"},
+        )
+        assert r_asc.status_code == 200
+        assert [it["sku"] for it in r_asc.json()["items"]] == [
+            "NEW-LOW",
+            "NEW-MID",
+            "NEW-HIGH",
+            "NEW-NONE",
+        ]
+
+        r_desc = client.get(
+            "/api/xml/search",
+            params={"q": "Acme Widget", "sort_key": "cost", "sort_dir": "desc"},
+        )
+        assert r_desc.status_code == 200
+        assert [it["sku"] for it in r_desc.json()["items"]] == [
+            "NEW-HIGH",
+            "NEW-MID",
+            "NEW-LOW",
+            "NEW-NONE",
+        ]
+    finally:
+        xml_registry.remove_feed("test:sort")
+        monkeypatch.setattr(main_module, "_catalog_ctx_cache", None)

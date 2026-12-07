@@ -33,6 +33,7 @@ class CartItem(Base):
     sku: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     source_item_no: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     is_alternative: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_new_item: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     group_id: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
 
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -116,6 +117,7 @@ class OrderTicketItem(Base):
     sku: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     source_item_no: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     is_alternative: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_new_item: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     group_id: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
 
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")

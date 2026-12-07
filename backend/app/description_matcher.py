@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from rapidfuzz import fuzz
+from rapidfuzz.distance import Levenshtein
 
 from app.attribute_extractor import extract_attribute_key
 
@@ -1058,3 +1059,395 @@ def match_catalog_to_supplier_items(
         c_item["imageUrl"] = resolved_image
 
     return catalog_items
+
+
+class CatalogMatchContext:
+    """
+    Precomputed catalog lookup & feature context used to quickly exclude XML
+    items that already match an existing STOCKLEVELINFO item and to expand
+    search queries using dictionary synonyms/phrases.
+    """
+
+    def __init__(
+        self,
+        catalog_items: list[dict[str, Any]],
+        config: dict[str, Any],
+    ) -> None:
+        self.config = config
+        self.ft_cat = _FeatureTable(catalog_items, config, code_key="itemNo")
+        self.brand_vocab, self.generic_type_words = _shared_vocab(config)
+
+        self.never_pairs: set[tuple[str, str]] = set()
+        for pair in config.get("neverGroup", []):
+            if len(pair) == 2:
+                a, b = str(pair[0]), str(pair[1])
+                self.never_pairs.add((min(a, b), max(a, b)))
+
+        self.exact_codes: set[str] = set()
+        self.norm_sku_variants: set[str] = set()
+        self.ugreen_5d_codes: set[str] = set()
+        self.cat_token_index: dict[str, list[int]] = defaultdict(list)
+        self.cat_attr_index: dict[tuple[Any, ...], list[int]] = defaultdict(list)
+        self.cat_code_in_desc: dict[str, list[int]] = defaultdict(list)
+
+        for i in range(len(catalog_items)):
+            c_code = self.ft_cat.codes[i].strip().upper()
+            if len(c_code) >= 3:
+                self.exact_codes.add(c_code)
+            for var in _normalized_sku_variants(c_code, is_catalog=True):
+                self.norm_sku_variants.add(var)
+            m_ug = _UG_CAT_5D_RE.match(c_code)
+            if m_ug:
+                self.ugreen_5d_codes.add(m_ug.group(1))
+
+            for tok in set(self.ft_cat.group_sigs[i].split()):
+                if len(tok) >= 2:
+                    self.cat_token_index[tok].append(i)
+            ak = self.ft_cat.attr_keys[i]
+            if ak is not None:
+                self.cat_attr_index[ak].append(i)
+
+            c_lower = self.ft_cat.codes[i].lower()
+            if len(c_lower) >= 4 and any(ch.isdigit() for ch in c_lower):
+                self.cat_code_in_desc[c_lower].append(i)
+
+        self.max_cat_bucket = max(80, int(len(catalog_items) * 0.20))
+
+        self.always_group_codes: set[str] = set()
+        for group_list in config.get("alwaysGroup", []):
+            norm_codes = [str(c).strip().upper() for c in group_list if str(c).strip()]
+            cat_members = [c for c in norm_codes if c in self.exact_codes]
+            if not cat_members:
+                continue
+            for peer in norm_codes:
+                if peer in self.exact_codes:
+                    continue
+                if any(
+                    (min(cm, peer), max(cm, peer)) not in self.never_pairs
+                    for cm in cat_members
+                ):
+                    self.always_group_codes.add(peer)
+
+        self.token_aliases: dict[str, set[str]] = defaultdict(set)
+        for mapping_key in ("synonyms", "phraseReplacements"):
+            mapping = config.get(mapping_key, {})
+            if not isinstance(mapping, dict):
+                continue
+            for src, dst in mapping.items():
+                src_l = str(src).strip().lower()
+                dst_l = str(dst).strip().lower()
+                if not dst_l:
+                    continue
+                self.token_aliases[dst_l].add(dst_l)
+                if len(src_l) >= 2:
+                    self.token_aliases[dst_l].add(src_l)
+
+    def is_sku_excluded(self, sup_item: dict[str, Any]) -> bool:
+        sku = str(sup_item.get("sku", "") or "").strip().upper()
+        vcode = str(sup_item.get("vendorCode", "") or "").strip().upper()
+        desc_lower = str(sup_item.get("description", "") or "").lower()
+        sup_lower = str(sup_item.get("supplierName", "") or "").lower()
+        is_ugreen_sup = "ugreen" in desc_lower or "syntech" in sup_lower
+
+        codes = (sku, vcode) if vcode and vcode != sku else (sku,)
+        for raw_code in codes:
+            if not raw_code:
+                continue
+            if len(raw_code) >= 3 and (
+                raw_code in self.exact_codes or raw_code in self.always_group_codes
+            ):
+                return True
+            for var in _normalized_sku_variants(raw_code, is_catalog=False):
+                if var in self.norm_sku_variants:
+                    return True
+            if is_ugreen_sup:
+                m_ug = _UG_SUP_5D_RE.match(raw_code)
+                if m_ug and m_ug.group(1) in self.ugreen_5d_codes:
+                    return True
+        return False
+
+    def find_fuzzy_matched_indices(
+        self, candidates: list[dict[str, Any]], threshold: int = 89
+    ) -> set[int]:
+        if not candidates or not self.ft_cat.items:
+            return set()
+        ft_cand = _FeatureTable(candidates, self.config, code_key="sku")
+        matched: set[int] = set()
+
+        for j in range(len(candidates)):
+            s_code = ft_cand.codes[j]
+            cat_indices: set[int] = set()
+            ak = ft_cand.attr_keys[j]
+            if ak is not None:
+                cat_indices.update(self.cat_attr_index.get(ak, ()))
+            for tok in set(ft_cand.group_sigs[j].split()):
+                if len(tok) < 2:
+                    continue
+                bucket = self.cat_token_index.get(tok)
+                if bucket and len(bucket) <= self.max_cat_bucket:
+                    cat_indices.update(bucket)
+            for dtok in ft_cand.desc_token_sets[j]:
+                if dtok in self.cat_code_in_desc:
+                    cat_indices.update(self.cat_code_in_desc[dtok])
+
+            for ci in cat_indices:
+                c_code_raw = self.ft_cat.codes[ci]
+                if (min(c_code_raw, s_code), max(c_code_raw, s_code)) in self.never_pairs:
+                    continue
+                c_lower = c_code_raw.lower()
+                if (
+                    len(c_lower) >= 4
+                    and any(ch.isdigit() for ch in c_lower)
+                    and c_lower in ft_cand.desc_token_sets[j]
+                ):
+                    if not (
+                        self.ft_cat.type_sets[ci]
+                        and ft_cand.type_sets[j]
+                        and not (self.ft_cat.type_sets[ci] & ft_cand.type_sets[j])
+                    ):
+                        matched.add(j)
+                        break
+
+                score = _pair_match_score(
+                    self.ft_cat,
+                    ci,
+                    ft_cand,
+                    j,
+                    threshold,
+                    self.brand_vocab,
+                    self.generic_type_words,
+                    allow_cross_brand=False,
+                )
+                if score is not None:
+                    matched.add(j)
+                    break
+
+        return matched
+
+
+_HAYSTACK_TOKEN_RE = re.compile(r"[a-z0-9.\-+\"]+")
+
+
+def search_unmatched_supplier_items(
+    query: str,
+    supplier_items: list[dict[str, Any]],
+    ctx: CatalogMatchContext,
+    allowed_supplier_keys: set[str] | None = None,
+    limit: int = 50,
+    threshold: int = 89,
+    sort_key: str | None = None,
+    sort_dir: str = "desc",
+) -> dict[str, Any]:
+    """
+    Search loaded supplier XML items by SKU/vendorCode/description/brand,
+    excluding any item that matches an existing item in the local catalog.
+    """
+    from app.reorder import _normalize_supplier_for_export
+
+    raw_q = query.strip().lower()
+    if len(raw_q) < 2 or not supplier_items:
+        return {"items": [], "totalMatches": 0, "truncated": False}
+
+    compact_q = _SKU_SEP_RE.sub("", raw_q)
+    norm_q = normalize_for_search(raw_q, ctx.config)
+    query_tokens = [t for t in norm_q.split() if t]
+
+    token_alias_pairs: list[tuple[str, set[str]]] = []
+    for qt in query_tokens:
+        aliases = set(ctx.token_aliases.get(qt, {qt}))
+        aliases.add(qt)
+        if qt.endswith('"') and len(qt) > 1:
+            inch_num = qt[:-1]
+            aliases.add(f"{inch_num} inch")
+            aliases.add(f"{inch_num}-inch")
+            aliases.add(f"{inch_num}''")
+        token_alias_pairs.append((qt, aliases))
+
+    deduped: dict[tuple[str, str], tuple[int, str, dict[str, Any]]] = {}
+
+    for s in supplier_items:
+        sku_raw = str(s.get("sku", "") or "").strip()
+        desc_raw = str(s.get("description", "") or "").strip()
+        if not sku_raw and not desc_raw:
+            continue
+
+        sup_name = str(s.get("supplierName") or "").strip()
+        sup_key, _ = _normalize_supplier_for_export(sup_name)
+        if allowed_supplier_keys is not None and sup_key not in allowed_supplier_keys:
+            continue
+
+        if ctx.is_sku_excluded(s):
+            continue
+
+        sku_lower = sku_raw.lower()
+        sku_compact = _SKU_SEP_RE.sub("", sku_lower)
+        vcode_raw = str(s.get("vendorCode") or "").strip()
+        vcode_lower = vcode_raw.lower()
+        brand_raw = str(s.get("brand") or "").strip()
+        brand_lower = brand_raw.lower()
+        desc_lower = desc_raw.lower()
+        brand_desc_lower = f"{brand_lower} {desc_lower}".strip()
+
+        score = 0
+        if (
+            raw_q == sku_lower
+            or (vcode_lower and raw_q == vcode_lower)
+            or (len(compact_q) >= 4 and compact_q == sku_compact)
+        ):
+            score = 100
+        elif sku_lower.startswith(raw_q) or (
+            vcode_lower and vcode_lower.startswith(raw_q)
+        ):
+            score = 98
+        elif (
+            raw_q in sku_lower
+            or (vcode_lower and raw_q in vcode_lower)
+            or (len(compact_q) >= 4 and compact_q in sku_compact)
+        ):
+            score = 96
+        elif raw_q in brand_desc_lower:
+            score = 92
+        elif token_alias_pairs:
+            haystack = f"{brand_desc_lower} {sku_lower} {vcode_lower}".strip()
+            haystack_tokens: list[str] | None = None
+            total_token_score = 0
+            all_matched = True
+
+            for qt, aliases in token_alias_pairs:
+                if any(alias in haystack for alias in aliases):
+                    total_token_score += 90
+                    continue
+                if len(qt) >= 4:
+                    if haystack_tokens is None:
+                        haystack_tokens = _HAYSTACK_TOKEN_RE.findall(haystack)
+                    max_dist = 2 if len(qt) >= 7 else 1
+                    best_dist: int | None = None
+                    for dt in haystack_tokens:
+                        if abs(len(dt) - len(qt)) > max_dist:
+                            continue
+                        d = Levenshtein.distance(qt, dt, score_cutoff=max_dist)
+                        if d <= max_dist and (best_dist is None or d < best_dist):
+                            best_dist = d
+                    if best_dist is not None:
+                        total_token_score += round(((len(qt) - best_dist) / len(qt)) * 85)
+                        continue
+                all_matched = False
+                break
+
+            if all_matched:
+                avg_score = round(total_token_score / len(token_alias_pairs))
+                if avg_score >= 65:
+                    score = avg_score
+
+        if score <= 0:
+            continue
+
+        dedupe_key = (sup_key, sku_raw.upper())
+        existing = deduped.get(dedupe_key)
+        if existing is None:
+            deduped[dedupe_key] = (score, sup_key, s)
+        else:
+            prev_score, _, prev_item = existing
+            cur_stock = s.get("stockQty")
+            prev_stock = prev_item.get("stockQty")
+            cur_rank = (
+                score,
+                1 if (cur_stock is not None and cur_stock > 0) else 0,
+                1 if s.get("price") is not None else 0,
+            )
+            prev_rank = (
+                prev_score,
+                1 if (prev_stock is not None and prev_stock > 0) else 0,
+                1 if prev_item.get("price") is not None else 0,
+            )
+            if cur_rank > prev_rank:
+                deduped[dedupe_key] = (score, sup_key, s)
+
+    if not deduped:
+        return {"items": [], "totalMatches": 0, "truncated": False}
+
+    def _sort_key(entry: tuple[int, str, dict[str, Any]]) -> tuple[int, int, float, str, str]:
+        sc, _sk, it = entry
+        qty = it.get("stockQty")
+        stock_rank = 0 if (qty is not None and qty > 0) else (1 if qty is None else 2)
+        price = it.get("price")
+        price_rank = float(price) if price is not None else float("inf")
+        return (
+            -sc,
+            stock_rank,
+            price_rank,
+            str(it.get("supplierName") or "").lower(),
+            str(it.get("sku") or "").upper(),
+        )
+
+    stage1 = sorted(deduped.values(), key=_sort_key)
+    if sort_key in {"cost", "inStock", "itemNo", "description", "supplier", "cat"}:
+        reverse = (sort_dir or "desc").lower() != "asc"
+
+        def _extract_sort_val(entry: tuple[int, str, dict[str, Any]]) -> Any:
+            it = entry[2]
+            if sort_key == "cost":
+                return it.get("price")
+            if sort_key == "inStock":
+                return it.get("stockQty")
+            if sort_key == "itemNo":
+                return str(it.get("sku") or "").strip().lower() or None
+            if sort_key == "description":
+                return str(it.get("description") or "").strip().lower() or None
+            if sort_key == "supplier":
+                return str(it.get("supplierName") or "").strip().lower() or None
+            if sort_key == "cat":
+                return str(it.get("category") or "").strip().lower() or None
+            return None
+
+        present: list[tuple[Any, tuple[int, str, dict[str, Any]]]] = []
+        missing: list[tuple[int, str, dict[str, Any]]] = []
+        for entry in stage1:
+            val = _extract_sort_val(entry)
+            if val is None:
+                missing.append(entry)
+            else:
+                present.append((val, entry))
+        present.sort(key=lambda pair: pair[0], reverse=reverse)
+        stage1 = [entry for _, entry in present] + missing
+
+    pool_size = max(limit * 3, 150)
+    pool = stage1[:pool_size]
+
+    fuzzy_excluded = ctx.find_fuzzy_matched_indices(
+        [it for _, _, it in pool], threshold=threshold
+    )
+    kept_pool = [
+        (sc, sk, it)
+        for idx, (sc, sk, it) in enumerate(pool)
+        if idx not in fuzzy_excluded
+    ]
+    remaining_unscreened = max(0, len(stage1) - len(pool))
+    total_matches = len(kept_pool) + remaining_unscreened
+    truncated = len(kept_pool) > limit or remaining_unscreened > 0
+
+    serialized = [
+        {
+            "supplierName": it["supplierName"],
+            "supplierKey": sk,
+            "sku": it["sku"],
+            "vendorCode": it.get("vendorCode"),
+            "brand": it.get("brand"),
+            "description": it["description"],
+            "price": it.get("price"),
+            "stockQty": it.get("stockQty"),
+            "stockBreakdown": it.get("stockBreakdown"),
+            "eta": it.get("eta"),
+            "url": it.get("url"),
+            "imageUrl": it.get("imageUrl"),
+            "category": it.get("category"),
+            "matchScore": sc,
+        }
+        for sc, sk, it in kept_pool[:limit]
+    ]
+
+    return {
+        "items": serialized,
+        "totalMatches": total_matches,
+        "truncated": truncated,
+    }

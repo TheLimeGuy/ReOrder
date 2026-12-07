@@ -63,6 +63,13 @@ export function OrderItemsTable({
               )}
               <Table.Cell className="whitespace-nowrap font-mono text-xs font-semibold text-gray-900 dark:text-neutral-100">
                 {item.sku}
+                {item.isNewItem && (
+                  <div className="mt-0.5">
+                    <span className="inline-flex items-center rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                      New item
+                    </span>
+                  </div>
+                )}
                 {item.isAlternative && item.sourceItemNo && (
                   <div className="text-[10px] font-normal text-teal-700 dark:text-teal-400">
                     Alt for {item.sourceItemNo}

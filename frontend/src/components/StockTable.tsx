@@ -1,8 +1,9 @@
-import { Fragment, ReactNode, useMemo } from "react";
-import { Badge, Button, Table } from "flowbite-react";
-import { SortKey } from "../types/stock";
+import { Fragment, ReactNode, useMemo, useRef } from "react";
+import { Badge, Button, Spinner, Table } from "flowbite-react";
+import { NewSupplierItem, SortKey } from "../types/stock";
 import {
   buildCartItemFromAltMatch,
+  buildCartItemFromNewSupplierItem,
   buildCartItemFromStockRow,
   buildSupplierTags,
   buildTableEntries,
@@ -11,8 +12,11 @@ import {
   formatNumber,
   getAltOverrideKey,
   getDaysSinceDate,
+  getNewItemKey,
   getStockBadgeColor,
   isAsbisMatch,
+  isAsbisSupplier,
+  mergeAndSortEntries,
   STALE_SOLD_DAYS,
   StockRowItem,
   StockViewProps,
@@ -115,12 +119,35 @@ export function StockTable({
   onToggleExpandAll,
   getPendingStatus,
   onAddToCart,
+  newSupplierItems = [],
+  newSupplierTotal = 0,
+  newSupplierTruncated = false,
+  searchingNewItems = false,
+  newItemQtyOverrides = {},
+  onNewItemQtyChange,
+  hasExplicitSort = false,
 }: StockViewProps) {
   const baseSupplierOptions = supplierOptions ?? suppliers;
-  const entries = useMemo(
-    () => buildTableEntries(items, groupSimilar, groupPlacement),
-    [items, groupSimilar, groupPlacement]
-  );
+  const newItemQtyOverridesRef = useRef(newItemQtyOverrides);
+  newItemQtyOverridesRef.current = newItemQtyOverrides;
+
+  const entries = useMemo(() => {
+    const base = buildTableEntries(items, groupSimilar, groupPlacement);
+    return mergeAndSortEntries(base, newSupplierItems, {
+      hasExplicitSort,
+      sortKey,
+      sortDir,
+      newItemQtyOverrides: newItemQtyOverridesRef.current,
+    });
+  }, [
+    items,
+    groupSimilar,
+    groupPlacement,
+    newSupplierItems,
+    hasExplicitSort,
+    sortKey,
+    sortDir,
+  ]);
 
   const effectiveSize =
     pageSize === "all" ? Math.max(1, entries.length) : pageSize;
@@ -648,8 +675,180 @@ export function StockTable({
     );
   };
 
+  const renderNewItemRow = (item: NewSupplierItem, key: string) => {
+    const newItemKey = getNewItemKey(item);
+    const qty = newItemQtyOverrides[newItemKey] ?? 0;
+    const isAsbis = isAsbisSupplier(item.supplierName);
+    const isOutOfStock = item.stockQty === 0;
+    const pending = getPendingStatus?.(item.sku, item.sku);
+
+    return (
+      <Table.Row
+        key={key}
+        className="border-l-4 border-l-emerald-500 bg-emerald-50/20 hover:bg-emerald-50/40 dark:border-l-emerald-500 dark:bg-emerald-950/15 dark:hover:bg-emerald-950/30"
+      >
+        <Table.Cell className="whitespace-nowrap font-mono text-xs font-medium text-gray-900 dark:text-neutral-100">
+          {item.sku}
+        </Table.Cell>
+        <Table.Cell className="min-w-[220px] whitespace-normal text-sm text-gray-800 dark:text-neutral-200">
+          <div>
+            {item.url ? (
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-blue-600 hover:underline dark:text-blue-400"
+              >
+                {item.description} ↗
+              </a>
+            ) : (
+              item.description
+            )}
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+              New item
+            </span>
+            <PendingOrderBadges pending={pending} compact />
+            {isOutOfStock && (
+              <span className="inline-flex shrink-0 items-center rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800 dark:bg-red-950/70 dark:text-red-300">
+                Out of stock at supplier
+              </span>
+            )}
+            {item.eta && (
+              <span className="inline-flex shrink-0 items-center rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700 dark:bg-neutral-900 dark:text-neutral-300">
+                ETA: {item.eta}
+              </span>
+            )}
+          </div>
+        </Table.Cell>
+        <Table.Cell className="whitespace-nowrap text-right">
+          <div className="flex flex-col items-end">
+            <input
+              type="number"
+              min={0}
+              step={1}
+              aria-label={`Order quantity for new item ${item.sku}`}
+              value={qty}
+              onChange={(e) => {
+                const parsed = parseInt(e.target.value, 10);
+                onNewItemQtyChange?.(
+                  newItemKey,
+                  Number.isNaN(parsed) ? 0 : Math.max(0, parsed)
+                );
+              }}
+              className="w-20 rounded-lg border border-gray-300 bg-gray-50 px-2 py-1 text-right text-sm font-medium text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
+            />
+            {isAsbis && item.stockQty === null && (
+              <div
+                className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400"
+                title="We do not have live stock or prices for Asbis. Please check with Asbis before ordering."
+              >
+                Check Asbis stock &amp; price
+              </div>
+            )}
+          </div>
+        </Table.Cell>
+        <Table.Cell
+          className="whitespace-nowrap text-right"
+          title={item.stockBreakdown ?? undefined}
+        >
+          {item.stockQty === null ? (
+            <Badge color="gray" className="inline-flex">
+              N/A
+            </Badge>
+          ) : (
+            <Badge
+              color={getStockBadgeColor(item.stockQty)}
+              className="inline-flex"
+            >
+              Sup: {formatNumber(item.stockQty)}
+            </Badge>
+          )}
+          {item.stockBreakdown && (
+            <div className="mt-0.5 text-[10px] text-gray-500 dark:text-neutral-400">
+              {item.stockBreakdown}
+            </div>
+          )}
+        </Table.Cell>
+        <Table.Cell className="whitespace-nowrap text-right text-xs text-gray-400 dark:text-neutral-600">
+          —
+        </Table.Cell>
+        <Table.Cell className="whitespace-nowrap text-xs text-gray-400 dark:text-neutral-600">
+          —
+        </Table.Cell>
+        <Table.Cell className="whitespace-nowrap text-sm font-medium text-gray-800 dark:text-neutral-200">
+          {item.supplierName}
+        </Table.Cell>
+        <Table.Cell className="whitespace-nowrap">
+          {item.category ? (
+            <Badge
+              color="gray"
+              className="inline-flex max-w-[140px] truncate"
+              title={item.category}
+            >
+              <span className="truncate">{item.category}</span>
+            </Badge>
+          ) : (
+            <span className="text-xs text-gray-400 dark:text-neutral-600">—</span>
+          )}
+        </Table.Cell>
+        <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-gray-800 dark:text-neutral-200">
+          {item.price !== null ? item.price.toFixed(2) : "—"}
+        </Table.Cell>
+        <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-gray-400 dark:text-neutral-600">
+          —
+        </Table.Cell>
+        <Table.Cell className="whitespace-nowrap text-xs text-gray-400 dark:text-neutral-600">
+          —
+        </Table.Cell>
+        <Table.Cell className="whitespace-nowrap text-xs text-gray-400 dark:text-neutral-600">
+          —
+        </Table.Cell>
+        <Table.Cell className="whitespace-nowrap align-middle">
+          {onAddToCart && (
+            <div className="flex items-center justify-start">
+              <CartActionButton
+                label="Add to Cart"
+                title={
+                  qty > 0
+                    ? `Add ${qty} unit(s) of ${item.sku} to cart`
+                    : "Set quantity above 0 to add to cart"
+                }
+                disabled={qty <= 0}
+                onClick={() =>
+                  onAddToCart([buildCartItemFromNewSupplierItem(item, qty)])
+                }
+              />
+            </div>
+          )}
+        </Table.Cell>
+      </Table.Row>
+    );
+  };
+
   return (
     <div className="space-y-4">
+      {(searchingNewItems || newSupplierItems.length > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
+          <div className="flex items-center gap-2">
+            {searchingNewItems ? (
+              <>
+                <Spinner size="xs" />
+                <span>Searching supplier XML feeds for new items...</span>
+              </>
+            ) : (
+              <span>
+                Including <strong>{newSupplierItems.length}</strong> new supplier{" "}
+                {newSupplierItems.length === 1 ? "item" : "items"} not in local stock file
+                {newSupplierTruncated
+                  ? ` (showing top ${newSupplierItems.length} of ${newSupplierTotal} — refine search to narrow)`
+                  : ""}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
       <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-black">
         <Table hoverable>
           <Table.Head>
@@ -719,11 +918,16 @@ export function StockTable({
             {pageEntries.length === 0 ? (
               <Table.Row>
                 <Table.Cell colSpan={HEADERS.length} className="py-8 text-center text-gray-500 dark:text-neutral-400">
-                  No stock items match the current filters.
+                  {searchingNewItems
+                    ? "Searching supplier XML feeds..."
+                    : "No stock items match the current filters."}
                 </Table.Cell>
               </Table.Row>
             ) : (
               pageEntries.map((entry) => {
+                if (entry.kind === "new-item") {
+                  return renderNewItemRow(entry.item, entry.key);
+                }
                 if (entry.kind === "single") {
                   return renderItemRow(entry.item, {
                     rowClassName: "bg-white dark:bg-black",
@@ -892,7 +1096,7 @@ export function StockTable({
 
       <PaginationBar
         totalEntries={entries.length}
-        totalItems={items.length}
+        totalItems={items.length + newSupplierItems.length}
         groupSimilar={groupSimilar}
         page={safePage}
         pageSize={pageSize}

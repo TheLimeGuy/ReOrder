@@ -77,7 +77,7 @@ export function CheckoutPage({
     }
 
     const overItems: CartItem[] = cart.items.filter(
-      (it) => it.orderedQty > it.calculatedRecommendedQty
+      (it) => !it.isNewItem && it.orderedQty > it.calculatedRecommendedQty
     );
 
     return { omitted, overItems };
@@ -320,6 +320,13 @@ export function CheckoutPage({
                       <tr key={item.id} className="hover:bg-gray-50/70 dark:hover:bg-neutral-900/40">
                         <td className="whitespace-nowrap px-4 py-2 font-mono font-semibold text-gray-900 dark:text-neutral-100">
                           {item.sku}
+                          {item.isNewItem && (
+                            <div className="mt-0.5">
+                              <span className="inline-flex items-center rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                                New item
+                              </span>
+                            </div>
+                          )}
                           {item.isAlternative && (
                             <div className="text-[10px] font-normal text-teal-700 dark:text-teal-400">
                               Alt for {item.sourceItemNo}
@@ -351,7 +358,7 @@ export function CheckoutPage({
                           </div>
                         </td>
                         <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-gray-500">
-                          {item.calculatedRecommendedQty}
+                          {item.isNewItem ? "—" : item.calculatedRecommendedQty}
                         </td>
                         <td className="whitespace-nowrap px-4 py-2 text-right">
                           <div className="inline-flex justify-end">

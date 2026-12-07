@@ -3,6 +3,7 @@ export const QTY_OVERRIDES_STORAGE_KEY = "reorder-qty-overrides";
 export interface QtyOverridesPayload {
   recommended: Record<string, number>;
   alt: Record<string, number>;
+  newItem: Record<string, number>;
 }
 
 function sanitizeQtyMap(raw: unknown): Record<string, number> {
@@ -31,40 +32,43 @@ function sanitizeQtyMap(raw: unknown): Record<string, number> {
 export function loadQtyOverrides(): QtyOverridesPayload {
   try {
     const raw = localStorage.getItem(QTY_OVERRIDES_STORAGE_KEY);
-    if (!raw) return { recommended: {}, alt: {} };
+    if (!raw) return { recommended: {}, alt: {}, newItem: {} };
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return { recommended: {}, alt: {} };
+      return { recommended: {}, alt: {}, newItem: {} };
     }
     const obj = parsed as Record<string, unknown>;
     return {
       recommended: sanitizeQtyMap(obj.recommended),
       alt: sanitizeQtyMap(obj.alt),
+      newItem: sanitizeQtyMap(obj.newItem),
     };
   } catch {
-    return { recommended: {}, alt: {} };
+    return { recommended: {}, alt: {}, newItem: {} };
   }
 }
 
 /**
- * Persist Recommended Qty and alternative qty overrides to localStorage.
- * Removes the storage key when both maps are empty.
+ * Persist Recommended Qty, alternative qty, and new-item qty overrides to localStorage.
+ * Removes the storage key when all maps are empty.
  */
 export function saveQtyOverrides(
   recommended: Record<string, number>,
-  alt: Record<string, number>
+  alt: Record<string, number>,
+  newItem: Record<string, number> = {}
 ): void {
   try {
     if (
       Object.keys(recommended).length === 0 &&
-      Object.keys(alt).length === 0
+      Object.keys(alt).length === 0 &&
+      Object.keys(newItem).length === 0
     ) {
       localStorage.removeItem(QTY_OVERRIDES_STORAGE_KEY);
       return;
     }
     localStorage.setItem(
       QTY_OVERRIDES_STORAGE_KEY,
-      JSON.stringify({ recommended, alt })
+      JSON.stringify({ recommended, alt, newItem })
     );
   } catch {
     // Ignore storage quota or access errors

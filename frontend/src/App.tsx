@@ -40,10 +40,12 @@ import {
 import {
   AnalyzeResponse,
   GroupPlacement,
+  NewSupplierItem,
   PageSizeOption,
   SortDirection,
   SortKey,
   SupplierMatch,
+  XmlSearchResponse,
 } from "./types/stock";
 
 function isPrimarySupplierMatch(
@@ -138,6 +140,15 @@ export default function App() {
   >(() => initialQtyOverrides.alt);
   const altQtyOverridesRef = useRef(altQtyOverrides);
   altQtyOverridesRef.current = altQtyOverrides;
+  const [newItemQtyOverrides, setNewItemQtyOverrides] = useState<
+    Record<string, number>
+  >(() => initialQtyOverrides.newItem);
+  const newItemQtyOverridesRef = useRef(newItemQtyOverrides);
+  newItemQtyOverridesRef.current = newItemQtyOverrides;
+  const [newSupplierItems, setNewSupplierItems] = useState<NewSupplierItem[]>([]);
+  const [newSupplierTotal, setNewSupplierTotal] = useState(0);
+  const [newSupplierTruncated, setNewSupplierTruncated] = useState(false);
+  const [searchingNewItems, setSearchingNewItems] = useState(false);
   const [supplierOverrides, setSupplierOverrides] = useState<
     Record<string, string>
   >({});
@@ -150,14 +161,17 @@ export default function App() {
 
   const [sortKey, setSortKey] = useState<SortKey>("averageSales");
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
+  const [hasExplicitSort, setHasExplicitSort] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(50);
 
   const resetAllQuantitiesAndView = useCallback((scrollWindowTop = true) => {
     recommendedQtyOverridesRef.current = {};
     altQtyOverridesRef.current = {};
+    newItemQtyOverridesRef.current = {};
     setRecommendedQtyOverrides({});
     setAltQtyOverrides({});
+    setNewItemQtyOverrides({});
     clearQtyOverrides();
     setResetVersion((v) => v + 1);
     setPage(1);
@@ -266,8 +280,90 @@ export default function App() {
   }, [fetchStockData, needsOrderOnly, coverMonths, syncEpochFromResponse]);
 
   useEffect(() => {
-    saveQtyOverrides(recommendedQtyOverrides, altQtyOverrides);
-  }, [recommendedQtyOverrides, altQtyOverrides]);
+    saveQtyOverrides(
+      recommendedQtyOverrides,
+      altQtyOverrides,
+      newItemQtyOverrides
+    );
+  }, [recommendedQtyOverrides, altQtyOverrides, newItemQtyOverrides]);
+
+  useEffect(() => {
+    const trimmed = search.trim();
+    const hasFeeds = (data?.loadedFeeds?.length ?? 0) > 0;
+    if (trimmed.length < 2 || !hasFeeds || selectedCategories.length > 0) {
+      setNewSupplierItems([]);
+      setNewSupplierTotal(0);
+      setNewSupplierTruncated(false);
+      setSearchingNewItems(false);
+      return;
+    }
+
+    const backendSortKey =
+      hasExplicitSort &&
+      ["cost", "inStock", "itemNo", "description", "supplier", "cat"].includes(
+        sortKey
+      )
+        ? sortKey
+        : null;
+
+    const controller = new AbortController();
+    setSearchingNewItems(true);
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({
+        q: trimmed,
+        limit: "50",
+      });
+      if (backendSortKey) {
+        params.set("sort_key", backendSortKey);
+        params.set("sort_dir", sortDir);
+      }
+      for (const sup of selectedSuppliers) {
+        if (sup.trim()) {
+          params.append("suppliers", sup);
+        }
+      }
+      fetch(`/api/xml/search?${params.toString()}`, {
+        credentials: "same-origin",
+        signal: controller.signal,
+      })
+        .then(async (res) => {
+          if (!res.ok) {
+            throw new Error(`Search failed (${res.status})`);
+          }
+          const json: XmlSearchResponse = await res.json();
+          setNewSupplierItems(json.items);
+          setNewSupplierTotal(json.totalMatches);
+          setNewSupplierTruncated(json.truncated);
+        })
+        .catch((err) => {
+          if (err instanceof DOMException && err.name === "AbortError") {
+            return;
+          }
+          setNewSupplierItems([]);
+          setNewSupplierTotal(0);
+          setNewSupplierTruncated(false);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setSearchingNewItems(false);
+          }
+        });
+    }, 200);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    search,
+    selectedSuppliers,
+    selectedCategories,
+    data?.loadedFeeds,
+    data?.datasetEpoch,
+    hasExplicitSort,
+    sortKey,
+    sortDir,
+  ]);
 
   useEffect(() => {
     if (uploadedFile || !data) return;
@@ -404,7 +500,7 @@ export default function App() {
 
     const qtyOverrides = recommendedQtyOverridesRef.current;
     return rows.sort((a, b) => {
-      if (q) {
+      if (q && !hasExplicitSort) {
         const sA = scoreMap.get(a.itemNo) ?? 0;
         const sB = scoreMap.get(b.itemNo) ?? 0;
         if (sB !== sA) return sB - sA;
@@ -421,12 +517,21 @@ export default function App() {
       if (sortKey === "lastPurchased" || sortKey === "lastSold") {
         const timeA = parseDate(String(valA ?? ""))?.getTime() ?? null;
         const timeB = parseDate(String(valB ?? ""))?.getTime() ?? null;
-        if (timeA === null && timeB === null) return 0;
+        if (timeA === null && timeB === null) {
+          if (q && hasExplicitSort) {
+            return (scoreMap.get(b.itemNo) ?? 0) - (scoreMap.get(a.itemNo) ?? 0);
+          }
+          return 0;
+        }
         // Keep empty/missing/unparseable dates at the end regardless of sort direction
         if (timeA === null) return 1;
         if (timeB === null) return -1;
         const cmp = timeA - timeB;
-        return sortDir === "asc" ? cmp : -cmp;
+        if (cmp !== 0) return sortDir === "asc" ? cmp : -cmp;
+        if (q && hasExplicitSort) {
+          return (scoreMap.get(b.itemNo) ?? 0) - (scoreMap.get(a.itemNo) ?? 0);
+        }
+        return 0;
       }
 
       let cmp = 0;
@@ -435,7 +540,11 @@ export default function App() {
       } else {
         cmp = String(valA).localeCompare(String(valB));
       }
-      return sortDir === "asc" ? cmp : -cmp;
+      if (cmp !== 0) return sortDir === "asc" ? cmp : -cmp;
+      if (q && hasExplicitSort) {
+        return (scoreMap.get(b.itemNo) ?? 0) - (scoreMap.get(a.itemNo) ?? 0);
+      }
+      return 0;
     });
   }, [
     data,
@@ -446,6 +555,7 @@ export default function App() {
     supplierOverrides,
     sortKey,
     sortDir,
+    hasExplicitSort,
     resetVersion,
   ]);
 
@@ -560,6 +670,8 @@ export default function App() {
   };
 
   const handleSort = (key: SortKey) => {
+    setHasExplicitSort(true);
+    setPage(1);
     if (key === sortKey) {
       setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
     } else {
@@ -603,11 +715,25 @@ export default function App() {
   const handleConfirmResetQuantities = () => {
     recommendedQtyOverridesRef.current = {};
     altQtyOverridesRef.current = {};
+    newItemQtyOverridesRef.current = {};
     setRecommendedQtyOverrides({});
     setAltQtyOverrides({});
+    setNewItemQtyOverrides({});
     clearQtyOverrides();
     setResetVersion((v) => v + 1);
     setResetModalOpen(false);
+  };
+
+  const handleNewItemQtyChange = (newItemKey: string, qty: number) => {
+    setNewItemQtyOverrides((prev) => {
+      if (qty <= 0) {
+        if (!(newItemKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[newItemKey];
+        return next;
+      }
+      return { ...prev, [newItemKey]: qty };
+    });
   };
 
   const handleSupplierChange = (itemNo: string, supplier: string | null) => {
@@ -723,7 +849,9 @@ export default function App() {
 
   const itemOverrideCount = Object.keys(recommendedQtyOverrides).length;
   const altOverrideCount = Object.keys(altQtyOverrides).length;
-  const totalOverrideCount = itemOverrideCount + altOverrideCount;
+  const newItemOverrideCount = Object.keys(newItemQtyOverrides).length;
+  const totalOverrideCount =
+    itemOverrideCount + altOverrideCount + newItemOverrideCount;
 
   const activeFilterCount =
     selectedSuppliers.length +
@@ -928,6 +1056,13 @@ export default function App() {
                 onActiveEntryChange={reportPosition}
                 getPendingStatus={getPendingStatus}
                 onAddToCart={handleRequestAddToCart}
+                newSupplierItems={newSupplierItems}
+                newSupplierTotal={newSupplierTotal}
+                newSupplierTruncated={newSupplierTruncated}
+                searchingNewItems={searchingNewItems}
+                newItemQtyOverrides={newItemQtyOverrides}
+                onNewItemQtyChange={handleNewItemQtyChange}
+                hasExplicitSort={hasExplicitSort}
               />
             ) : (
               <StockTable
@@ -973,6 +1108,13 @@ export default function App() {
                 onToggleExpandAll={handleToggleExpandAll}
                 getPendingStatus={getPendingStatus}
                 onAddToCart={handleRequestAddToCart}
+                newSupplierItems={newSupplierItems}
+                newSupplierTotal={newSupplierTotal}
+                newSupplierTruncated={newSupplierTruncated}
+                searchingNewItems={searchingNewItems}
+                newItemQtyOverrides={newItemQtyOverrides}
+                onNewItemQtyChange={handleNewItemQtyChange}
+                hasExplicitSort={hasExplicitSort}
               />
             )
           }
@@ -1097,6 +1239,7 @@ export default function App() {
         onConfirm={handleConfirmResetQuantities}
         itemOverrideCount={itemOverrideCount}
         altOverrideCount={altOverrideCount}
+        newItemOverrideCount={newItemOverrideCount}
       />
 
       {!isMobileFeedLayout && showScrollTop && (

@@ -79,6 +79,14 @@ def init_db() -> None:
         if "po_number" not in cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE order_tickets ADD COLUMN po_number VARCHAR(64)"))
+    for tbl in ("cart_items", "order_ticket_items"):
+        if inspector.has_table(tbl):
+            cols = {c["name"] for c in inspector.get_columns(tbl)}
+            if "is_new_item" not in cols:
+                with engine.begin() as conn:
+                    conn.execute(
+                        text(f"ALTER TABLE {tbl} ADD COLUMN is_new_item BOOLEAN NOT NULL DEFAULT 0")
+                    )
     _initialized = True
 
 

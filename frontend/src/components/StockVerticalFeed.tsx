@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { TableEntry } from "../lib/stockViewHelpers";
+import { getNewItemKey, TableEntry } from "../lib/stockViewHelpers";
 import { AddToCartItemInput, ItemPendingStatus } from "../types/orders";
 import { DevicePosition } from "../types/stock";
 import { ImageLightbox, LightboxItem } from "./ImageLightbox";
+import { NewSupplierItemCard } from "./NewSupplierItemCard";
 import { StockDeckCard } from "./StockDeckCard";
 
 interface StockVerticalFeedProps {
@@ -28,11 +29,17 @@ interface StockVerticalFeedProps {
   onActiveEntryChange?: (entryKey: string, itemNo: string) => void;
   getPendingStatus?: (itemNo: string, sku?: string) => ItemPendingStatus;
   onAddToCart?: (items: AddToCartItemInput[]) => void;
+  newItemQtyOverrides?: Record<string, number>;
+  onNewItemQtyChange?: (newItemKey: string, qty: number) => void;
+  searchingNewItems?: boolean;
 }
 
 function getEntryMeta(entry: TableEntry): { entryKey: string; itemNo: string } {
   if (entry.kind === "group") {
     return { entryKey: entry.groupId, itemNo: entry.primary.itemNo };
+  }
+  if (entry.kind === "new-item") {
+    return { entryKey: entry.key, itemNo: entry.item.sku };
   }
   return { entryKey: entry.item.itemNo, itemNo: entry.item.itemNo };
 }
@@ -56,6 +63,9 @@ export function StockVerticalFeed({
   onActiveEntryChange,
   getPendingStatus,
   onAddToCart,
+  newItemQtyOverrides = {},
+  onNewItemQtyChange,
+  searchingNewItems = false,
 }: StockVerticalFeedProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -95,6 +105,12 @@ export function StockVerticalFeed({
         return (
           entry.groupId === savedPosition.entryKey ||
           entry.members.some((m) => m.itemNo === savedPosition.itemNo)
+        );
+      }
+      if (entry.kind === "new-item") {
+        return (
+          entry.key === savedPosition.entryKey ||
+          entry.item.sku === savedPosition.itemNo
         );
       }
       return (
@@ -172,7 +188,9 @@ export function StockVerticalFeed({
   if (entries.length === 0) {
     return (
       <div className="rounded-lg border border-gray-200 bg-white py-10 text-center text-sm text-gray-500 shadow-sm dark:border-neutral-800 dark:bg-black dark:text-neutral-400">
-        No stock items match the current filters.
+        {searchingNewItems
+          ? "Searching supplier XML feeds..."
+          : "No stock items match the current filters."}
       </div>
     );
   }
@@ -193,21 +211,33 @@ export function StockVerticalFeed({
               className="flex h-full w-full snap-start snap-always flex-col justify-center py-1"
             >
               {isRendered ? (
-                <StockDeckCard
-                  entry={entry}
-                  hasSupplierFeeds={hasSupplierFeeds}
-                  altQtyOverrides={altQtyOverrides}
-                  periodLabels={periodLabels}
-                  supplierOptions={supplierOptions}
-                  onRecommendedQtyChange={onRecommendedQtyChange}
-                  onAltRecommendedQtyChange={onAltRecommendedQtyChange}
-                  onSupplierChange={onSupplierChange}
-                  onSplitItem={onSplitItem}
-                  onOpenLightbox={setLightboxItem}
-                  getPendingStatus={getPendingStatus}
-                  onAddToCart={onAddToCart}
-                  compactForFeed
-                />
+                entry.kind === "new-item" ? (
+                  <NewSupplierItemCard
+                    item={entry.item}
+                    qty={newItemQtyOverrides[getNewItemKey(entry.item)] ?? 0}
+                    onQtyChange={(k, q) => onNewItemQtyChange?.(k, q)}
+                    onOpenLightbox={setLightboxItem}
+                    getPendingStatus={getPendingStatus}
+                    onAddToCart={onAddToCart}
+                    compactForFeed
+                  />
+                ) : (
+                  <StockDeckCard
+                    entry={entry}
+                    hasSupplierFeeds={hasSupplierFeeds}
+                    altQtyOverrides={altQtyOverrides}
+                    periodLabels={periodLabels}
+                    supplierOptions={supplierOptions}
+                    onRecommendedQtyChange={onRecommendedQtyChange}
+                    onAltRecommendedQtyChange={onAltRecommendedQtyChange}
+                    onSupplierChange={onSupplierChange}
+                    onSplitItem={onSplitItem}
+                    onOpenLightbox={setLightboxItem}
+                    getPendingStatus={getPendingStatus}
+                    onAddToCart={onAddToCart}
+                    compactForFeed
+                  />
+                )
               ) : (
                 <div className="h-full w-full rounded-xl border border-gray-100 bg-white/40 dark:border-neutral-900 dark:bg-neutral-950/40" />
               )}

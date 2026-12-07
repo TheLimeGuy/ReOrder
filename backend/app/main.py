@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -15,11 +17,19 @@ from sqlalchemy.orm import Session
 from app import order_service
 from app.db import get_db, init_db
 from app.description_matcher import (
+    DICTIONARY_PATH,
+    CatalogMatchContext,
     load_dictionary,
     match_catalog_to_supplier_items,
     save_dictionary,
+    search_unmatched_supplier_items,
 )
-from app.reorder import analyze_stock, export_reorder_zip, load_stock_dataframe
+from app.reorder import (
+    _normalize_supplier_for_export,
+    analyze_stock,
+    export_reorder_zip,
+    load_stock_dataframe,
+)
 from app.session_store import DEVICE_COOKIE_NAME, session_store
 from app.xml_feeds import xml_registry
 
@@ -42,6 +52,61 @@ app.add_middleware(
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_STOCK_FILE = PROJECT_ROOT / "STOCKLEVELINFO.TXT"
+
+_catalog_ctx_lock = threading.RLock()
+_catalog_ctx_cache: tuple[Any, CatalogMatchContext] | None = None
+
+
+def _get_catalog_match_context() -> CatalogMatchContext:
+    global _catalog_ctx_cache
+    raw = session_store.active_stock_bytes
+    if raw is not None:
+        stock_sig: Any = (
+            "active",
+            session_store.dataset_epoch,
+            session_store.active_stock_filename,
+            hashlib.sha1(raw).hexdigest(),
+        )
+    elif DEFAULT_STOCK_FILE.exists():
+        stat = DEFAULT_STOCK_FILE.stat()
+        stock_sig = ("default", stat.st_mtime_ns, stat.st_size)
+    else:
+        stock_sig = ("missing",)
+
+    dict_sig = (
+        hashlib.sha1(DICTIONARY_PATH.read_bytes()).hexdigest()
+        if DICTIONARY_PATH.exists()
+        else "none"
+    )
+    cache_key = (stock_sig, dict_sig)
+
+    with _catalog_ctx_lock:
+        if _catalog_ctx_cache is not None and _catalog_ctx_cache[0] == cache_key:
+            return _catalog_ctx_cache[1]
+
+    stock_bytes = raw
+    if stock_bytes is None and DEFAULT_STOCK_FILE.exists():
+        stock_bytes = DEFAULT_STOCK_FILE.read_bytes()
+
+    catalog_items: list[dict[str, Any]] = []
+    if stock_bytes:
+        df = load_stock_dataframe(stock_bytes)
+        for row in df.to_dict(orient="records"):
+            catalog_items.append(
+                {
+                    "itemNo": row["ITEMNO"],
+                    "description": row["DESCRIPTION"],
+                    "cat": str(row["CAT"]).strip() or "—",
+                    "supplier": str(row["SUPPLIER"]).strip() or "—",
+                    "cost": round(float(row["COST"]), 2),
+                }
+            )
+
+    config = load_dictionary()
+    ctx = CatalogMatchContext(catalog_items, config)
+    with _catalog_ctx_lock:
+        _catalog_ctx_cache = (cache_key, ctx)
+    return ctx
 
 
 def _attach_xml_matches(result: dict[str, Any], include_xml: bool = True) -> dict[str, Any]:
@@ -233,6 +298,40 @@ async def stream_events(request: Request) -> StreamingResponse:
 @app.get("/api/xml/status")
 def xml_status() -> dict[str, Any]:
     return {"feeds": xml_registry.sync_local_directory(PROJECT_ROOT)}
+
+
+@app.get("/api/xml/search")
+def xml_search(
+    q: str = Query(default=""),
+    suppliers: list[str] | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    sort_key: str | None = Query(default=None),
+    sort_dir: str = Query(default="desc"),
+) -> dict[str, Any]:
+    xml_registry.sync_local_directory(PROJECT_ROOT)
+    if len(q.strip()) < 2:
+        return {"items": [], "totalMatches": 0, "truncated": False}
+
+    allowed_supplier_keys: set[str] | None = None
+    if suppliers:
+        keys = {
+            _normalize_supplier_for_export(s)[0]
+            for s in suppliers
+            if s and s.strip()
+        }
+        if keys:
+            allowed_supplier_keys = keys
+
+    ctx = _get_catalog_match_context()
+    return search_unmatched_supplier_items(
+        q,
+        xml_registry.all_items(),
+        ctx,
+        allowed_supplier_keys=allowed_supplier_keys,
+        limit=limit,
+        sort_key=sort_key,
+        sort_dir=sort_dir,
+    )
 
 
 @app.post("/api/xml/upload")

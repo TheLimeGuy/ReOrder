@@ -7,6 +7,7 @@ interface ResetQuantitiesModalProps {
   onConfirm: () => void;
   itemOverrideCount: number;
   altOverrideCount: number;
+  newItemOverrideCount?: number;
 }
 
 /**
@@ -19,6 +20,7 @@ export function ResetQuantitiesModal({
   onConfirm,
   itemOverrideCount,
   altOverrideCount,
+  newItemOverrideCount = 0,
 }: ResetQuantitiesModalProps) {
   const [confirmText, setConfirmText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -49,8 +51,18 @@ export function ResetQuantitiesModal({
               This will revert all manually edited quantities back to system-calculated defaults.
             </p>
             <p className="mt-1 text-xs text-red-800 dark:text-red-300">
-              {itemOverrideCount} item {itemOverrideCount === 1 ? "override" : "overrides"} and{" "}
-              {altOverrideCount} alternative {altOverrideCount === 1 ? "override" : "overrides"} will be cleared from your saved browser storage.
+              {itemOverrideCount} item {itemOverrideCount === 1 ? "override" : "overrides"}
+              {newItemOverrideCount > 0 ? (
+                <>
+                  , {altOverrideCount} alternative {altOverrideCount === 1 ? "override" : "overrides"}, and{" "}
+                  {newItemOverrideCount} new-item {newItemOverrideCount === 1 ? "override" : "overrides"}
+                </>
+              ) : (
+                <>
+                  {" "}and {altOverrideCount} alternative {altOverrideCount === 1 ? "override" : "overrides"}
+                </>
+              )}{" "}
+              will be cleared from your saved browser storage.
             </p>
           </div>
 
