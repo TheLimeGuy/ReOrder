@@ -332,3 +332,54 @@ def test_cart_survives_dataset_reset_action_readd_and_sse_broadcast() -> None:
         assert len(client.get("/api/orders").json()["actionRequired"]) == 0
     finally:
         session_store.unsubscribe(queue)
+
+
+def test_new_supplier_item_cart_checkout_and_po_export() -> None:
+    client = TestClient(app)
+
+    new_item = {
+        "itemNo": "NEW-SKU-42",
+        "sku": "NEW-SKU-42",
+        "sourceItemNo": None,
+        "isAlternative": False,
+        "isNewItem": True,
+        "groupId": None,
+        "description": "Brand New Supplier Product",
+        "supplierRaw": "Syntech",
+        "cat": "Networking",
+        "unitPrice": 499.5,
+        "inStock": 0.0,
+        "averageSales": 0.0,
+        "monthlySales": [],
+        "outlierIndices": [],
+        "margin": 0.0,
+        "lastPurchased": "",
+        "lastSold": "",
+        "imageUrl": "https://example.com/new42.jpg",
+        "orderedQty": 6,
+        "calculatedRecommendedQty": 0,
+    }
+    res = client.post(
+        "/api/cart/items",
+        json={"items": [_sample_item("REG-1", "SYNTECH DISTRIBUTION", qty=2, rec_qty=2, unit_price=100.0), new_item]},
+    )
+    assert res.status_code == 200
+    cart = res.json()["cart"]
+    assert len(cart["suppliers"]) == 1
+    assert cart["suppliers"][0]["supplierKey"] == "syntech"
+    assert cart["suppliers"][0]["overRecommendedCount"] == 0
+    new_cart_line = next(it for it in cart["items"] if it["sku"] == "NEW-SKU-42")
+    assert new_cart_line["isNewItem"] is True
+    assert new_cart_line["isOverRecommended"] is False
+
+    co = client.post("/api/cart/checkout/syntech")
+    assert co.status_code == 200
+    ticket = co.json()["ticket"]
+    assert ticket["hasOverRecommended"] is False
+    new_ticket_line = next(it for it in ticket["items"] if it["sku"] == "NEW-SKU-42")
+    assert new_ticket_line["isNewItem"] is True
+    assert new_ticket_line["isOverRecommended"] is False
+
+    po_csv = client.get(f"/api/orders/{ticket['id']}/export-po")
+    assert po_csv.status_code == 200
+    assert "NEW-SKU-42,6,499.5" in po_csv.text

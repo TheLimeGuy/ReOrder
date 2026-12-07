@@ -51,6 +51,7 @@ export interface CartItem {
   sku: string;
   sourceItemNo: string | null;
   isAlternative: boolean;
+  isNewItem?: boolean;
   groupId: string | null;
   description: string;
   supplierRaw: string;
@@ -138,6 +139,7 @@ export interface OrderTicketItem {
   sku: string;
   sourceItemNo: string | null;
   isAlternative: boolean;
+  isNewItem?: boolean;
   groupId: string | null;
   description: string;
   supplierRaw: string;
@@ -248,6 +250,7 @@ export interface AddToCartItemInput {
   sku: string;
   sourceItemNo?: string | null;
   isAlternative?: boolean;
+  isNewItem?: boolean;
   groupId?: string | null;
   description: string;
   supplierRaw: string;

@@ -1,11 +1,15 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { Spinner } from "flowbite-react";
 import {
   buildTableEntries,
+  getNewItemKey,
+  mergeAndSortEntries,
   StockViewProps,
 } from "../lib/stockViewHelpers";
 import { DevicePosition } from "../types/stock";
 import { CardToolbar } from "./CardToolbar";
 import { ImageLightbox, LightboxItem } from "./ImageLightbox";
+import { NewSupplierItemCard } from "./NewSupplierItemCard";
 import { PaginationBar } from "./PaginationBar";
 import { StockDeckCard } from "./StockDeckCard";
 import { StockVerticalFeed } from "./StockVerticalFeed";
@@ -48,14 +52,36 @@ export function StockCardGrid({
   onActiveEntryChange,
   getPendingStatus,
   onAddToCart,
+  newSupplierItems = [],
+  newSupplierTotal = 0,
+  newSupplierTruncated = false,
+  searchingNewItems = false,
+  newItemQtyOverrides = {},
+  onNewItemQtyChange,
+  hasExplicitSort = false,
 }: StockCardGridProps) {
   const [lightboxItem, setLightboxItem] = useState<LightboxItem | null>(null);
   const baseSupplierOptions = supplierOptions ?? suppliers;
+  const newItemQtyOverridesRef = useRef(newItemQtyOverrides);
+  newItemQtyOverridesRef.current = newItemQtyOverrides;
 
-  const entries = useMemo(
-    () => buildTableEntries(items, groupSimilar, groupPlacement),
-    [items, groupSimilar, groupPlacement]
-  );
+  const entries = useMemo(() => {
+    const base = buildTableEntries(items, groupSimilar, groupPlacement);
+    return mergeAndSortEntries(base, newSupplierItems, {
+      hasExplicitSort,
+      sortKey,
+      sortDir,
+      newItemQtyOverrides: newItemQtyOverridesRef.current,
+    });
+  }, [
+    items,
+    groupSimilar,
+    groupPlacement,
+    newSupplierItems,
+    hasExplicitSort,
+    sortKey,
+    sortDir,
+  ]);
 
   if (isMobile) {
     return (
@@ -74,6 +100,9 @@ export function StockCardGrid({
         onActiveEntryChange={onActiveEntryChange}
         getPendingStatus={getPendingStatus}
         onAddToCart={onAddToCart}
+        newItemQtyOverrides={newItemQtyOverrides}
+        onNewItemQtyChange={onNewItemQtyChange}
+        searchingNewItems={searchingNewItems}
       />
     );
   }
@@ -107,13 +136,50 @@ export function StockCardGrid({
         />
       </div>
 
+      {(searchingNewItems || newSupplierItems.length > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
+          <div className="flex items-center gap-2">
+            {searchingNewItems ? (
+              <>
+                <Spinner size="xs" />
+                <span>Searching supplier XML feeds for new items...</span>
+              </>
+            ) : (
+              <span>
+                Including <strong>{newSupplierItems.length}</strong> new supplier{" "}
+                {newSupplierItems.length === 1 ? "item" : "items"} not in local stock file
+                {newSupplierTruncated
+                  ? ` (showing top ${newSupplierItems.length} of ${newSupplierTotal} — refine search to narrow)`
+                  : ""}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
       {pageEntries.length === 0 ? (
         <div className="rounded-lg border border-gray-200 bg-white py-10 text-center text-sm text-gray-500 shadow-sm dark:border-neutral-800 dark:bg-black dark:text-neutral-400">
-          No stock items match the current filters.
+          {searchingNewItems
+            ? "Searching supplier XML feeds..."
+            : "No stock items match the current filters."}
         </div>
       ) : (
         <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 sm:gap-x-6 sm:px-2 lg:grid-cols-3 xl:grid-cols-4">
           {pageEntries.map((entry) => {
+            if (entry.kind === "new-item") {
+              const newItemKey = getNewItemKey(entry.item);
+              return (
+                <NewSupplierItemCard
+                  key={entry.key}
+                  item={entry.item}
+                  qty={newItemQtyOverrides[newItemKey] ?? 0}
+                  onQtyChange={(k, q) => onNewItemQtyChange?.(k, q)}
+                  onOpenLightbox={setLightboxItem}
+                  getPendingStatus={getPendingStatus}
+                  onAddToCart={onAddToCart}
+                />
+              );
+            }
             const key =
               entry.kind === "group" ? entry.groupId : entry.item.itemNo;
             return (
@@ -139,7 +205,7 @@ export function StockCardGrid({
 
       <PaginationBar
         totalEntries={entries.length}
-        totalItems={items.length}
+        totalItems={items.length + newSupplierItems.length}
         groupSimilar={groupSimilar}
         page={safePage}
         pageSize={pageSize}

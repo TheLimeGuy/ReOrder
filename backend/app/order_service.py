@@ -131,6 +131,7 @@ def _serialize_cart_item(item: CartItem, duplicate_map: dict[str, list[dict[str,
         "sku": item.sku,
         "sourceItemNo": item.source_item_no,
         "isAlternative": item.is_alternative,
+        "isNewItem": item.is_new_item,
         "groupId": item.group_id,
         "description": item.description,
         "supplierRaw": item.supplier_raw,
@@ -148,7 +149,7 @@ def _serialize_cart_item(item: CartItem, duplicate_map: dict[str, list[dict[str,
         "imageUrl": item.image_url,
         "orderedQty": item.ordered_qty,
         "calculatedRecommendedQty": item.calculated_recommended_qty,
-        "isOverRecommended": item.ordered_qty > item.calculated_recommended_qty,
+        "isOverRecommended": (not item.is_new_item) and (item.ordered_qty > item.calculated_recommended_qty),
         "doubleOrderConfirmed": item.double_order_confirmed,
         "confirmedBy": item.confirmed_by,
         "isSpecialOrder": item.is_special_order,
@@ -209,6 +210,7 @@ def _serialize_ticket_item(
         "sku": item.sku,
         "sourceItemNo": item.source_item_no,
         "isAlternative": item.is_alternative,
+        "isNewItem": item.is_new_item,
         "groupId": item.group_id,
         "description": item.description,
         "supplierRaw": item.supplier_raw,
@@ -228,7 +230,7 @@ def _serialize_ticket_item(
         "receivedQty": item.received_qty,
         "qtyLoweredByQuote": item.qty_lowered_by_quote,
         "calculatedRecommendedQty": item.calculated_recommended_qty,
-        "isOverRecommended": item.current_qty > item.calculated_recommended_qty,
+        "isOverRecommended": (not item.is_new_item) and (item.current_qty > item.calculated_recommended_qty),
         "doubleOrderConfirmed": item.double_order_confirmed,
         "confirmedBy": item.confirmed_by,
         "isSpecialOrder": item.is_special_order,
@@ -466,6 +468,7 @@ def add_cart_items(db: Session, payload_items: list[dict[str, Any]], confirmatio
             raise HTTPException(status_code=400, detail="Item SKU is required")
 
         is_alt = bool(raw.get("isAlternative", False))
+        is_new_item = bool(raw.get("isNewItem", False))
         supplier_raw = str(raw.get("supplierRaw") or raw.get("supplier") or "").strip()
         supplier_key, supplier_display = _normalize_supplier_for_export(supplier_raw)
 
@@ -481,6 +484,7 @@ def add_cart_items(db: Session, payload_items: list[dict[str, Any]], confirmatio
             prev_qty = existing.ordered_qty
             existing.ordered_qty = prev_qty + qty
             existing.unit_price = float(raw.get("unitPrice") if raw.get("unitPrice") is not None else existing.unit_price)
+            existing.is_new_item = existing.is_new_item or is_new_item
             existing.updated_at = now
             if is_confirmed:
                 existing.double_order_confirmed = True
@@ -495,6 +499,7 @@ def add_cart_items(db: Session, payload_items: list[dict[str, Any]], confirmatio
                 sku=sku,
                 source_item_no=raw.get("sourceItemNo"),
                 is_alternative=is_alt,
+                is_new_item=is_new_item,
                 group_id=raw.get("groupId"),
                 description=str(raw.get("description") or ""),
                 supplier_raw=supplier_raw or supplier_display,
@@ -598,6 +603,7 @@ def checkout_supplier(db: Session, supplier_key: str) -> dict[str, Any]:
             sku=row.sku,
             source_item_no=row.source_item_no,
             is_alternative=row.is_alternative,
+            is_new_item=row.is_new_item,
             group_id=row.group_id,
             description=row.description,
             supplier_raw=row.supplier_raw,

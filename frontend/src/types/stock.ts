@@ -14,6 +14,29 @@ export interface SupplierMatch {
   isPrimarySupplier: boolean;
 }
 
+export interface NewSupplierItem {
+  supplierName: string;
+  supplierKey: string;
+  sku: string;
+  vendorCode?: string | null;
+  brand?: string | null;
+  description: string;
+  price: number | null;
+  stockQty: number | null;
+  stockBreakdown: string | null;
+  eta: string | null;
+  url: string | null;
+  imageUrl?: string | null;
+  category?: string | null;
+  matchScore: number;
+}
+
+export interface XmlSearchResponse {
+  items: NewSupplierItem[];
+  totalMatches: number;
+  truncated: boolean;
+}
+
 export interface XmlFeedSummary {
   feedId: string;
   name: string;

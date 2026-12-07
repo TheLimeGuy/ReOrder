@@ -14,7 +14,7 @@ import {
   isAsbisMatch,
   STALE_SOLD_DAYS,
   StockRowItem,
-  TableEntry,
+  CatalogTableEntry,
 } from "../lib/stockViewHelpers";
 import { AddToCartItemInput, ItemPendingStatus } from "../types/orders";
 import { LightboxItem } from "./ImageLightbox";
@@ -27,7 +27,7 @@ import { SalesComparisonChart } from "./SalesComparisonChart";
 import { SupplierAutocompleteInput } from "./SupplierAutocompleteInput";
 
 interface StockDeckCardProps {
-  entry: TableEntry;
+  entry: CatalogTableEntry;
   hasSupplierFeeds: boolean;
   altQtyOverrides: Record<string, number>;
   periodLabels?: string[];

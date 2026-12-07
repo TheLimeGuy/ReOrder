@@ -80,9 +80,16 @@ export function DoubleOrderConfirmModal({
                   className="rounded border border-gray-100 bg-gray-50/70 p-2 text-xs dark:border-neutral-800 dark:bg-neutral-900/60"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono font-semibold text-gray-900 dark:text-neutral-100">
-                      {item.sku}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono font-semibold text-gray-900 dark:text-neutral-100">
+                        {item.sku}
+                      </span>
+                      {item.isNewItem && (
+                        <span className="inline-flex items-center rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                          New item
+                        </span>
+                      )}
+                    </div>
                     <span className="text-gray-500 dark:text-neutral-400">
                       {item.supplierRaw}
                     </span>
@@ -109,7 +116,8 @@ export function DoubleOrderConfirmModal({
                       Adding: +{item.orderedQty}
                     </span>
                     <span className="rounded bg-gray-200 px-1.5 py-0.5 font-semibold text-gray-800 dark:bg-neutral-800 dark:text-neutral-200">
-                      Combined: {totalAfter} (Rec: {item.calculatedRecommendedQty})
+                      Combined: {totalAfter}
+                      {item.isNewItem ? "" : ` (Rec: ${item.calculatedRecommendedQty})`}
                     </span>
                   </div>
                 </div>

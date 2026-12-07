@@ -411,5 +411,14 @@ class XmlFeedRegistry:
     def summaries(self) -> list[dict[str, Any]]:
         return [feed.to_summary() for feed in self._feeds.values()]
 
+    def version_key(self) -> tuple[tuple[str, int | None, int | None, int], ...]:
+        """Return a hashable version signature across all currently loaded feeds."""
+        return tuple(
+            sorted(
+                (feed.feed_id, feed.mtime_ns, feed.size, len(feed.items))
+                for feed in self._feeds.values()
+            )
+        )
+
 
 xml_registry = XmlFeedRegistry()

@@ -42,9 +42,16 @@ export function OrderItemsCardGrid({
             }`}
           >
             <div className="flex h-8 items-center justify-between gap-2 rounded-t-xl border-b border-gray-200 bg-gray-50 px-3 text-[11px] dark:border-neutral-800 dark:bg-neutral-900">
-              <span className="truncate font-mono font-semibold text-gray-800 dark:text-neutral-200">
-                {item.sku}
-              </span>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate font-mono font-semibold text-gray-800 dark:text-neutral-200">
+                  {item.sku}
+                </span>
+                {item.isNewItem && (
+                  <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                    New item
+                  </span>
+                )}
+              </div>
               {showTicketBadge ? (
                 <Link
                   to={`/orders/${item.ticketId}`}
@@ -54,7 +61,7 @@ export function OrderItemsCardGrid({
                 </Link>
               ) : (
                 <span className="text-gray-500 dark:text-neutral-400">
-                  Rec: {item.calculatedRecommendedQty}
+                  {item.isNewItem ? "New" : `Rec: ${item.calculatedRecommendedQty}`}
                 </span>
               )}
             </div>

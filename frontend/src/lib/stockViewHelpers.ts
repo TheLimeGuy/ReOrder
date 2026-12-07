@@ -2,6 +2,7 @@ import { parseDate } from "./dateUtils";
 import { AddToCartItemInput, ItemPendingStatus } from "../types/orders";
 import {
   GroupPlacement,
+  NewSupplierItem,
   PageSizeOption,
   SortDirection,
   SortKey,
@@ -57,9 +58,16 @@ export interface StockViewProps {
   onToggleExpandAll: () => void;
   getPendingStatus?: (itemNo: string, sku?: string) => ItemPendingStatus;
   onAddToCart?: (items: AddToCartItemInput[]) => void;
+  newSupplierItems?: NewSupplierItem[];
+  newSupplierTotal?: number;
+  newSupplierTruncated?: boolean;
+  searchingNewItems?: boolean;
+  newItemQtyOverrides?: Record<string, number>;
+  onNewItemQtyChange?: (newItemKey: string, qty: number) => void;
+  hasExplicitSort?: boolean;
 }
 
-export type TableEntry =
+export type CatalogTableEntry =
   | { kind: "single"; item: StockRowItem }
   | {
       kind: "group";
@@ -72,6 +80,128 @@ export type TableEntry =
       totalStock: number;
       totalAvg: number;
     };
+
+export type TableEntry =
+  | CatalogTableEntry
+  | { kind: "new-item"; key: string; item: NewSupplierItem };
+
+export function getNewItemKey(item: NewSupplierItem): string {
+  return `${item.supplierName}::${item.sku}`;
+}
+
+export function isAsbisSupplier(supplierName: string): boolean {
+  return supplierName.trim().toLowerCase() === "asbis";
+}
+
+export function appendNewSupplierEntries(
+  entries: CatalogTableEntry[],
+  newItems?: NewSupplierItem[]
+): TableEntry[] {
+  if (!newItems || newItems.length === 0) return entries;
+  return [
+    ...entries,
+    ...newItems.map((item) => ({
+      kind: "new-item" as const,
+      key: `new::${getNewItemKey(item)}`,
+      item,
+    })),
+  ];
+}
+
+function getEntrySortValue(
+  entry: TableEntry,
+  sortKey: SortKey,
+  newItemQtyOverrides?: Record<string, number>
+): string | number | null {
+  if (entry.kind === "new-item") {
+    const it = entry.item;
+    switch (sortKey) {
+      case "cost":
+        return it.price;
+      case "inStock":
+        return it.stockQty;
+      case "recommendedQty":
+        return newItemQtyOverrides?.[getNewItemKey(it)] ?? 0;
+      case "itemNo":
+        return it.sku;
+      case "description":
+        return it.description;
+      case "supplier":
+        return it.supplierName;
+      case "cat":
+        return it.category && it.category.trim() ? it.category : null;
+      default:
+        return null;
+    }
+  }
+
+  const item = entry.kind === "group" ? entry.primary : entry.item;
+  switch (sortKey) {
+    case "cost":
+      return item.cost;
+    case "inStock":
+      return entry.kind === "group" ? entry.totalStock : item.inStock;
+    case "recommendedQty":
+      return entry.kind === "group"
+        ? entry.totalRecommended
+        : item.recommendedQty;
+    case "averageSales":
+      return entry.kind === "group" ? entry.totalAvg : item.averageSales;
+    case "itemNo":
+      return item.itemNo;
+    case "description":
+      return item.description;
+    case "supplier":
+      return item.supplier;
+    case "cat":
+      return item.cat === "—" ? null : item.cat;
+    case "margin":
+      return item.margin;
+    case "lastPurchased":
+      return parseDate(item.lastPurchased)?.getTime() ?? null;
+    case "lastSold":
+      return parseDate(item.lastSold)?.getTime() ?? null;
+  }
+}
+
+export function mergeAndSortEntries(
+  catalogEntries: CatalogTableEntry[],
+  newItems: NewSupplierItem[] | undefined,
+  opts: {
+    hasExplicitSort: boolean;
+    sortKey: SortKey;
+    sortDir: SortDirection;
+    newItemQtyOverrides?: Record<string, number>;
+  }
+): TableEntry[] {
+  if (!newItems || newItems.length === 0) return catalogEntries;
+  const newEntries: TableEntry[] = newItems.map((item) => ({
+    kind: "new-item" as const,
+    key: `new::${getNewItemKey(item)}`,
+    item,
+  }));
+
+  if (!opts.hasExplicitSort) {
+    return [...catalogEntries, ...newEntries];
+  }
+
+  const combined: TableEntry[] = [...catalogEntries, ...newEntries];
+  return combined.sort((a, b) => {
+    const valA = getEntrySortValue(a, opts.sortKey, opts.newItemQtyOverrides);
+    const valB = getEntrySortValue(b, opts.sortKey, opts.newItemQtyOverrides);
+    if (valA === null && valB === null) return 0;
+    if (valA === null) return 1;
+    if (valB === null) return -1;
+
+    let cmp = 0;
+    if (typeof valA === "number" && typeof valB === "number") {
+      cmp = valA - valB;
+    } else {
+      cmp = String(valA).localeCompare(String(valB));
+    }
+    return opts.sortDir === "asc" ? cmp : -cmp;
+  });
+}
 
 export function pickPrimaryMember(members: StockRowItem[]): StockRowItem {
   let top = members[0];
@@ -94,7 +224,7 @@ export function buildTableEntries(
   items: StockRowItem[],
   groupSimilar: boolean,
   groupPlacement: GroupPlacement
-): TableEntry[] {
+): CatalogTableEntry[] {
   if (!groupSimilar) {
     return items.map((item) => ({ kind: "single", item }));
   }
@@ -108,7 +238,7 @@ export function buildTableEntries(
     }
   }
 
-  const naturalEntries: TableEntry[] = [];
+  const naturalEntries: CatalogTableEntry[] = [];
   const seenGroups = new Set<string>();
 
   for (const item of items) {
@@ -461,7 +591,7 @@ export interface CardDeckModel {
 }
 
 export function buildCardDeck(
-  entry: TableEntry,
+  entry: CatalogTableEntry,
   altQtyOverrides: Record<string, number>
 ): CardDeckModel {
   const isGrouped = entry.kind === "group";
@@ -667,6 +797,34 @@ export function buildCartItemFromAltMatch(
     imageUrl: match.imageUrl ?? null,
     orderedQty,
     calculatedRecommendedQty: autoAltQty,
+  };
+}
+
+export function buildCartItemFromNewSupplierItem(
+  item: NewSupplierItem,
+  orderedQty: number
+): AddToCartItemInput {
+  return {
+    itemNo: item.sku,
+    sku: item.sku,
+    sourceItemNo: null,
+    isAlternative: false,
+    isNewItem: true,
+    groupId: null,
+    description: item.description,
+    supplierRaw: item.supplierName,
+    cat: item.category || "—",
+    unitPrice: item.price ?? 0,
+    inStock: 0,
+    averageSales: 0,
+    monthlySales: [],
+    outlierIndices: [],
+    margin: 0,
+    lastPurchased: "",
+    lastSold: "",
+    imageUrl: item.imageUrl ?? null,
+    orderedQty,
+    calculatedRecommendedQty: 0,
   };
 }
 
