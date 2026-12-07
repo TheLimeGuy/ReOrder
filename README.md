@@ -7,11 +7,30 @@ A tool that uses the history of sold items to calculate how many items should be
 
 ## Running Locally
 
+### First-time setup
+
+1. **Backend:**
+   ```bash
+   cd backend
+   python3 -m venv .venv
+   .venv/bin/pip install -r requirements.txt
+   ```
+2. **Frontend:**
+   ```bash
+   cd frontend
+   npm install
+   ```
+3. **Data & Database:**
+   - The SQLite database (`backend/data/reorder.db`, overridable via `DATABASE_URL`) is created automatically on startup.
+   - `STOCKLEVELINFO.TXT` and supplier `*.xml` feeds are gitignored; place them in the repository root or upload them through the UI.
+
+### Starting the app
+
 Vite proxies `/api` requests to `http://127.0.0.1:8000`, so the backend and frontend **must share the same `127.0.0.1` loopback network** (if they are launched in separate isolated sandboxes/containers, `/api/*` requests fail with HTTP 500 `ECONNREFUSED 127.0.0.1:8000`).
 
 - **Recommended (single command, shared network namespace):**
   ```bash
-  trap 'kill 0' EXIT; (cd backend && .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000) & (cd frontend && npm run dev) & wait
+  ( trap 'kill 0' INT TERM EXIT; (cd backend && .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000) & (cd frontend && npm run dev) & wait )
   ```
 - **Or in two terminals on the same host:**
   - **Backend (FastAPI / Uvicorn):**
@@ -24,6 +43,9 @@ Vite proxies `/api` requests to `http://127.0.0.1:8000`, so the backend and fron
     cd frontend
     npm run dev
     ```
+
+Open `http://localhost:5173/` in your browser (the backend API runs at `http://127.0.0.1:8000`). Vite binds to `localhost` (which may resolve to IPv6 `::1`) by default; pass `npm run dev -- --host 127.0.0.1` if you specifically need IPv4 `http://127.0.0.1:5173/`.
+
 - **Tests & Build:**
   ```bash
   cd backend && .venv/bin/pytest -v
