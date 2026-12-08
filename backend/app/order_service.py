@@ -162,13 +162,15 @@ def _serialize_cart_item(item: CartItem, duplicate_map: dict[str, list[dict[str,
     }
 
 
-def _serialize_document(doc: TicketDocument) -> dict[str, Any]:
+def _serialize_document(doc: TicketDocument, sequence_number: int | None = None) -> dict[str, Any]:
     return {
         "id": doc.id,
         "ticketId": doc.ticket_id,
         "docType": doc.doc_type,
         "version": doc.version,
         "isRevision": doc.is_revision,
+        "label": doc.label,
+        "sequenceNumber": sequence_number,
         "originalFilename": doc.original_filename,
         "contentType": doc.content_type,
         "fileSize": doc.file_size,
@@ -257,6 +259,24 @@ def _serialize_ticket(
     has_lowered_qty = any(it.qty_lowered_by_quote for it in ticket.items)
     has_over_rec = any(it["isOverRecommended"] for it in items)
 
+    ordered_docs = sorted(
+        ticket.documents,
+        key=lambda d: (
+            d.uploaded_at.replace(tzinfo=timezone.utc)
+            if d.uploaded_at and d.uploaded_at.tzinfo is None
+            else (d.uploaded_at or datetime.min.replace(tzinfo=timezone.utc)),
+            d.id,
+        ),
+    )
+    non_rev_counts: dict[str, int] = {}
+    seq_by_id: dict[int, int | None] = {}
+    for d in ordered_docs:
+        if d.is_revision:
+            seq_by_id[d.id] = None
+        else:
+            non_rev_counts[d.doc_type] = non_rev_counts.get(d.doc_type, 0) + 1
+            seq_by_id[d.id] = non_rev_counts[d.doc_type]
+
     payload: dict[str, Any] = {
         "id": ticket.id,
         "ticketNumber": ticket.ticket_number,
@@ -277,7 +297,7 @@ def _serialize_ticket(
         "hasDuplicateSkus": has_duplicates,
         "hasLoweredQty": has_lowered_qty,
         "hasOverRecommended": has_over_rec,
-        "documents": [_serialize_document(d) for d in ticket.documents],
+        "documents": [_serialize_document(d, seq_by_id.get(d.id)) for d in ticket.documents],
         "createdAt": _iso(ticket.created_at),
         "updatedAt": _iso(ticket.updated_at),
         "cancelledAt": _iso(ticket.cancelled_at),
@@ -681,15 +701,54 @@ def upload_ticket_document(
     raw_bytes: bytes,
     doc_type: str,
     is_revision: bool = False,
+    label: str | None = None,
     notes: str | None = None,
     uploaded_by: str | None = None,
     po_number: str | None = None,
     reconciliation: list[dict[str, Any]] | None = None,
+    reconciliation_mode: str = "replace",
+) -> dict[str, Any]:
+    return upload_ticket_documents(
+        db=db,
+        ticket_id=ticket_id,
+        uploads=[(filename, content_type, raw_bytes, label)],
+        doc_type=doc_type,
+        is_revision=is_revision,
+        notes=notes,
+        uploaded_by=uploaded_by,
+        po_number=po_number,
+        reconciliation=reconciliation,
+        reconciliation_mode=reconciliation_mode,
+    )
+
+
+def upload_ticket_documents(
+    db: Session,
+    ticket_id: int,
+    uploads: list[tuple[str, str | None, bytes, str | None]],
+    doc_type: str,
+    is_revision: bool = False,
+    notes: str | None = None,
+    uploaded_by: str | None = None,
+    po_number: str | None = None,
+    reconciliation: list[dict[str, Any]] | None = None,
+    reconciliation_mode: str = "replace",
 ) -> dict[str, Any]:
     if doc_type not in VALID_DOC_TYPES:
         raise HTTPException(status_code=400, detail=f"Invalid document type '{doc_type}'")
-    if not raw_bytes:
-        raise HTTPException(status_code=400, detail="Uploaded document is empty")
+    if not uploads:
+        raise HTTPException(status_code=400, detail="At least one document file is required")
+    for _fname, _ctype, raw_bytes, _lbl in uploads:
+        if not raw_bytes:
+            raise HTTPException(status_code=400, detail="Uploaded document is empty")
+    if len(uploads) > 1 and (is_revision or doc_type not in ("quote", "sales_order")):
+        raise HTTPException(
+            status_code=400,
+            detail="Multiple files can only be uploaded together for non-revision Quotes or Sales Orders",
+        )
+    mode = (reconciliation_mode or "replace").strip().lower()
+    if mode not in ("replace", "accumulate", "finalize"):
+        raise HTTPException(status_code=400, detail=f"Invalid reconciliation_mode '{reconciliation_mode}'")
 
     ticket = db.scalar(
         select(OrderTicket)
@@ -715,15 +774,25 @@ def upload_ticket_document(
                 status_code=400,
                 detail="PO PDF is already uploaded (mark as a revised document to upload a new PO version)",
             )
-        if doc_type == "quote" and prev_status != "po_created":
+        if doc_type == "quote" and prev_status not in ("po_created", "quote_received", "dispatched"):
+            if prev_status == "pending_po":
+                raise HTTPException(
+                    status_code=400,
+                    detail="Supplier Quote can only be uploaded after the PO PDF is uploaded",
+                )
             raise HTTPException(
                 status_code=400,
-                detail="Supplier Quote can only be uploaded after the PO PDF is uploaded (or mark as a revised document)",
+                detail="Ticket is already booked in (mark as a revised document to upload a revised quote)",
             )
-        if doc_type == "sales_order" and prev_status not in ("po_created", "quote_received"):
+        if doc_type == "sales_order" and prev_status not in ("po_created", "quote_received", "dispatched"):
+            if prev_status == "pending_po":
+                raise HTTPException(
+                    status_code=400,
+                    detail="Sales Order can only be uploaded after the PO PDF is uploaded",
+                )
             raise HTTPException(
                 status_code=400,
-                detail="Sales Order can only be uploaded from PO Created or Quote Received (or mark as revised)",
+                detail="Ticket is already booked in (mark as a revised document to upload a revised sales order)",
             )
         if doc_type == "grv" and prev_status != "dispatched":
             raise HTTPException(
@@ -743,7 +812,8 @@ def upload_ticket_document(
 
     resolved_po: str | None = None
     if doc_type == "po":
-        resolved_po = (po_number or "").strip() or extract_po_number_from_pdf(raw_bytes, filename)
+        first_fname, _first_ctype, first_bytes, _first_lbl = uploads[0]
+        resolved_po = (po_number or "").strip() or extract_po_number_from_pdf(first_bytes, first_fname)
         if not resolved_po:
             raise HTTPException(
                 status_code=400,
@@ -774,35 +844,7 @@ def upload_ticket_document(
         if not ticket_num_taken:
             ticket.ticket_number = resolved_po
 
-    max_ver = max((d.version for d in ticket.documents if d.doc_type == doc_type), default=0)
-    next_ver = max_ver + 1
-
-    ticket_dir = db_module.DOCUMENTS_DIR / str(ticket.id)
-    ticket_dir.mkdir(parents=True, exist_ok=True)
-    safe_name = _sanitize_upload_filename(filename)
-    stored_filename = f"{uuid.uuid4().hex}_{safe_name}"
-    (ticket_dir / stored_filename).write_bytes(raw_bytes)
-
-    doc = TicketDocument(
-        ticket_id=ticket.id,
-        doc_type=doc_type,
-        version=next_ver,
-        is_revision=is_revision,
-        original_filename=filename or safe_name,
-        stored_filename=stored_filename,
-        content_type=content_type or "application/octet-stream",
-        file_size=len(raw_bytes),
-        notes=notes.strip() if notes else None,
-        uploaded_by=uploaded_by.strip() if uploaded_by else None,
-    )
-    db.add(doc)
-
-    # Update stage
-    if doc_type in DOC_TARGET_STATUS:
-        ticket.status = target_status
-    ticket.updated_at = _utcnow()
-
-    # Reconciliation handling
+    # Validate reconciliation before writing files to disk
     items_by_id = {it.id: it for it in ticket.items}
     shortfall_entries: list[tuple[OrderTicketItem, int, str]] = []
 
@@ -812,25 +854,45 @@ def upload_ticket_document(
             item = items_by_id.get(item_id)
             if not item:
                 continue
-            quoted_qty = int(entry.get("quotedQty", item.current_qty))
-            if quoted_qty < 0:
-                raise HTTPException(status_code=400, detail="Quoted quantity cannot be negative")
-            if quoted_qty > item.current_qty:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Quote quantity for {item.sku} ({quoted_qty}) cannot exceed current quantity ({item.current_qty})",
-                )
-            if quoted_qty < item.current_qty:
-                diff = item.current_qty - quoted_qty
-                reason = str(entry.get("reason") or "Lower quantity on supplier quote").strip()
-                item.quoted_qty = quoted_qty
-                item.current_qty = quoted_qty
-                item.qty_lowered_by_quote = True
-                item.shortfall_qty = (item.shortfall_qty or 0) + diff
-                item.shortfall_reason = reason
-                shortfall_entries.append((item, diff, reason))
+            if mode == "replace":
+                quoted_qty = int(entry.get("quotedQty", item.current_qty))
+                if quoted_qty < 0:
+                    raise HTTPException(status_code=400, detail="Quoted quantity cannot be negative")
+                if quoted_qty > item.current_qty:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Quote quantity for {item.sku} ({quoted_qty}) cannot exceed current quantity ({item.current_qty})",
+                    )
+                if quoted_qty < item.current_qty:
+                    diff = item.current_qty - quoted_qty
+                    reason = str(entry.get("reason") or "Lower quantity on supplier quote").strip()
+                    item.quoted_qty = quoted_qty
+                    item.current_qty = quoted_qty
+                    item.qty_lowered_by_quote = True
+                    item.shortfall_qty = (item.shortfall_qty or 0) + diff
+                    item.shortfall_reason = reason
+                    shortfall_entries.append((item, diff, reason))
+                else:
+                    item.quoted_qty = quoted_qty
             else:
-                item.quoted_qty = quoted_qty
+                added_qty = int(entry.get("quotedQty", 0))
+                if added_qty < 0:
+                    raise HTTPException(status_code=400, detail="Quoted quantity cannot be negative")
+                new_total = (item.quoted_qty or 0) + added_qty
+                if new_total > item.current_qty:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Combined quoted quantity for {item.sku} ({new_total}) cannot exceed current quantity ({item.current_qty})",
+                    )
+                item.quoted_qty = new_total
+                if mode == "finalize" and new_total < item.current_qty:
+                    diff = item.current_qty - new_total
+                    reason = str(entry.get("reason") or "Lower quantity on supplier quote").strip()
+                    item.current_qty = new_total
+                    item.qty_lowered_by_quote = True
+                    item.shortfall_qty = (item.shortfall_qty or 0) + diff
+                    item.shortfall_reason = reason
+                    shortfall_entries.append((item, diff, reason))
 
     elif doc_type == "grv":
         rec_map = {int(e.get("itemId", 0)): e for e in (reconciliation or [])}
@@ -853,6 +915,50 @@ def upload_ticket_document(
                     shortfall_entries.append((item, diff, reason))
             else:
                 item.received_qty = item.current_qty
+
+    existing_non_rev_count = sum(
+        1 for d in ticket.documents if d.doc_type == doc_type and not d.is_revision
+    )
+    max_ver = max((d.version for d in ticket.documents if d.doc_type == doc_type), default=0)
+
+    ticket_dir = db_module.DOCUMENTS_DIR / str(ticket.id)
+    ticket_dir.mkdir(parents=True, exist_ok=True)
+    clean_notes = notes.strip() if notes else None
+    clean_uploader = uploaded_by.strip() if uploaded_by else None
+
+    uploaded_meta: list[tuple[int, int, str | None, str]] = []
+    for idx, (fname, ctype, raw_bytes, item_label) in enumerate(uploads):
+        ver = max_ver + idx + 1
+        clean_label = (item_label or "").strip()[:128] or None
+        safe_name = _sanitize_upload_filename(fname)
+        stored_filename = f"{uuid.uuid4().hex}_{safe_name}"
+        (ticket_dir / stored_filename).write_bytes(raw_bytes)
+
+        doc = TicketDocument(
+            ticket_id=ticket.id,
+            doc_type=doc_type,
+            version=ver,
+            is_revision=is_revision,
+            label=clean_label,
+            original_filename=fname or safe_name,
+            stored_filename=stored_filename,
+            content_type=ctype or "application/octet-stream",
+            file_size=len(raw_bytes),
+            notes=clean_notes,
+            uploaded_by=clean_uploader,
+        )
+        db.add(doc)
+        db.flush()
+        seq_num = existing_non_rev_count + idx + 1
+        uploaded_meta.append((ver, seq_num, clean_label, fname or safe_name))
+
+    # Update stage (non-revisions only advance forward; revisions can roll back)
+    if doc_type in DOC_TARGET_STATUS:
+        if is_revision:
+            ticket.status = target_status
+        elif STAGE_ORDER.get(target_status, 0) > STAGE_ORDER.get(prev_status, 0):
+            ticket.status = target_status
+    ticket.updated_at = _utcnow()
 
     created_action_ticket_id: int | None = None
     if shortfall_entries:
@@ -916,10 +1022,31 @@ def upload_ticket_document(
         "sales_order": "Sales Order",
         "grv": "GRV",
     }
-    rev_prefix = "Revised " if is_revision else ""
-    summary = f"Uploaded {rev_prefix}{label_map[doc_type]} v{next_ver} ({filename})"
+    plural_map = {
+        "quote": "Supplier Quotes",
+        "sales_order": "Sales Orders",
+    }
+    if len(uploaded_meta) == 1:
+        next_ver, seq_num, item_label, fname = uploaded_meta[0]
+        label_suffix = f" [{item_label}]" if item_label else ""
+        if is_revision:
+            summary = f"Uploaded Revised {label_map[doc_type]} v{next_ver}{label_suffix} ({fname})"
+        elif doc_type in ("quote", "sales_order"):
+            add_prefix = "additional " if existing_non_rev_count > 0 else ""
+            summary = f"Uploaded {add_prefix}{label_map[doc_type]} #{seq_num}{label_suffix} ({fname})"
+        else:
+            summary = f"Uploaded {label_map[doc_type]} v{next_ver}{label_suffix} ({fname})"
+    else:
+        add_prefix = "additional " if existing_non_rev_count > 0 else ""
+        parts = [
+            f"#{seq_num}{f' [{lbl}]' if lbl else ''} {fname}"
+            for _ver, seq_num, lbl, fname in uploaded_meta
+        ]
+        summary = f"Uploaded {len(uploaded_meta)} {add_prefix}{plural_map[doc_type]} ({', '.join(parts)})"
     if resolved_po:
         summary += f" — PO #{resolved_po}"
+    if doc_type == "quote" and reconciliation and mode == "accumulate":
+        summary += " — partial quote quantities recorded"
     if shortfall_entries:
         summary += f" — {len(shortfall_entries)} shortfall item(s) flagged"
 

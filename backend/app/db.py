@@ -87,6 +87,11 @@ def init_db() -> None:
                     conn.execute(
                         text(f"ALTER TABLE {tbl} ADD COLUMN is_new_item BOOLEAN NOT NULL DEFAULT 0")
                     )
+    if inspector.has_table("ticket_documents"):
+        cols = {c["name"] for c in inspector.get_columns("ticket_documents")}
+        if "label" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE ticket_documents ADD COLUMN label VARCHAR(128)"))
     _initialized = True
 
 

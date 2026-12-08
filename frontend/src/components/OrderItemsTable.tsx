@@ -93,6 +93,13 @@ export function OrderItemsTable({
                     Shortfall ({item.shortfallQty}): {item.shortfallReason}
                   </div>
                 )}
+                {item.quotedQty !== null &&
+                  item.quotedQty < item.currentQty &&
+                  !item.qtyLoweredByQuote && (
+                    <div className="mt-1 text-[11px] font-medium text-purple-700 dark:text-purple-400">
+                      Quoted: {item.quotedQty} / {item.currentQty}
+                    </div>
+                  )}
               </Table.Cell>
               <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-gray-500">
                 {item.originalOrderedQty}

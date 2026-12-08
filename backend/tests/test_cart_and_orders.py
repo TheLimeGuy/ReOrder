@@ -383,3 +383,328 @@ def test_new_supplier_item_cart_checkout_and_po_export() -> None:
     po_csv = client.get(f"/api/orders/{ticket['id']}/export-po")
     assert po_csv.status_code == 200
     assert "NEW-SKU-42,6,499.5" in po_csv.text
+
+
+def test_multiple_quotes_and_sales_orders_with_labels_and_mixed_branches() -> None:
+    client = TestClient(app)
+
+    client.post(
+        "/api/cart/items",
+        json={"items": [_sample_item("MULTI-1", "Syntech", qty=4, rec_qty=4, unit_price=100.0)]},
+    )
+    ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
+    tid = ticket["id"]
+
+    # Upload PO PDF -> po_created
+    po_res = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "po", "is_revision": "false", "po_number": "PO-MULTI-1"},
+        files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+    )
+    assert po_res.status_code == 200
+    assert po_res.json()["status"] == "po_created"
+
+    # Quote #1 (JHB) -> quote_received
+    q1 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "quote", "is_revision": "false", "label": "JHB"},
+        files={"file": ("quote_jhb.pdf", b"%PDF-1.4 q1", "application/pdf")},
+    )
+    assert q1.status_code == 200
+    q1_data = q1.json()
+    assert q1_data["status"] == "quote_received"
+    q1_doc = next(d for d in q1_data["documents"] if d["docType"] == "quote")
+    assert q1_doc["sequenceNumber"] == 1
+    assert q1_doc["isRevision"] is False
+    assert q1_doc["label"] == "JHB"
+
+    # Quote #2 (CPT, non-revision) -> stays quote_received, numbered #2
+    q2 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "quote", "is_revision": "false", "label": "CPT"},
+        files={"file": ("quote_cpt.pdf", b"%PDF-1.4 q2", "application/pdf")},
+    )
+    assert q2.status_code == 200
+    q2_data = q2.json()
+    assert q2_data["status"] == "quote_received"
+    q_docs = [d for d in q2_data["documents"] if d["docType"] == "quote" and not d["isRevision"]]
+    assert sorted(d["sequenceNumber"] for d in q_docs) == [1, 2]
+    assert any("additional" in ev["summary"] and "[CPT]" in ev["summary"] for ev in q2_data["events"])
+
+    # Sales Order #1 (JHB) -> dispatched
+    so1 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "sales_order", "is_revision": "false", "label": "JHB"},
+        files={"file": ("so_jhb.pdf", b"%PDF-1.4 so1", "application/pdf")},
+    )
+    assert so1.status_code == 200
+    assert so1.json()["status"] == "dispatched"
+
+    # Sales Order #2 (CPT, non-revision) -> stays dispatched, numbered #2
+    so2 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "sales_order", "is_revision": "false", "label": "CPT"},
+        files={"file": ("so_cpt.pdf", b"%PDF-1.4 so2", "application/pdf")},
+    )
+    assert so2.status_code == 200
+    so2_data = so2.json()
+    assert so2_data["status"] == "dispatched"
+    so_docs = [d for d in so2_data["documents"] if d["docType"] == "sales_order" and not d["isRevision"]]
+    assert sorted(d["sequenceNumber"] for d in so_docs) == [1, 2]
+
+    # Quote #3 (DBN, non-revision) uploaded AFTER dispatched -> succeeds and does NOT roll back status
+    q3 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "quote", "is_revision": "false", "label": "DBN"},
+        files={"file": ("quote_dbn.pdf", b"%PDF-1.4 q3", "application/pdf")},
+    )
+    assert q3.status_code == 200
+    q3_data = q3.json()
+    assert q3_data["status"] == "dispatched"
+    q_docs3 = [d for d in q3_data["documents"] if d["docType"] == "quote" and not d["isRevision"]]
+    assert sorted(d["sequenceNumber"] for d in q_docs3) == [1, 2, 3]
+
+    # GRV -> booked_in; non-revision quote and sales order are rejected once booked_in
+    grv = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "grv", "is_revision": "false"},
+        files={"file": ("grv.pdf", b"%PDF-1.4 grv", "application/pdf")},
+    )
+    assert grv.status_code == 200
+    assert grv.json()["status"] == "booked_in"
+
+    for blocked in ("quote", "sales_order"):
+        bad = client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": blocked, "is_revision": "false"},
+            files={"file": (f"{blocked}.pdf", b"%PDF-1.4 x", "application/pdf")},
+        )
+        assert bad.status_code == 400
+
+    # True revision rolls back status and has sequenceNumber=None while preserving #1..#3
+    rev = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "quote", "is_revision": "true", "label": "Revised"},
+        files={"file": ("quote_rev.pdf", b"%PDF-1.4 rev", "application/pdf")},
+    )
+    assert rev.status_code == 200
+    rev_data = rev.json()
+    assert rev_data["status"] == "quote_received"
+    rev_doc = next(d for d in rev_data["documents"] if d["docType"] == "quote" and d["isRevision"])
+    assert rev_doc["sequenceNumber"] is None
+    assert rev_doc["label"] == "Revised"
+    non_rev_quotes = [d for d in rev_data["documents"] if d["docType"] == "quote" and not d["isRevision"]]
+    assert sorted(d["sequenceNumber"] for d in non_rev_quotes) == [1, 2, 3]
+
+
+def test_split_quote_reconciliation_accumulate_and_finalize() -> None:
+    client = TestClient(app)
+
+    client.post(
+        "/api/cart/items",
+        json={
+            "items": [
+                _sample_item("SPLIT-A", "Syntech", qty=5, rec_qty=5, unit_price=100.0),
+                _sample_item("SPLIT-B", "Syntech", qty=4, rec_qty=4, unit_price=100.0),
+                _sample_item("SPLIT-C", "Syntech", qty=3, rec_qty=3, unit_price=100.0),
+            ]
+        },
+    )
+    ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
+    tid = ticket["id"]
+    id_a, id_b, id_c = [it["id"] for it in ticket["items"]]
+
+    po_res = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "po", "is_revision": "false", "po_number": "PO-SPLIT-1"},
+        files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+    )
+    assert po_res.status_code == 200
+
+    # Partial Quote #1 (JHB): A=5, B=2, C=0 -> no shortfalls, no AR ticket, currentQty stays 5/4/3
+    q1 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "quote",
+            "is_revision": "false",
+            "label": "JHB",
+            "reconciliation_mode": "accumulate",
+            "reconciliation_json": json.dumps(
+                [
+                    {"itemId": id_a, "quotedQty": 5},
+                    {"itemId": id_b, "quotedQty": 2},
+                    {"itemId": id_c, "quotedQty": 0},
+                ]
+            ),
+        },
+        files={"file": ("q_jhb.pdf", b"%PDF-1.4 q1", "application/pdf")},
+    )
+    assert q1.status_code == 200
+    q1_data = q1.json()
+    assert "createdActionTicketId" not in q1_data
+    assert [it["currentQty"] for it in q1_data["items"]] == [5, 4, 3]
+    assert [it["quotedQty"] for it in q1_data["items"]] == [5, 2, 0]
+    assert all(not it["qtyLoweredByQuote"] for it in q1_data["items"])
+
+    # Over-ordering across partial quotes is rejected (B already has 2/4, adding 3 -> 5 > 4)
+    bad_over = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "quote",
+            "is_revision": "false",
+            "label": "ERR",
+            "reconciliation_mode": "accumulate",
+            "reconciliation_json": json.dumps([{"itemId": id_b, "quotedQty": 3}]),
+        },
+        files={"file": ("q_err.pdf", b"%PDF-1.4 err", "application/pdf")},
+    )
+    assert bad_over.status_code == 400
+
+    # Partial Quote #2 (DBN) without reconciliation_json leaves quantities untouched
+    q2 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "quote", "is_revision": "false", "label": "DBN"},
+        files={"file": ("q_dbn.pdf", b"%PDF-1.4 q2", "application/pdf")},
+    )
+    assert q2.status_code == 200
+    q2_data = q2.json()
+    assert "createdActionTicketId" not in q2_data
+    assert [it["quotedQty"] for it in q2_data["items"]] == [5, 2, 0]
+
+    # Final Quote #3 (CPT): A=0, B=2, C=2 -> totals 5/4/2 -> only C lowers to 2 with 1 shortfall AR
+    q3 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "quote",
+            "is_revision": "false",
+            "label": "CPT",
+            "reconciliation_mode": "finalize",
+            "reconciliation_json": json.dumps(
+                [
+                    {"itemId": id_a, "quotedQty": 0},
+                    {"itemId": id_b, "quotedQty": 2},
+                    {"itemId": id_c, "quotedQty": 2, "reason": "CPT short 1 unit"},
+                ]
+            ),
+        },
+        files={"file": ("q_cpt.pdf", b"%PDF-1.4 q3", "application/pdf")},
+    )
+    assert q3.status_code == 200
+    q3_data = q3.json()
+    assert [it["quotedQty"] for it in q3_data["items"]] == [5, 4, 2]
+    assert [it["currentQty"] for it in q3_data["items"]] == [5, 4, 2]
+    assert [it["qtyLoweredByQuote"] for it in q3_data["items"]] == [False, False, True]
+    assert "createdActionTicketId" in q3_data
+
+    ar_ticket = client.get(f"/api/orders/{q3_data['createdActionTicketId']}").json()
+    assert len(ar_ticket["items"]) == 1
+    assert ar_ticket["items"][0]["sku"] == "SPLIT-C"
+    assert ar_ticket["items"][0]["shortfallQty"] == 1
+
+
+def test_multi_file_batch_upload_for_quotes_and_sales_orders() -> None:
+    client = TestClient(app)
+
+    client.post(
+        "/api/cart/items",
+        json={"items": [_sample_item("BATCH-1", "Syntech", qty=4, rec_qty=4, unit_price=100.0)]},
+    )
+    ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
+    tid = ticket["id"]
+    item_id = ticket["items"][0]["id"]
+
+    po_res = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "po", "is_revision": "false", "po_number": "PO-BATCH-1"},
+        files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+    )
+    assert po_res.status_code == 200
+
+    # Batch upload 2 Quotes in one request with per-file labels
+    q_batch = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "quote",
+            "is_revision": "false",
+            "labels_json": json.dumps(["JHB", "CPT"]),
+        },
+        files=[
+            ("files", ("quote_jhb.pdf", b"%PDF-1.4 q_jhb", "application/pdf")),
+            ("files", ("quote_cpt.pdf", b"%PDF-1.4 q_cpt", "application/pdf")),
+        ],
+    )
+    assert q_batch.status_code == 200
+    q_data = q_batch.json()
+    assert q_data["status"] == "quote_received"
+    q_docs = sorted(
+        (d for d in q_data["documents"] if d["docType"] == "quote" and not d["isRevision"]),
+        key=lambda d: d["sequenceNumber"],
+    )
+    assert [(d["sequenceNumber"], d["label"], d["originalFilename"]) for d in q_docs] == [
+        (1, "JHB", "quote_jhb.pdf"),
+        (2, "CPT", "quote_cpt.pdf"),
+    ]
+    assert any("2 Supplier Quotes" in ev["summary"] for ev in q_data["events"])
+
+    # Batch upload 2 Sales Orders in one request
+    so_batch = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "sales_order",
+            "is_revision": "false",
+            "labels_json": json.dumps(["JHB", "CPT"]),
+        },
+        files=[
+            ("files", ("so_jhb.pdf", b"%PDF-1.4 so_jhb", "application/pdf")),
+            ("files", ("so_cpt.pdf", b"%PDF-1.4 so_cpt", "application/pdf")),
+        ],
+    )
+    assert so_batch.status_code == 200
+    so_data = so_batch.json()
+    assert so_data["status"] == "dispatched"
+    so_docs = sorted(
+        (d for d in so_data["documents"] if d["docType"] == "sales_order" and not d["isRevision"]),
+        key=lambda d: d["sequenceNumber"],
+    )
+    assert [(d["sequenceNumber"], d["label"], d["originalFilename"]) for d in so_docs] == [
+        (1, "JHB", "so_jhb.pdf"),
+        (2, "CPT", "so_cpt.pdf"),
+    ]
+
+    # Batch upload 2 additional Quotes while dispatched -> stays dispatched, reconciliation runs once
+    q_batch2 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "quote",
+            "is_revision": "false",
+            "labels_json": json.dumps(["DBN", "PE"]),
+            "reconciliation_mode": "replace",
+            "reconciliation_json": json.dumps([{"itemId": item_id, "quotedQty": 3, "reason": "Short 1"}]),
+        },
+        files=[
+            ("files", ("q_dbn.pdf", b"%PDF-1.4 q_dbn", "application/pdf")),
+            ("files", ("q_pe.pdf", b"%PDF-1.4 q_pe", "application/pdf")),
+        ],
+    )
+    assert q_batch2.status_code == 200
+    q_data2 = q_batch2.json()
+    assert q_data2["status"] == "dispatched"
+    q_docs2 = sorted(
+        (d for d in q_data2["documents"] if d["docType"] == "quote" and not d["isRevision"]),
+        key=lambda d: d["sequenceNumber"],
+    )
+    assert [d["sequenceNumber"] for d in q_docs2] == [1, 2, 3, 4]
+    assert q_data2["items"][0]["currentQty"] == 3
+    assert q_data2["items"][0]["shortfallQty"] == 1
+
+    # Multi-file upload rejected for grv and for revisions
+    for doc_type, is_rev in [("grv", "false"), ("quote", "true")]:
+        bad = client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": doc_type, "is_revision": is_rev},
+            files=[
+                ("files", ("a.pdf", b"%PDF-1.4 a", "application/pdf")),
+                ("files", ("b.pdf", b"%PDF-1.4 b", "application/pdf")),
+            ],
+        )
+        assert bad.status_code == 400

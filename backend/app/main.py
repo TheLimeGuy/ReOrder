@@ -554,16 +554,33 @@ async def extract_po_number(file: UploadFile = File(...)) -> dict[str, str | Non
 @app.post("/api/orders/{ticket_id}/documents")
 async def upload_order_document(
     ticket_id: int,
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(default=None),
+    files: list[UploadFile] | None = File(default=None),
     doc_type: str = Form(...),
     is_revision: bool = Form(default=False),
+    label: str | None = Form(default=None),
+    labels_json: str | None = Form(default=None),
     notes: str | None = Form(default=None),
     uploaded_by: str | None = Form(default=None),
     po_number: str | None = Form(default=None),
     reconciliation_json: str | None = Form(default=None),
+    reconciliation_mode: str = Form(default="replace"),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    raw = await file.read()
+    incoming_files = [*(files or []), *([file] if file is not None else [])]
+    if not incoming_files:
+        raise HTTPException(status_code=400, detail="At least one document file is required")
+
+    labels: list[str | None] = []
+    if labels_json:
+        try:
+            parsed_labels = json.loads(labels_json)
+            if not isinstance(parsed_labels, list):
+                raise ValueError("labels_json must be a JSON array")
+            labels = [str(x).strip() if x is not None else None for x in parsed_labels]
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid labels_json") from exc
+
     reconciliation: list[dict[str, Any]] | None = None
     if reconciliation_json:
         try:
@@ -573,18 +590,23 @@ async def upload_order_document(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="Invalid reconciliation_json") from exc
 
-    ticket = order_service.upload_ticket_document(
+    uploads: list[tuple[str, str | None, bytes, str | None]] = []
+    for idx, f in enumerate(incoming_files):
+        raw = await f.read()
+        item_label = labels[idx] if idx < len(labels) and labels[idx] else label
+        uploads.append((f.filename or "document.bin", f.content_type, raw, item_label))
+
+    ticket = order_service.upload_ticket_documents(
         db=db,
         ticket_id=ticket_id,
-        filename=file.filename or "document.bin",
-        content_type=file.content_type,
-        raw_bytes=raw,
+        uploads=uploads,
         doc_type=doc_type,
         is_revision=is_revision,
         notes=notes,
         uploaded_by=uploaded_by,
         po_number=po_number,
         reconciliation=reconciliation,
+        reconciliation_mode=reconciliation_mode,
     )
     session_store.broadcast({"type": "orders_updated"})
     return ticket
