@@ -46,9 +46,14 @@ export function OrderItemsCardGrid({
                 <span className="truncate font-mono font-semibold text-gray-800 dark:text-neutral-200">
                   {item.sku}
                 </span>
-                {item.isNewItem && (
-                  <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
-                    New item
+                {(item.needsStockImport || item.isNewItem) && (
+                  <span className="inline-flex shrink-0 items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                    New SKU
+                  </span>
+                )}
+                {item.isSameBrandDuplicate && (
+                  <span className="inline-flex shrink-0 items-center rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800 dark:bg-blue-950/70 dark:text-blue-300">
+                    Link SKU
                   </span>
                 )}
               </div>
@@ -100,6 +105,16 @@ export function OrderItemsCardGrid({
               <div className="line-clamp-2 min-h-[2.5rem] text-sm font-medium text-gray-900 dark:text-neutral-100">
                 {item.description}
               </div>
+              {item.isSameBrandDuplicate && (
+                <div className="truncate text-[11px] font-mono text-blue-800 dark:text-blue-300">
+                  PO: {item.exportItemNo} · Add SKU {item.sku} in Fincon
+                </div>
+              )}
+              {item.needsStockImport && item.finconDescription && (
+                <div className="truncate text-[11px] font-mono text-amber-800 dark:text-amber-300">
+                  Fincon [{item.finconCategory || "—"}]: {item.finconDescription}
+                </div>
+              )}
 
               <PendingOrderBadges
                 isOverRecommended={item.isOverRecommended}

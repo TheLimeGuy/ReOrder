@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app import order_service
+from app import order_service, stock_import
 from app.db import get_db, init_db
 from app.description_matcher import (
     DICTIONARY_PATH,
@@ -55,6 +55,31 @@ DEFAULT_STOCK_FILE = PROJECT_ROOT / "STOCKLEVELINFO.TXT"
 
 _catalog_ctx_lock = threading.RLock()
 _catalog_ctx_cache: tuple[Any, CatalogMatchContext] | None = None
+_default_analyze_lock = threading.RLock()
+_default_analyze_cache: dict[tuple[Any, ...], dict[str, Any]] = {}
+
+
+def _current_stock_and_dict_sig() -> tuple[Any, str, bytes | None]:
+    raw = session_store.active_stock_bytes
+    if raw is not None:
+        stock_sig: Any = (
+            "active",
+            session_store.dataset_epoch,
+            session_store.active_stock_filename,
+            hashlib.sha1(raw).hexdigest(),
+        )
+    elif DEFAULT_STOCK_FILE.exists():
+        stat = DEFAULT_STOCK_FILE.stat()
+        stock_sig = ("default", stat.st_mtime_ns, stat.st_size)
+    else:
+        stock_sig = ("missing",)
+
+    dict_sig = (
+        hashlib.sha1(DICTIONARY_PATH.read_bytes()).hexdigest()
+        if DICTIONARY_PATH.exists()
+        else "none"
+    )
+    return stock_sig, dict_sig, raw
 
 
 def _get_catalog_match_context() -> CatalogMatchContext:
@@ -168,6 +193,31 @@ class CancelTicketRequest(BaseModel):
 
 class ResolveActionRequest(BaseModel):
     note: str | None = None
+
+
+class StockImportDefaultsRequest(BaseModel):
+    includeHeaderRow: bool = False
+    unit: str = ""
+    group: str = ""
+    defaultCategory: str = ""
+    salacc: str = ""
+    cstacc: str = ""
+    binloc: str = ""
+    warant: int | None = None
+    minmargin: float | None = None
+    retailMarkupPct: float | None = None
+    taxcode: int = 1
+    pstruc: int = 1
+    serialno: str = "Y"
+    itemtype: str = "0"
+    negative: str = "N"
+    pricelist: str = "Y"
+    seclevel: str = "0"
+    weblist: str = "Y"
+    multiples: str = "N"
+    pomultiple: str = "N"
+    levytype: str = "A"
+    supplierCodes: dict[str, dict[str, str]] = {}
 
 
 def _set_device_cookie(response: Response, device_id: str) -> None:
@@ -388,18 +438,36 @@ def analyze_default(
     if created:
         _set_device_cookie(response, device_id)
 
-    raw = session_store.active_stock_bytes
-    if raw is None:
-        if not DEFAULT_STOCK_FILE.exists():
-            raise HTTPException(status_code=404, detail="STOCKLEVELINFO.TXT not found in project root")
-        raw = DEFAULT_STOCK_FILE.read_bytes()
+    stock_sig, dict_sig, raw = _current_stock_and_dict_sig()
+    if raw is None and not DEFAULT_STOCK_FILE.exists():
+        raise HTTPException(status_code=404, detail="STOCKLEVELINFO.TXT not found in project root")
 
-    df = load_stock_dataframe(raw)
-    result = analyze_stock(df, needs_order_only=needs_order_only, cover_months=cover_months)
-    result = _attach_xml_matches(result, include_xml=include_xml)
-    result["datasetEpoch"] = session_store.dataset_epoch
-    result["activeStockName"] = session_store.active_stock_filename
-    return result
+    feeds = xml_registry.sync_local_directory(PROJECT_ROOT)
+    xml_sig = xml_registry.version_key() if include_xml else ()
+    cache_key = (stock_sig, dict_sig, xml_sig, needs_order_only, cover_months, include_xml)
+
+    with _default_analyze_lock:
+        cached = _default_analyze_cache.get(cache_key)
+        if cached is None:
+            stock_bytes = raw if raw is not None else DEFAULT_STOCK_FILE.read_bytes()
+            df = load_stock_dataframe(stock_bytes)
+            computed = analyze_stock(df, needs_order_only=needs_order_only, cover_months=cover_months)
+            if include_xml:
+                match_catalog_to_supplier_items(
+                    computed["items"], xml_registry.all_items(), computed["dictionary"]
+                )
+            computed["loadedFeeds"] = feeds
+            if len(_default_analyze_cache) >= 8:
+                _default_analyze_cache.clear()
+            _default_analyze_cache[cache_key] = computed
+            cached = computed
+
+    return {
+        **cached,
+        "loadedFeeds": feeds,
+        "datasetEpoch": session_store.dataset_epoch,
+        "activeStockName": session_store.active_stock_filename,
+    }
 
 
 @app.post("/api/analyze")
@@ -494,6 +562,75 @@ def clear_cart(db: Session = Depends(get_db)) -> dict[str, Any]:
     return cart
 
 
+@app.get("/api/stock-import/defaults")
+def get_stock_import_defaults() -> dict[str, Any]:
+    xml_registry.sync_local_directory(PROJECT_ROOT)
+    defaults = stock_import.load_stock_import_defaults()
+    cat_idx = stock_import.get_active_catalog_index()
+
+    known_map: dict[str, str] = {}
+    for feed in xml_registry.summaries():
+        sup_name = str(feed.get("supplierName") or "").strip()
+        if sup_name:
+            k, d = _normalize_supplier_for_export(sup_name)
+            known_map.setdefault(k, d)
+    for k, entry in (defaults.get("supplierCodes") or {}).items():
+        if isinstance(entry, dict) and entry.get("supplierDisplay"):
+            known_map.setdefault(k, str(entry["supplierDisplay"]))
+    for sup_name in cat_idx.suppliers[:50]:
+        k, d = _normalize_supplier_for_export(sup_name)
+        known_map.setdefault(k, d)
+
+    known_suppliers = [
+        {"supplierKey": k, "supplierDisplay": d}
+        for k, d in sorted(known_map.items(), key=lambda x: x[1].lower())
+    ]
+    return {
+        "defaults": defaults,
+        "categories": list(cat_idx.categories),
+        "knownSuppliers": known_suppliers,
+    }
+
+
+@app.put("/api/stock-import/defaults")
+def update_stock_import_defaults(payload: StockImportDefaultsRequest) -> dict[str, Any]:
+    saved = stock_import.save_stock_import_defaults(payload.model_dump())
+    return {"defaults": saved}
+
+
+@app.get("/api/cart/export-all-po")
+def export_cart_all_po(db: Session = Depends(get_db)) -> Response:
+    filename, zip_bytes = order_service.export_cart_all_po_zip(db)
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/cart/export-stock-import")
+def export_cart_stock_import(db: Session = Depends(get_db)) -> Response:
+    filename, csv_bytes = order_service.export_cart_stock_import_csv(db)
+    return Response(
+        content=csv_bytes,
+        media_type="text/csv; charset=cp1252",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/cart/export-stock-import/{supplier_key}")
+def export_cart_supplier_stock_import(
+    supplier_key: str,
+    db: Session = Depends(get_db),
+) -> Response:
+    filename, csv_bytes = order_service.export_cart_stock_import_csv(db, supplier_key=supplier_key)
+    return Response(
+        content=csv_bytes,
+        media_type="text/csv; charset=cp1252",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @app.post("/api/cart/checkout/{supplier_key}")
 def checkout_supplier(
     supplier_key: str,
@@ -523,6 +660,22 @@ def get_supplier_on_order(
     return order_service.get_all_on_order_detail(db, supplier_key=supplier_key)
 
 
+@app.get("/api/orders/export-all-po")
+def export_orders_all_po(
+    scope: str = Query(default="active"),
+    ticket_ids: list[int] | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> Response:
+    filename, zip_bytes = order_service.export_orders_all_po_zip(
+        db, scope=scope, ticket_ids=ticket_ids
+    )
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @app.get("/api/orders/{ticket_id}")
 def get_order_ticket(
     ticket_id: int,
@@ -540,6 +693,19 @@ def export_ticket_po(
     return Response(
         content=csv_text,
         media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/orders/{ticket_id}/export-stock-import")
+def export_ticket_stock_import(
+    ticket_id: int,
+    db: Session = Depends(get_db),
+) -> Response:
+    filename, csv_bytes = order_service.export_ticket_stock_import_csv(db, ticket_id)
+    return Response(
+        content=csv_bytes,
+        media_type="text/csv; charset=cp1252",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 

@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { ClearCartModal } from "../components/ClearCartModal";
 import { PendingOrderBadges } from "../components/PendingOrderBadges";
 import { QtyStepper } from "../components/QtyStepper";
+import { downloadBlobEndpoint } from "../hooks/useSharedCartAndOrders";
 import {
   CartItem,
   CartResponse,
@@ -20,6 +21,7 @@ interface CheckoutPageProps {
   onRemoveItem: (itemId: number) => Promise<unknown>;
   onClearCart: () => Promise<unknown>;
   onCheckoutSupplier: (supplierKey: string) => Promise<OrderTicket>;
+  onOpenImportDefaults?: () => void;
   busy?: boolean;
 }
 
@@ -31,10 +33,13 @@ export function CheckoutPage({
   onRemoveItem,
   onClearCart,
   onCheckoutSupplier,
+  onOpenImportDefaults,
   busy = false,
 }: CheckoutPageProps) {
   const [clearModalOpen, setClearModalOpen] = useState(false);
   const [checkingOutKey, setCheckingOutKey] = useState<string | null>(null);
+  const [exportingAllZip, setExportingAllZip] = useState(false);
+  const [exportingImportKey, setExportingImportKey] = useState<string | null>(null);
   const [recentTicket, setRecentTicket] = useState<OrderTicket | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showOmittedList, setShowOmittedList] = useState(false);
@@ -96,6 +101,45 @@ export function CheckoutPage({
     }
   };
 
+  const handleExportAllZip = async () => {
+    setExportingAllZip(true);
+    setError(null);
+    try {
+      await downloadBlobEndpoint(
+        "/api/cart/export-all-po",
+        "cart-all-po-csvs.zip"
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to export ZIP");
+    } finally {
+      setExportingAllZip(false);
+    }
+  };
+
+  const handleDownloadStockImport = async (supplierKey?: string) => {
+    const busyKey = supplierKey || "__all__";
+    setExportingImportKey(busyKey);
+    setError(null);
+    try {
+      const url = supplierKey
+        ? `/api/cart/export-stock-import/${encodeURIComponent(supplierKey)}`
+        : "/api/cart/export-stock-import";
+      const fallback = supplierKey
+        ? `StockImport-${supplierKey}-Cart.csv`
+        : "StockImport-All-Cart.csv";
+      await downloadBlobEndpoint(url, fallback);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to export Stock Import CSV"
+      );
+    } finally {
+      setExportingImportKey(null);
+    }
+  };
+
+  const totalNewSkus = cart.newItemCount ?? 0;
+  const supplierLinkItems = cart.items.filter((it) => it.isSameBrandDuplicate);
+
   return (
     <div className="space-y-4">
       {error && (
@@ -109,14 +153,102 @@ export function CheckoutPage({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>
               Created <strong>{recentTicket.ticketNumber}</strong> for{" "}
-              <strong>{recentTicket.supplierDisplay}</strong> and started CSV download. Import the CSV into your inventory software, then upload the PO PDF on the ticket.
+              <strong>{recentTicket.supplierDisplay}</strong> and started PO CSV download.{" "}
+              {(recentTicket.newItemCount ?? 0) > 0 ? (
+                <>
+                  <strong>Import the Stock Import CSV into Fincon first</strong>{" "}
+                  ({recentTicket.newItemCount} new SKU(s)), then import the PO CSV and upload the PO PDF on the ticket.
+                </>
+              ) : (
+                "Import the CSV into Fincon, then upload the PO PDF on the ticket."
+              )}
             </span>
-            <Link
-              to={`/orders/${recentTicket.id}`}
-              className="font-semibold underline"
-            >
-              View Ticket &amp; Upload PO PDF →
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              {(recentTicket.newItemCount ?? 0) > 0 && (
+                <Button
+                  size="xs"
+                  color="warning"
+                  onClick={() =>
+                    void downloadBlobEndpoint(
+                      `/api/orders/${recentTicket.id}/export-stock-import`,
+                      `StockImport-${recentTicket.supplierDisplay}-${recentTicket.ticketNumber}.csv`
+                    ).catch((err) =>
+                      setError(
+                        err instanceof Error
+                          ? err.message
+                          : "Stock Import download failed"
+                      )
+                    )
+                  }
+                >
+                  Download Stock Import CSV
+                </Button>
+              )}
+              <Link
+                to={`/orders/${recentTicket.id}`}
+                className="font-semibold underline"
+              >
+                View Ticket &amp; Upload PO PDF →
+              </Link>
+            </div>
+          </div>
+        </Alert>
+      )}
+
+      {totalNewSkus > 0 && (
+        <Alert color="warning">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>{totalNewSkus} new SKU(s)</strong> in your cart are not yet in{" "}
+              <code>STOCKLEVELINFO.TXT</code>. Download and import the{" "}
+              <strong>Fincon Stock Import CSV</strong> first before importing any PO CSV.
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="xs"
+                color="warning"
+                disabled={exportingImportKey === "__all__"}
+                onClick={() => void handleDownloadStockImport()}
+              >
+                {exportingImportKey === "__all__"
+                  ? "Exporting..."
+                  : "Download All Stock Import"}
+              </Button>
+              {onOpenImportDefaults && (
+                <Button
+                  size="xs"
+                  color="light"
+                  onClick={onOpenImportDefaults}
+                >
+                  Import Defaults
+                </Button>
+              )}
+            </div>
+          </div>
+        </Alert>
+      )}
+
+      {supplierLinkItems.length > 0 && (
+        <Alert color="info">
+          <div className="space-y-1.5 text-xs">
+            <div>
+              <strong>Link Supplier Item Number(s) in Fincon:</strong>{" "}
+              {supplierLinkItems.length} same-brand duplicate item(s) will export
+              using their existing Fincon <code>STOCKNO</code> in the PO CSV (not
+              in the Stock Import CSV). Add each supplier SKU under{" "}
+              <strong>Inventory → Stock Maintenance → Item Numbers</strong>:
+            </div>
+            <div className="flex flex-wrap gap-2 font-mono text-[11px]">
+              {supplierLinkItems.map((it) => (
+                <span
+                  key={it.id}
+                  className="rounded border border-blue-200 bg-white/70 px-2 py-0.5 dark:border-blue-800 dark:bg-neutral-900"
+                >
+                  {it.exportItemNo || it.sourceItemNo} ← {it.supplierDisplay} ·{" "}
+                  {it.sku}
+                </span>
+              ))}
+            </div>
           </div>
         </Alert>
       )}
@@ -130,8 +262,8 @@ export function CheckoutPage({
             Synced live across all users. Checkout each supplier individually to create an Order Ticket and download its PO CSV.
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="text-right text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="text-right text-xs mr-1">
             <div className="text-gray-500 dark:text-neutral-400">
               {cart.suppliers.length} supplier(s) · {cart.totalItems} line(s) · {cart.totalUnits} units
             </div>
@@ -139,6 +271,24 @@ export function CheckoutPage({
               Total: {cart.totalCost.toFixed(2)}
             </div>
           </div>
+          <Button
+            size="xs"
+            color="light"
+            disabled={cart.totalItems === 0 || busy || exportingAllZip}
+            onClick={() => void handleExportAllZip()}
+            title="Download all supplier PO CSVs (and StockImport-NewItems.csv if needed) as a ZIP"
+          >
+            {exportingAllZip ? "Exporting..." : "Export All CSVs (ZIP)"}
+          </Button>
+          {onOpenImportDefaults && (
+            <Button
+              size="xs"
+              color="light"
+              onClick={onOpenImportDefaults}
+            >
+              Import Defaults
+            </Button>
+          )}
           <Button
             size="xs"
             color="failure"
@@ -287,19 +437,43 @@ export function CheckoutPage({
                         {group.overRecommendedCount} over rec
                       </Badge>
                     )}
+                    {(group.newItemCount ?? 0) > 0 && (
+                      <Badge color="warning" size="xs">
+                        {group.newItemCount} new SKU(s)
+                      </Badge>
+                    )}
+                    {(group.supplierLinkCount ?? 0) > 0 && (
+                      <Badge color="info" size="xs">
+                        {group.supplierLinkCount} link supplier SKU(s)
+                      </Badge>
+                    )}
                   </div>
                 </div>
 
-                <Button
-                  size="sm"
-                  color="blue"
-                  disabled={checkingOutKey === group.supplierKey || busy}
-                  onClick={() => void handleCheckout(group.supplierKey)}
-                >
-                  {checkingOutKey === group.supplierKey
-                    ? "Checking out..."
-                    : "Checkout & Download PO"}
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(group.newItemCount ?? 0) > 0 && (
+                    <Button
+                      size="sm"
+                      color="warning"
+                      disabled={exportingImportKey === group.supplierKey || busy}
+                      onClick={() => void handleDownloadStockImport(group.supplierKey)}
+                    >
+                      {exportingImportKey === group.supplierKey
+                        ? "Exporting..."
+                        : "Download Stock Import"}
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    color="blue"
+                    disabled={checkingOutKey === group.supplierKey || busy}
+                    onClick={() => void handleCheckout(group.supplierKey)}
+                  >
+                    {checkingOutKey === group.supplierKey
+                      ? "Checking out..."
+                      : "Checkout & Download PO"}
+                  </Button>
+                </div>
               </div>
 
               <div className="overflow-x-auto">
@@ -320,10 +494,25 @@ export function CheckoutPage({
                       <tr key={item.id} className="hover:bg-gray-50/70 dark:hover:bg-neutral-900/40">
                         <td className="whitespace-nowrap px-4 py-2 font-mono font-semibold text-gray-900 dark:text-neutral-100">
                           {item.sku}
-                          {item.isNewItem && (
+                          {(item.needsStockImport || item.isNewItem) && (
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                              <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                                New SKU · Stock Import
+                              </span>
+                              {item.skuTooLong && (
+                                <span
+                                  className="inline-flex items-center rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-800 dark:bg-red-950/70 dark:text-red-300"
+                                  title="SKU exceeds Fincon 25-character limit and will be truncated"
+                                >
+                                  &gt;25 chars
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          {item.isSameBrandDuplicate && (
                             <div className="mt-0.5">
-                              <span className="inline-flex items-center rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
-                                New item
+                              <span className="inline-flex items-center rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800 dark:bg-blue-950/70 dark:text-blue-300">
+                                Same-brand · PO uses {item.exportItemNo}
                               </span>
                             </div>
                           )}
@@ -335,6 +524,16 @@ export function CheckoutPage({
                         </td>
                         <td className="min-w-[220px] px-4 py-2 text-gray-800 dark:text-neutral-200">
                           <div>{item.description}</div>
+                          {item.isSameBrandDuplicate && (
+                            <div className="mt-0.5 text-[11px] font-mono text-blue-800 dark:text-blue-300">
+                              Add supplier SKU {item.sku} in Fincon (Item Numbers)
+                            </div>
+                          )}
+                          {item.needsStockImport && item.finconDescription && (
+                            <div className="mt-0.5 text-[11px] font-mono text-amber-800 dark:text-amber-300">
+                              Fincon [{item.finconCategory || "—"}]: {item.finconDescription}
+                            </div>
+                          )}
                           <div className="mt-1">
                             <PendingOrderBadges
                               pending={

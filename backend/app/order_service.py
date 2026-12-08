@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import uuid
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 import app.db as db_module
+from app.description_matcher import load_dictionary
 from app.models import (
     CartItem,
     OrderTicket,
@@ -23,6 +25,16 @@ from app.models import (
     TicketEvent,
 )
 from app.reorder import _normalize_supplier_for_export, _sanitize_supplier_filename, export_reorder_csv
+from app.stock_import import (
+    CatalogIndex,
+    build_xml_metadata_index,
+    export_stock_import_csv,
+    get_active_catalog_index,
+    is_item_missing_from_catalog,
+    load_stock_import_defaults,
+    preview_item_fincon_fields,
+    resolve_same_brand_duplicate,
+)
 
 ACTIVE_ON_ORDER_STATUSES = ("pending_po", "po_created", "quote_received", "dispatched")
 STAGE_ORDER = {
@@ -121,10 +133,48 @@ def _next_ticket_number(db: Session, prefix: str) -> str:
     return f"{prefix}-{max_num + 1:04d}"
 
 
-def _serialize_cart_item(item: CartItem, duplicate_map: dict[str, list[dict[str, Any]]], status_index: dict[str, Any]) -> dict[str, Any]:
+def _serialize_cart_item(
+    item: CartItem,
+    duplicate_map: dict[str, list[dict[str, Any]]],
+    status_index: dict[str, Any],
+    known_catalog_skus: frozenset[str] | None = None,
+    catalog_index: CatalogIndex | None = None,
+    defaults: dict[str, Any] | None = None,
+    xml_index: dict[str, dict[str, Any]] | None = None,
+    dict_config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     sku_key = item.sku.strip().lower()
     item_key = item.item_no.strip().lower()
     on_order_entry = status_index["onOrderByKey"].get(sku_key) or status_index["onOrderByKey"].get(item_key)
+    cat_idx = catalog_index or get_active_catalog_index()
+    cat_skus = known_catalog_skus if known_catalog_skus is not None else cat_idx.known_skus
+    existing_dup_item_no = resolve_same_brand_duplicate(
+        sku=item.sku,
+        is_alternative=item.is_alternative,
+        source_item_no=item.source_item_no,
+        description=item.description,
+        supplier_key=item.supplier_key,
+        catalog_index=cat_idx,
+        xml_index=xml_index,
+        config=dict_config,
+    )
+    is_same_brand_dup = existing_dup_item_no is not None
+    needs_import = (not is_same_brand_dup) and is_item_missing_from_catalog(
+        item.sku, item.is_new_item, cat_skus
+    )
+    export_item_no = existing_dup_item_no or item.sku
+    fincon_cat = ""
+    fincon_desc = ""
+    if needs_import:
+        fincon_cat, fincon_desc = preview_item_fincon_fields(
+            sku=item.sku,
+            description=item.description,
+            cat=item.cat,
+            supplier_key=item.supplier_key,
+            defaults=defaults,
+            xml_index=xml_index,
+            config=dict_config,
+        )
     return {
         "id": item.id,
         "itemNo": item.item_no,
@@ -132,6 +182,12 @@ def _serialize_cart_item(item: CartItem, duplicate_map: dict[str, list[dict[str,
         "sourceItemNo": item.source_item_no,
         "isAlternative": item.is_alternative,
         "isNewItem": item.is_new_item,
+        "isSameBrandDuplicate": is_same_brand_dup,
+        "exportItemNo": export_item_no,
+        "needsStockImport": needs_import,
+        "skuTooLong": len(item.sku.strip()) > 25,
+        "finconCategory": fincon_cat,
+        "finconDescription": fincon_desc,
         "groupId": item.group_id,
         "description": item.description,
         "supplierRaw": item.supplier_raw,
@@ -198,9 +254,43 @@ def _serialize_ticket_item(
     item: OrderTicketItem,
     ticket: OrderTicket,
     duplicate_map: dict[str, list[dict[str, Any]]],
+    known_catalog_skus: frozenset[str] | None = None,
+    catalog_index: CatalogIndex | None = None,
+    defaults: dict[str, Any] | None = None,
+    xml_index: dict[str, dict[str, Any]] | None = None,
+    dict_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     sku_key = item.sku.strip().lower()
     refs = [r for r in duplicate_map.get(sku_key, []) if r.get("ticketId") != ticket.id]
+    cat_idx = catalog_index or get_active_catalog_index()
+    cat_skus = known_catalog_skus if known_catalog_skus is not None else cat_idx.known_skus
+    existing_dup_item_no = resolve_same_brand_duplicate(
+        sku=item.sku,
+        is_alternative=item.is_alternative,
+        source_item_no=item.source_item_no,
+        description=item.description,
+        supplier_key=ticket.supplier_key,
+        catalog_index=cat_idx,
+        xml_index=xml_index,
+        config=dict_config,
+    )
+    is_same_brand_dup = existing_dup_item_no is not None
+    needs_import = (not is_same_brand_dup) and is_item_missing_from_catalog(
+        item.sku, item.is_new_item, cat_skus
+    )
+    export_item_no = existing_dup_item_no or item.sku
+    fincon_cat = ""
+    fincon_desc = ""
+    if needs_import:
+        fincon_cat, fincon_desc = preview_item_fincon_fields(
+            sku=item.sku,
+            description=item.description,
+            cat=item.cat,
+            supplier_key=ticket.supplier_key,
+            defaults=defaults,
+            xml_index=xml_index,
+            config=dict_config,
+        )
     return {
         "id": item.id,
         "ticketId": item.ticket_id,
@@ -213,6 +303,12 @@ def _serialize_ticket_item(
         "sourceItemNo": item.source_item_no,
         "isAlternative": item.is_alternative,
         "isNewItem": item.is_new_item,
+        "isSameBrandDuplicate": is_same_brand_dup,
+        "exportItemNo": export_item_no,
+        "needsStockImport": needs_import,
+        "skuTooLong": len(item.sku.strip()) > 25,
+        "finconCategory": fincon_cat,
+        "finconDescription": fincon_desc,
         "groupId": item.group_id,
         "description": item.description,
         "supplierRaw": item.supplier_raw,
@@ -247,9 +343,28 @@ def _serialize_ticket(
     ticket: OrderTicket,
     duplicate_map: dict[str, list[dict[str, Any]]],
     include_details: bool = True,
+    known_catalog_skus: frozenset[str] | None = None,
+    defaults: dict[str, Any] | None = None,
+    xml_index: dict[str, dict[str, Any]] | None = None,
+    dict_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    cat_idx = get_active_catalog_index()
+    cat_skus = known_catalog_skus if known_catalog_skus is not None else cat_idx.known_skus
+    dflts = defaults if defaults is not None else load_stock_import_defaults()
+    x_idx = xml_index if xml_index is not None else build_xml_metadata_index()
+    d_cfg = dict_config if dict_config is not None else load_dictionary()
+
     items = [
-        _serialize_ticket_item(it, ticket, duplicate_map)
+        _serialize_ticket_item(
+            it,
+            ticket,
+            duplicate_map,
+            known_catalog_skus=cat_skus,
+            catalog_index=cat_idx,
+            defaults=dflts,
+            xml_index=x_idx,
+            dict_config=d_cfg,
+        )
         for it in ticket.items
     ]
     total_units = sum(it.current_qty for it in ticket.items)
@@ -258,6 +373,12 @@ def _serialize_ticket(
     has_duplicates = any(len(it["duplicateTickets"]) > 0 for it in items)
     has_lowered_qty = any(it.qty_lowered_by_quote for it in ticket.items)
     has_over_rec = any(it["isOverRecommended"] for it in items)
+    new_item_count = sum(
+        1 for it in items if it["currentQty"] > 0 and it["needsStockImport"]
+    )
+    supplier_link_count = sum(
+        1 for it in items if it["currentQty"] > 0 and it["isSameBrandDuplicate"]
+    )
 
     ordered_docs = sorted(
         ticket.documents,
@@ -297,6 +418,9 @@ def _serialize_ticket(
         "hasDuplicateSkus": has_duplicates,
         "hasLoweredQty": has_lowered_qty,
         "hasOverRecommended": has_over_rec,
+        "newItemCount": new_item_count,
+        "hasNewItems": new_item_count > 0,
+        "supplierLinkCount": supplier_link_count,
         "documents": [_serialize_document(d, seq_by_id.get(d.id)) for d in ticket.documents],
         "createdAt": _iso(ticket.created_at),
         "updatedAt": _iso(ticket.updated_at),
@@ -413,12 +537,33 @@ def build_status_index(db: Session) -> dict[str, Any]:
     }
 
 
-def get_cart_response(db: Session) -> dict[str, Any]:
+def get_cart_response(
+    db: Session,
+    known_catalog_skus: frozenset[str] | None = None,
+) -> dict[str, Any]:
     status_index = build_status_index(db)
     duplicate_map = status_index["duplicateSkus"]
     rows = db.scalars(select(CartItem).order_by(CartItem.supplier_display, CartItem.id)).all()
 
-    serialized = [_serialize_cart_item(r, duplicate_map, status_index) for r in rows]
+    cat_idx = get_active_catalog_index()
+    cat_skus = known_catalog_skus if known_catalog_skus is not None else cat_idx.known_skus
+    dflts = load_stock_import_defaults()
+    x_idx = build_xml_metadata_index()
+    d_cfg = load_dictionary()
+
+    serialized = [
+        _serialize_cart_item(
+            r,
+            duplicate_map,
+            status_index,
+            known_catalog_skus=cat_skus,
+            catalog_index=cat_idx,
+            defaults=dflts,
+            xml_index=x_idx,
+            dict_config=d_cfg,
+        )
+        for r in rows
+    ]
     grouped: dict[str, dict[str, Any]] = {}
     on_order_conflicts: list[dict[str, Any]] = []
 
@@ -434,6 +579,8 @@ def get_cart_response(db: Session) -> dict[str, Any]:
                 "totalCost": 0.0,
                 "overRecommendedCount": 0,
                 "onOrderConflictCount": 0,
+                "newItemCount": 0,
+                "supplierLinkCount": 0,
                 "items": [],
             }
             grouped[skey] = grp
@@ -446,6 +593,10 @@ def get_cart_response(db: Session) -> dict[str, Any]:
         if item["onOrderQty"] > 0:
             grp["onOrderConflictCount"] += 1
             on_order_conflicts.append(item)
+        if item["needsStockImport"]:
+            grp["newItemCount"] += 1
+        if item["isSameBrandDuplicate"]:
+            grp["supplierLinkCount"] += 1
 
     suppliers_list = sorted(grouped.values(), key=lambda g: g["supplierDisplay"].lower())
     return {
@@ -454,6 +605,8 @@ def get_cart_response(db: Session) -> dict[str, Any]:
         "totalItems": len(serialized),
         "totalUnits": sum(i["orderedQty"] for i in serialized),
         "totalCost": round(sum(i["orderedQty"] * i["unitPrice"] for i in serialized), 2),
+        "newItemCount": sum(1 for i in serialized if i["needsStockImport"]),
+        "supplierLinkCount": sum(1 for i in serialized if i["isSameBrandDuplicate"]),
         "onOrderConflicts": on_order_conflicts,
         "statusIndex": status_index,
     }
@@ -663,6 +816,36 @@ def checkout_supplier(db: Session, supplier_key: str) -> dict[str, Any]:
     return get_ticket_detail(db, ticket.id)
 
 
+def _resolve_item_export_routing(
+    sku: str,
+    is_alternative: bool,
+    source_item_no: str | None,
+    is_new_item: bool,
+    description: str,
+    supplier_key: str,
+    catalog_index: CatalogIndex,
+    xml_index: dict[str, dict[str, Any]],
+    dict_config: dict[str, Any],
+    known_catalog_skus: frozenset[str] | None = None,
+) -> tuple[str, bool]:
+    """Return (po_export_item_no, needs_stock_import) for a cart or ticket item."""
+    dup_item_no = resolve_same_brand_duplicate(
+        sku=sku,
+        is_alternative=is_alternative,
+        source_item_no=source_item_no,
+        description=description,
+        supplier_key=supplier_key,
+        catalog_index=catalog_index,
+        xml_index=xml_index,
+        config=dict_config,
+    )
+    if dup_item_no:
+        return dup_item_no, False
+    cat_skus = known_catalog_skus if known_catalog_skus is not None else catalog_index.known_skus
+    needs_import = is_item_missing_from_catalog(sku, is_new_item, cat_skus)
+    return sku, needs_import
+
+
 def export_ticket_po_csv(db: Session, ticket_id: int) -> tuple[str, str]:
     ticket = db.scalar(
         select(OrderTicket)
@@ -672,20 +855,286 @@ def export_ticket_po_csv(db: Session, ticket_id: int) -> tuple[str, str]:
     if not ticket:
         raise HTTPException(status_code=404, detail="Order ticket not found")
 
-    export_rows = [
-        {
-            "itemNo": item.sku,
-            "recommendedQty": item.current_qty,
-            "cost": item.unit_price,
-        }
-        for item in ticket.items
-        if item.current_qty > 0
-    ]
+    cat_idx = get_active_catalog_index()
+    x_idx = build_xml_metadata_index()
+    d_cfg = load_dictionary()
+
+    export_rows = []
+    for item in ticket.items:
+        if item.current_qty <= 0:
+            continue
+        po_item_no, _ = _resolve_item_export_routing(
+            sku=item.sku,
+            is_alternative=item.is_alternative,
+            source_item_no=item.source_item_no,
+            is_new_item=item.is_new_item,
+            description=item.description,
+            supplier_key=ticket.supplier_key,
+            catalog_index=cat_idx,
+            xml_index=x_idx,
+            dict_config=d_cfg,
+        )
+        export_rows.append(
+            {
+                "itemNo": po_item_no,
+                "recommendedQty": item.current_qty,
+                "cost": item.unit_price,
+            }
+        )
     csv_text = export_reorder_csv(export_rows)
     stem = _sanitize_supplier_filename(ticket.supplier_display)
     label = ticket.po_number or ticket.ticket_number
     filename = f"{stem}-{label}.csv"
     return filename, csv_text
+
+
+def _cart_item_to_import_dict(item: CartItem) -> dict[str, Any]:
+    return {
+        "sku": item.sku,
+        "itemNo": item.item_no,
+        "description": item.description,
+        "cat": item.cat,
+        "unitPrice": item.unit_price,
+        "supplierKey": item.supplier_key,
+        "supplierDisplay": item.supplier_display,
+        "supplierRaw": item.supplier_raw,
+    }
+
+
+def _ticket_item_to_import_dict(item: OrderTicketItem, ticket: OrderTicket) -> dict[str, Any]:
+    return {
+        "sku": item.sku,
+        "itemNo": item.item_no,
+        "description": item.description,
+        "cat": item.cat,
+        "unitPrice": item.unit_price,
+        "supplierKey": ticket.supplier_key,
+        "supplierDisplay": ticket.supplier_display,
+        "supplierRaw": item.supplier_raw,
+    }
+
+
+def export_ticket_stock_import_csv(
+    db: Session,
+    ticket_id: int,
+    known_catalog_skus: frozenset[str] | None = None,
+) -> tuple[str, bytes]:
+    ticket = db.scalar(
+        select(OrderTicket)
+        .options(selectinload(OrderTicket.items))
+        .where(OrderTicket.id == ticket_id)
+    )
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Order ticket not found")
+
+    cat_idx = get_active_catalog_index()
+    x_idx = build_xml_metadata_index()
+    d_cfg = load_dictionary()
+    new_items = []
+    for item in ticket.items:
+        if item.current_qty <= 0:
+            continue
+        _, needs_import = _resolve_item_export_routing(
+            sku=item.sku,
+            is_alternative=item.is_alternative,
+            source_item_no=item.source_item_no,
+            is_new_item=item.is_new_item,
+            description=item.description,
+            supplier_key=ticket.supplier_key,
+            catalog_index=cat_idx,
+            xml_index=x_idx,
+            dict_config=d_cfg,
+            known_catalog_skus=known_catalog_skus,
+        )
+        if needs_import:
+            new_items.append(_ticket_item_to_import_dict(item, ticket))
+    if not new_items:
+        raise HTTPException(status_code=400, detail="No new item codes found on this ticket")
+
+    csv_bytes = export_stock_import_csv(new_items)
+    stem = _sanitize_supplier_filename(ticket.supplier_display)
+    label = ticket.po_number or ticket.ticket_number
+    return f"StockImport-{stem}-{label}.csv", csv_bytes
+
+
+def export_cart_stock_import_csv(
+    db: Session,
+    supplier_key: str | None = None,
+    known_catalog_skus: frozenset[str] | None = None,
+) -> tuple[str, bytes]:
+    stmt = select(CartItem).order_by(CartItem.supplier_display, CartItem.id)
+    if supplier_key:
+        stmt = stmt.where(CartItem.supplier_key == supplier_key)
+    rows = db.scalars(stmt).all()
+
+    cat_idx = get_active_catalog_index()
+    x_idx = build_xml_metadata_index()
+    d_cfg = load_dictionary()
+    new_items = []
+    for r in rows:
+        if r.ordered_qty <= 0:
+            continue
+        _, needs_import = _resolve_item_export_routing(
+            sku=r.sku,
+            is_alternative=r.is_alternative,
+            source_item_no=r.source_item_no,
+            is_new_item=r.is_new_item,
+            description=r.description,
+            supplier_key=r.supplier_key,
+            catalog_index=cat_idx,
+            xml_index=x_idx,
+            dict_config=d_cfg,
+            known_catalog_skus=known_catalog_skus,
+        )
+        if needs_import:
+            new_items.append(_cart_item_to_import_dict(r))
+    if not new_items:
+        raise HTTPException(status_code=400, detail="No new item codes found in cart")
+
+    csv_bytes = export_stock_import_csv(new_items)
+    if supplier_key and rows:
+        stem = _sanitize_supplier_filename(rows[0].supplier_display)
+        return f"StockImport-{stem}-Cart.csv", csv_bytes
+    return "StockImport-All-Cart.csv", csv_bytes
+
+
+def export_cart_all_po_zip(
+    db: Session,
+    known_catalog_skus: frozenset[str] | None = None,
+) -> tuple[str, bytes]:
+    rows = db.scalars(
+        select(CartItem)
+        .where(CartItem.ordered_qty > 0)
+        .order_by(CartItem.supplier_display, CartItem.id)
+    ).all()
+    if not rows:
+        raise HTTPException(status_code=400, detail="Cart has no orderable items to export")
+
+    cat_idx = get_active_catalog_index()
+    x_idx = build_xml_metadata_index()
+    d_cfg = load_dictionary()
+    grouped: dict[str, list[CartItem]] = {}
+    for r in rows:
+        grouped.setdefault(r.supplier_key, []).append(r)
+
+    buf = io.BytesIO()
+    used_stems: dict[str, int] = {}
+    new_import_items: list[dict[str, Any]] = []
+
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for _skey, supplier_rows in grouped.items():
+            po_rows = []
+            for it in supplier_rows:
+                po_item_no, needs_import = _resolve_item_export_routing(
+                    sku=it.sku,
+                    is_alternative=it.is_alternative,
+                    source_item_no=it.source_item_no,
+                    is_new_item=it.is_new_item,
+                    description=it.description,
+                    supplier_key=it.supplier_key,
+                    catalog_index=cat_idx,
+                    xml_index=x_idx,
+                    dict_config=d_cfg,
+                    known_catalog_skus=known_catalog_skus,
+                )
+                po_rows.append(
+                    {
+                        "itemNo": po_item_no,
+                        "recommendedQty": it.ordered_qty,
+                        "cost": it.unit_price,
+                    }
+                )
+                if needs_import:
+                    new_import_items.append(_cart_item_to_import_dict(it))
+            stem = _sanitize_supplier_filename(supplier_rows[0].supplier_display)
+            stem_l = stem.lower()
+            count = used_stems.get(stem_l, 0) + 1
+            used_stems[stem_l] = count
+            filename = f"{stem}.csv" if count == 1 else f"{stem}_{count}.csv"
+            zf.writestr(filename, export_reorder_csv(po_rows))
+
+        if new_import_items:
+            zf.writestr("StockImport-NewItems.csv", export_stock_import_csv(new_import_items))
+
+    return "cart-all-po-csvs.zip", buf.getvalue()
+
+
+def export_orders_all_po_zip(
+    db: Session,
+    scope: str = "active",
+    ticket_ids: list[int] | None = None,
+    known_catalog_skus: frozenset[str] | None = None,
+) -> tuple[str, bytes]:
+    stmt = (
+        select(OrderTicket)
+        .options(selectinload(OrderTicket.items))
+        .where(OrderTicket.ticket_kind == "standard")
+        .order_by(OrderTicket.created_at.desc(), OrderTicket.id.desc())
+    )
+    if ticket_ids:
+        stmt = stmt.where(OrderTicket.id.in_(ticket_ids))
+    elif scope == "pending_po":
+        stmt = stmt.where(OrderTicket.status == "pending_po")
+    elif scope == "active":
+        stmt = stmt.where(OrderTicket.status.in_(ACTIVE_ON_ORDER_STATUSES))
+    else:
+        raise HTTPException(status_code=400, detail=f"Invalid export scope '{scope}'")
+
+    tickets = db.scalars(stmt).all()
+    orderable_tickets = [
+        t for t in tickets if any(it.current_qty > 0 for it in t.items)
+    ]
+    if not orderable_tickets:
+        raise HTTPException(status_code=400, detail="No orderable tickets found to export")
+
+    cat_idx = get_active_catalog_index()
+    x_idx = build_xml_metadata_index()
+    d_cfg = load_dictionary()
+    buf = io.BytesIO()
+    used_names: dict[str, int] = {}
+    new_import_items: list[dict[str, Any]] = []
+
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for t in orderable_tickets:
+            po_rows = []
+            for it in t.items:
+                if it.current_qty <= 0:
+                    continue
+                po_item_no, needs_import = _resolve_item_export_routing(
+                    sku=it.sku,
+                    is_alternative=it.is_alternative,
+                    source_item_no=it.source_item_no,
+                    is_new_item=it.is_new_item,
+                    description=it.description,
+                    supplier_key=t.supplier_key,
+                    catalog_index=cat_idx,
+                    xml_index=x_idx,
+                    dict_config=d_cfg,
+                    known_catalog_skus=known_catalog_skus,
+                )
+                po_rows.append(
+                    {
+                        "itemNo": po_item_no,
+                        "recommendedQty": it.current_qty,
+                        "cost": it.unit_price,
+                    }
+                )
+                if needs_import:
+                    new_import_items.append(_ticket_item_to_import_dict(it, t))
+            stem = _sanitize_supplier_filename(t.supplier_display)
+            label = _sanitize_supplier_filename(t.po_number or t.ticket_number)
+            base = f"{stem}-{label}"
+            base_l = base.lower()
+            count = used_names.get(base_l, 0) + 1
+            used_names[base_l] = count
+            filename = f"{base}.csv" if count == 1 else f"{base}_{count}.csv"
+            zf.writestr(filename, export_reorder_csv(po_rows))
+
+        if new_import_items:
+            zf.writestr("StockImport-NewItems.csv", export_stock_import_csv(new_import_items))
+
+    zip_name = "pending-po-csvs.zip" if scope == "pending_po" else "orders-all-po-csvs.zip"
+    return zip_name, buf.getvalue()
 
 
 def _sanitize_upload_filename(name: str) -> str:

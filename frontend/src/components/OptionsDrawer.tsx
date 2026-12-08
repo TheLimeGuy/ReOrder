@@ -38,6 +38,7 @@ interface OptionsDrawerProps {
   onUploadStockClick: () => void;
   feedCount: number;
   onOpenXmlModal: () => void;
+  onOpenImportDefaults: () => void;
   totalOverrideCount: number;
   onOpenResetModal: () => void;
   cartItemCount: number;
@@ -92,6 +93,7 @@ export function OptionsDrawer({
   onUploadStockClick,
   feedCount,
   onOpenXmlModal,
+  onOpenImportDefaults,
   totalOverrideCount,
   onOpenResetModal,
   cartItemCount,
@@ -350,6 +352,18 @@ export function OptionsDrawer({
             }}
           >
             Supplier XML{feedCount > 0 ? ` (${feedCount})` : ""}
+          </Button>
+
+          <Button
+            size="sm"
+            color="light"
+            className="w-full"
+            onClick={() => {
+              onOpenImportDefaults();
+              onClose();
+            }}
+          >
+            Stock Import Defaults
           </Button>
 
           <Button

@@ -63,10 +63,22 @@ export function OrderItemsTable({
               )}
               <Table.Cell className="whitespace-nowrap font-mono text-xs font-semibold text-gray-900 dark:text-neutral-100">
                 {item.sku}
-                {item.isNewItem && (
+                {(item.needsStockImport || item.isNewItem) && (
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                    <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                      New SKU
+                    </span>
+                    {item.skuTooLong && (
+                      <span className="inline-flex items-center rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-800 dark:bg-red-950/70 dark:text-red-300">
+                        &gt;25 chars
+                      </span>
+                    )}
+                  </div>
+                )}
+                {item.isSameBrandDuplicate && (
                   <div className="mt-0.5">
-                    <span className="inline-flex items-center rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
-                      New item
+                    <span className="inline-flex items-center rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800 dark:bg-blue-950/70 dark:text-blue-300">
+                      Same-brand · PO: {item.exportItemNo}
                     </span>
                   </div>
                 )}
@@ -78,6 +90,16 @@ export function OrderItemsTable({
               </Table.Cell>
               <Table.Cell className="min-w-[220px] text-sm text-gray-800 dark:text-neutral-200">
                 <div>{item.description}</div>
+                {item.isSameBrandDuplicate && (
+                  <div className="mt-0.5 text-[11px] font-mono text-blue-800 dark:text-blue-300">
+                    Add supplier SKU {item.sku} in Fincon (Item Numbers)
+                  </div>
+                )}
+                {item.needsStockImport && item.finconDescription && (
+                  <div className="mt-0.5 text-[11px] font-mono text-amber-800 dark:text-amber-300">
+                    Fincon [{item.finconCategory || "—"}]: {item.finconDescription}
+                  </div>
+                )}
                 <div className="mt-1">
                   <PendingOrderBadges
                     isOverRecommended={item.isOverRecommended}

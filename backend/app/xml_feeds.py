@@ -114,6 +114,7 @@ def _parse_syntech_product(elem: ET.Element, supplier_name: str) -> dict[str, An
         "sku": sku,
         "vendorCode": sku or None,
         "brand": None,
+        "barcode": _text(elem, "ean", "upc", "barcode") or None,
         "description": desc or sku,
         "price": _parse_float(_text(elem, "price")),
         "stockQty": cpt + jhb + dbn,
@@ -122,6 +123,11 @@ def _parse_syntech_product(elem: ET.Element, supplier_name: str) -> dict[str, An
         "url": _text(elem, "url") or None,
         "imageUrl": image_url,
         "category": _text(elem, "categories", "categorytree") or None,
+        "weight": _parse_float(_text(elem, "weight")),
+        "boxWidth": _parse_float(_text(elem, "width")),
+        "boxLength": _parse_float(_text(elem, "length")),
+        "boxHeight": _parse_float(_text(elem, "height")),
+        "warranty": _parse_int(_text(elem, "warranty")),
     }
 
 
@@ -135,6 +141,7 @@ def _parse_pinnacle_product(elem: ET.Element, supplier_name: str) -> dict[str, A
         "sku": sku,
         "vendorCode": sku or None,
         "brand": _text(elem, "Brand") or None,
+        "barcode": _text(elem, "BarcodeEAN", "BarcodeUPC") or None,
         "description": desc or sku,
         "price": _parse_float(_text(elem, "ProdPriceExclVAT")),
         "stockQty": _parse_int(_text(elem, "ProdQty")),
@@ -157,6 +164,7 @@ def _parse_rct_product(elem: ET.Element, supplier_name: str) -> dict[str, Any] |
         "sku": sku,
         "vendorCode": _text(elem, "VendorCode") or sku or None,
         "brand": _text(elem, "ProductLine") or None,
+        "barcode": _text(elem, "UpcBarcode") or None,
         "description": desc or sku,
         "price": _parse_float(_text(elem, "SellingPrice")),
         "stockQty": _parse_int(_text(elem, "OnHand")),
@@ -182,6 +190,7 @@ def _parse_asbis_product(elem: ET.Element, supplier_name: str) -> dict[str, Any]
         "sku": sku,
         "vendorCode": sku or None,
         "brand": _text(elem, "Vendor") or None,
+        "barcode": _text(elem, "EAN", "UPC", "Barcode") or None,
         "description": desc or sku,
         "price": None,
         "stockQty": None,
@@ -190,6 +199,7 @@ def _parse_asbis_product(elem: ET.Element, supplier_name: str) -> dict[str, Any]
         "url": _text(elem, "ProductCard") or None,
         "imageUrl": image_url,
         "category": _text(elem, "ProductType", "Category") or None,
+        "weight": _parse_float(_text(elem, "Weight")),
     }
 
 
@@ -219,6 +229,7 @@ def _parse_generic_product(elem: ET.Element, supplier_name: str) -> dict[str, An
         "sku": sku,
         "vendorCode": _text(elem, "vendorcode") or sku or None,
         "brand": _text(elem, "brand", "vendor", "productline") or None,
+        "barcode": _text(elem, "barcode", "barcodeean", "barcodeupc", "upcbarcode", "ean", "upc") or None,
         "description": desc or sku,
         "price": price,
         "stockQty": qty,
@@ -227,6 +238,11 @@ def _parse_generic_product(elem: ET.Element, supplier_name: str) -> dict[str, An
         "url": _text(elem, "url", "prodexternalurl", "productcard") or None,
         "imageUrl": image_url,
         "category": _text(elem, "category", "categories", "categorytree", "topcat", "category_tree", "producttype") or None,
+        "weight": _parse_float(_text(elem, "weight")),
+        "boxWidth": _parse_float(_text(elem, "width", "boxwidth")),
+        "boxLength": _parse_float(_text(elem, "length", "boxlength")),
+        "boxHeight": _parse_float(_text(elem, "height", "boxheight")),
+        "warranty": _parse_int(_text(elem, "warranty", "warant")),
     }
 
 
