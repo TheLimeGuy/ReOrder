@@ -30,13 +30,13 @@ Vite proxies `/api` requests to `http://127.0.0.1:8000`, so the backend and fron
 
 - **Recommended (single command, shared network namespace):**
   ```bash
-  ( trap 'kill 0' INT TERM EXIT; (cd backend && .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000) & (cd frontend && npm run dev) & wait )
+  ( trap 'kill 0' INT TERM EXIT; (cd backend && .venv/bin/uvicorn app.main:app --reload --reload-dir app --reload-exclude device_state.json --host 127.0.0.1 --port 8000) & (cd frontend && npm run dev) & wait )
   ```
 - **Or in two terminals on the same host:**
   - **Backend (FastAPI / Uvicorn):**
     ```bash
     cd backend
-    .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+    .venv/bin/uvicorn app.main:app --reload --reload-dir app --reload-exclude device_state.json --host 127.0.0.1 --port 8000
     ```
   - **Frontend (Vite + React, proxies `/api` to `http://127.0.0.1:8000`):**
     ```bash
@@ -58,7 +58,7 @@ To allow other devices on your local network to access the app, pass `--host` to
 
 - **Single command:**
   ```bash
-  ( trap 'kill 0' INT TERM EXIT; (cd backend && .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000) & (cd frontend && npm run dev -- --host) & wait )
+  ( trap 'kill 0' INT TERM EXIT; (cd backend && .venv/bin/uvicorn app.main:app --reload --reload-dir app --reload-exclude device_state.json --host 127.0.0.1 --port 8000) & (cd frontend && npm run dev -- --host) & wait )
   ```
 - **Or in the frontend terminal:**
   ```bash

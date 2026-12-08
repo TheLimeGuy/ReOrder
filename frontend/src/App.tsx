@@ -10,6 +10,7 @@ import {
 import { ImportSupplierProductsModal } from "./components/ImportSupplierProductsModal";
 import { OptionsDrawer } from "./components/OptionsDrawer";
 import { ResetQuantitiesModal } from "./components/ResetQuantitiesModal";
+import { StockImportDefaultsModal } from "./components/StockImportDefaultsModal";
 import { StockCardGrid } from "./components/StockCardGrid";
 import {
   buildSupplierTags,
@@ -153,6 +154,7 @@ export default function App() {
     Record<string, string>
   >({});
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [stockImportDefaultsOpen, setStockImportDefaultsOpen] = useState(false);
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [resetVersion, setResetVersion] = useState(0);
@@ -278,6 +280,12 @@ export default function App() {
   useEffect(() => {
     void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse);
   }, [fetchStockData, needsOrderOnly, coverMonths, syncEpochFromResponse]);
+
+  useEffect(() => {
+    if (location.pathname === "/" && !data && !loading) {
+      void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse);
+    }
+  }, [location.pathname, data, loading, fetchStockData, needsOrderOnly, coverMonths, syncEpochFromResponse]);
 
   useEffect(() => {
     saveQtyOverrides(
@@ -978,6 +986,7 @@ export default function App() {
           onUploadStockClick={() => stockFileInputRef.current?.click()}
           feedCount={data?.loadedFeeds?.length ?? 0}
           onOpenXmlModal={() => setImportModalOpen(true)}
+          onOpenImportDefaults={() => setStockImportDefaultsOpen(true)}
           totalOverrideCount={totalOverrideCount}
           onOpenResetModal={() => setResetModalOpen(true)}
           cartItemCount={cart.totalItems}
@@ -996,7 +1005,24 @@ export default function App() {
 
       {error && (
         <Alert color="failure" className="mb-4" onDismiss={() => setError(null)}>
-          {error}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{error}</span>
+            {location.pathname === "/" && !data && !loading && (
+              <button
+                type="button"
+                onClick={() =>
+                  void fetchStockData(
+                    needsOrderOnly,
+                    coverMonths,
+                    syncEpochFromResponse
+                  )
+                }
+                className="rounded border border-red-300 bg-white px-2 py-0.5 text-xs font-semibold text-red-800 hover:bg-red-50 dark:border-red-800 dark:bg-neutral-900 dark:text-red-200"
+              >
+                Retry
+              </button>
+            )}
+          </div>
         </Alert>
       )}
 
@@ -1130,6 +1156,7 @@ export default function App() {
               onRemoveItem={removeCartItem}
               onClearCart={clearCart}
               onCheckoutSupplier={checkoutSupplier}
+              onOpenImportDefaults={() => setStockImportDefaultsOpen(true)}
               busy={cartBusy}
             />
           }
@@ -1187,6 +1214,7 @@ export default function App() {
               onDeleteTicket={deleteTicket}
               onResolveActionTicket={resolveActionTicket}
               onReaddShortfall={readdShortfallToCart}
+              onOpenImportDefaults={() => setStockImportDefaultsOpen(true)}
             />
           }
         />
@@ -1240,6 +1268,15 @@ export default function App() {
         itemOverrideCount={itemOverrideCount}
         altOverrideCount={altOverrideCount}
         newItemOverrideCount={newItemOverrideCount}
+      />
+
+      <StockImportDefaultsModal
+        open={stockImportDefaultsOpen}
+        onClose={() => setStockImportDefaultsOpen(false)}
+        onSaved={() => {
+          void refreshCart();
+          void refreshOrders();
+        }}
       />
 
       {!isMobileFeedLayout && showScrollTop && (

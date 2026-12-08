@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Alert, Badge, Button } from "flowbite-react";
 import { Link, useNavigate } from "react-router-dom";
 import { DeleteTicketModal } from "../components/DeleteTicketModal";
+import { downloadBlobEndpoint } from "../hooks/useSharedCartAndOrders";
 import { OrdersDashboardResponse, OrderTicket, TicketStatus } from "../types/orders";
 
 interface OrdersPageProps {
@@ -55,7 +56,23 @@ export function OrdersPage({
   const navigate = useNavigate();
   const [deleteTarget, setDeleteTarget] = useState<OrderTicket | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [exportingScope, setExportingScope] = useState<"active" | "pending_po" | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const handleBulkExport = async (scope: "active" | "pending_po") => {
+    setExportingScope(scope);
+    setError(null);
+    try {
+      const url = `/api/orders/export-all-po?scope=${scope}`;
+      const fallback =
+        scope === "pending_po" ? "pending-po-csvs.zip" : "orders-all-po-csvs.zip";
+      await downloadBlobEndpoint(url, fallback);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Bulk export failed");
+    } finally {
+      setExportingScope(null);
+    }
+  };
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
@@ -143,6 +160,16 @@ export function OrdersPage({
           {ticket.hasOverRecommended && (
             <Badge color="warning" size="xs">
               Over Rec
+            </Badge>
+          )}
+          {(ticket.newItemCount ?? 0) > 0 && (
+            <Badge color="warning" size="xs">
+              {ticket.newItemCount} New SKU(s)
+            </Badge>
+          )}
+          {(ticket.supplierLinkCount ?? 0) > 0 && (
+            <Badge color="info" size="xs">
+              {ticket.supplierLinkCount} Link SKU(s)
             </Badge>
           )}
           {ticket.documents.length > 0 && (
@@ -299,9 +326,38 @@ export function OrdersPage({
 
       {/* 2. Aggregate On-Order Summary Cards */}
       <section className="space-y-3">
-        <h2 className="text-base font-bold text-gray-900 dark:text-neutral-100">
-          On-Order Overview
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-gray-900 dark:text-neutral-100">
+            On-Order Overview
+          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            {dashboard.activeByStage.pending_po.length > 0 && (
+              <Button
+                size="xs"
+                color="light"
+                disabled={exportingScope !== null}
+                onClick={() => void handleBulkExport("pending_po")}
+              >
+                {exportingScope === "pending_po"
+                  ? "Exporting..."
+                  : "Export Pending POs (ZIP)"}
+              </Button>
+            )}
+            <Button
+              size="xs"
+              color="blue"
+              disabled={
+                dashboard.allOnOrderSummary.ticketCount === 0 ||
+                exportingScope !== null
+              }
+              onClick={() => void handleBulkExport("active")}
+            >
+              {exportingScope === "active"
+                ? "Exporting..."
+                : "Export All Active POs (ZIP)"}
+            </Button>
+          </div>
+        </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div
             onClick={() => navigate("/orders/all")}

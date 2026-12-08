@@ -11,6 +11,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA_DIR = PROJECT_ROOT / "backend" / "data"
 DEFAULT_DB_PATH = DEFAULT_DATA_DIR / "reorder.db"
 DOCUMENTS_DIR = DEFAULT_DATA_DIR / "documents"
+STOCK_IMPORT_DEFAULTS_PATH = DEFAULT_DATA_DIR / "stock_import_defaults.json"
 
 
 class Base(DeclarativeBase):
@@ -53,7 +54,7 @@ _initialized = False
 
 def configure_database(database_url: str, documents_dir: Path | None = None) -> None:
     """Rebind the global SQLAlchemy engine/sessionmaker (used by isolated tests)."""
-    global engine, SessionLocal, DOCUMENTS_DIR, _initialized
+    global engine, SessionLocal, DOCUMENTS_DIR, STOCK_IMPORT_DEFAULTS_PATH, _initialized
     engine.dispose()
     engine = _build_engine(database_url)
     SessionLocal = sessionmaker(
@@ -61,6 +62,7 @@ def configure_database(database_url: str, documents_dir: Path | None = None) -> 
     )
     if documents_dir is not None:
         DOCUMENTS_DIR = documents_dir
+        STOCK_IMPORT_DEFAULTS_PATH = documents_dir.parent / "stock_import_defaults.json"
     DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
     _initialized = False
     init_db()

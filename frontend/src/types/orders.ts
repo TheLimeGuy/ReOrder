@@ -54,6 +54,12 @@ export interface CartItem {
   sourceItemNo: string | null;
   isAlternative: boolean;
   isNewItem?: boolean;
+  isSameBrandDuplicate?: boolean;
+  exportItemNo?: string;
+  needsStockImport?: boolean;
+  skuTooLong?: boolean;
+  finconCategory?: string;
+  finconDescription?: string;
   groupId: string | null;
   description: string;
   supplierRaw: string;
@@ -91,6 +97,8 @@ export interface CartSupplierGroup {
   totalCost: number;
   overRecommendedCount: number;
   onOrderConflictCount: number;
+  newItemCount?: number;
+  supplierLinkCount?: number;
   items: CartItem[];
 }
 
@@ -100,6 +108,8 @@ export interface CartResponse {
   totalItems: number;
   totalUnits: number;
   totalCost: number;
+  newItemCount?: number;
+  supplierLinkCount?: number;
   onOrderConflicts: CartItem[];
   statusIndex: OrderStatusIndex;
 }
@@ -144,6 +154,12 @@ export interface OrderTicketItem {
   sourceItemNo: string | null;
   isAlternative: boolean;
   isNewItem?: boolean;
+  isSameBrandDuplicate?: boolean;
+  exportItemNo?: string;
+  needsStockImport?: boolean;
+  skuTooLong?: boolean;
+  finconCategory?: string;
+  finconDescription?: string;
   groupId: string | null;
   description: string;
   supplierRaw: string;
@@ -193,6 +209,9 @@ export interface OrderTicket {
   hasDuplicateSkus: boolean;
   hasLoweredQty: boolean;
   hasOverRecommended: boolean;
+  newItemCount?: number;
+  hasNewItems?: boolean;
+  supplierLinkCount?: number;
   documents: TicketDocument[];
   createdAt: string | null;
   updatedAt: string | null;
@@ -281,4 +300,40 @@ export interface UndoDelta {
   cartItemId: number;
   addedQty: number;
   wasCreated: boolean;
+}
+
+export interface SupplierCodeMapping {
+  supplierDisplay: string;
+  suppCode: string;
+}
+
+export interface StockImportDefaults {
+  includeHeaderRow: boolean;
+  unit: string;
+  group: string;
+  defaultCategory: string;
+  salacc: string;
+  cstacc: string;
+  binloc: string;
+  warant: number | null;
+  minmargin: number | null;
+  retailMarkupPct: number | null;
+  taxcode: number;
+  pstruc: number;
+  serialno: "Y" | "N";
+  itemtype: "0" | "1" | "2" | "3" | "4" | "5";
+  negative: "Y" | "N";
+  pricelist: "Y" | "N";
+  seclevel: string;
+  weblist: "Y" | "N";
+  multiples: "Y" | "N";
+  pomultiple: "Y" | "N";
+  levytype: "A" | "P";
+  supplierCodes: Record<string, SupplierCodeMapping>;
+}
+
+export interface StockImportDefaultsResponse {
+  defaults: StockImportDefaults;
+  categories: string[];
+  knownSuppliers: Array<{ supplierKey: string; supplierDisplay: string }>;
 }

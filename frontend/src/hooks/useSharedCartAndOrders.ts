@@ -64,6 +64,42 @@ export function triggerFileDownload(url: string, fallbackName?: string): void {
   a.remove();
 }
 
+export async function downloadBlobEndpoint(
+  url: string,
+  fallbackName: string
+): Promise<void> {
+  const res = await fetch(url, { credentials: "same-origin" });
+  if (!res.ok) {
+    let msg = `Download failed (${res.status})`;
+    try {
+      const text = await res.text();
+      if (text) {
+        try {
+          const parsed = JSON.parse(text);
+          msg = parsed.detail || msg;
+        } catch {
+          msg = text;
+        }
+      }
+    } catch {
+      // ignore body read failure
+    }
+    throw new Error(msg);
+  }
+
+  const blob = await res.blob();
+  const disposition = res.headers.get("Content-Disposition") || "";
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  const filename = match?.[1] || fallbackName;
+
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    triggerFileDownload(objectUrl, filename);
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+}
+
 export function useSharedCartAndOrders() {
   const [cart, setCart] = useState<CartResponse>(EMPTY_CART);
   const [orders, setOrders] = useState<OrdersDashboardResponse>(EMPTY_ORDERS);

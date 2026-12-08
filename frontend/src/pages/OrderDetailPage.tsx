@@ -5,7 +5,7 @@ import { DeleteTicketModal } from "../components/DeleteTicketModal";
 import { OrderItemsCardGrid } from "../components/OrderItemsCardGrid";
 import { OrderItemsTable } from "../components/OrderItemsTable";
 import { UploadTicketDocModal } from "../components/UploadTicketDocModal";
-import { triggerFileDownload } from "../hooks/useSharedCartAndOrders";
+import { downloadBlobEndpoint, triggerFileDownload } from "../hooks/useSharedCartAndOrders";
 import {
   AggregateOrderDetailResponse,
   OrderTicket,
@@ -44,6 +44,7 @@ interface OrderDetailPageProps {
   onDeleteTicket: (ticketId: number) => Promise<void>;
   onResolveActionTicket: (ticketId: number, note?: string) => Promise<OrderTicket>;
   onReaddShortfall: (ticketId: number) => Promise<void>;
+  onOpenImportDefaults?: () => void;
 }
 
 const STATUS_LABELS: Record<TicketStatus, string> = {
@@ -71,6 +72,7 @@ export function OrderDetailPage({
   onDeleteTicket,
   onResolveActionTicket,
   onReaddShortfall,
+  onOpenImportDefaults,
 }: OrderDetailPageProps) {
   const navigate = useNavigate();
   const { ticketId, supplierKey } = useParams<{
@@ -254,6 +256,16 @@ export function OrderDetailPage({
               {ticket.hasLoweredQty && (
                 <Badge color="pink">Quote Lowered Qty</Badge>
               )}
+              {(ticket.newItemCount ?? 0) > 0 && (
+                <Badge color="warning">
+                  {ticket.newItemCount} New SKU(s) — Stock Import
+                </Badge>
+              )}
+              {(ticket.supplierLinkCount ?? 0) > 0 && (
+                <Badge color="info">
+                  {ticket.supplierLinkCount} Link Supplier SKU(s)
+                </Badge>
+              )}
             </div>
             <div className="mt-1 text-sm font-semibold text-gray-700 dark:text-neutral-300">
               {ticket.supplierDisplay}
@@ -278,6 +290,26 @@ export function OrderDetailPage({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {isStandard && (ticket.newItemCount ?? 0) > 0 && (
+              <Button
+                size="xs"
+                color="warning"
+                onClick={() =>
+                  void downloadBlobEndpoint(
+                    `/api/orders/${ticket.id}/export-stock-import`,
+                    `StockImport-${ticket.supplierDisplay}-${ticket.ticketNumber}.csv`
+                  ).catch((err) =>
+                    setError(
+                      err instanceof Error
+                        ? err.message
+                        : "Failed to download Stock Import CSV"
+                    )
+                  )
+                }
+              >
+                Download Stock Import CSV
+              </Button>
+            )}
             {isStandard && (
               <Button
                 size="xs"
@@ -436,6 +468,47 @@ export function OrderDetailPage({
             )}
           </div>
         </div>
+
+        {isStandard && (ticket.newItemCount ?? 0) > 0 && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-2.5 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+            <div>
+              <strong>Action before importing PO CSV:</strong> This order contains{" "}
+              <strong>{ticket.newItemCount} new SKU(s)</strong> not yet in Fincon.
+              1) Import the <strong>Stock Import CSV</strong> first, 2) Import the{" "}
+              <strong>PO CSV</strong>, 3) Upload the generated PO PDF.
+            </div>
+            {onOpenImportDefaults && (
+              <Button size="xs" color="light" onClick={onOpenImportDefaults}>
+                Configure Import Defaults
+              </Button>
+            )}
+          </div>
+        )}
+
+        {isStandard && (ticket.supplierLinkCount ?? 0) > 0 && (
+          <div className="mt-3 space-y-1.5 rounded-lg border border-blue-200 bg-blue-50/80 p-2.5 text-xs text-blue-950 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-200">
+            <div>
+              <strong>Link Supplier Item Number(s) in Fincon:</strong> The PO
+              CSV already uses the existing Fincon <code>STOCKNO</code> for
+              these same-brand items (excluded from Stock Import CSV). Add each
+              supplier SKU under{" "}
+              <strong>Inventory → Stock Maintenance → Item Numbers</strong>:
+            </div>
+            <div className="flex flex-wrap gap-2 font-mono text-[11px]">
+              {(ticket.items ?? [])
+                .filter((it) => it.isSameBrandDuplicate && it.currentQty > 0)
+                .map((it) => (
+                  <span
+                    key={it.id}
+                    className="rounded border border-blue-200 bg-white/70 px-2 py-0.5 dark:border-blue-800 dark:bg-neutral-900"
+                  >
+                    {it.exportItemNo || it.sourceItemNo} ←{" "}
+                    {ticket.supplierDisplay} · {it.sku}
+                  </span>
+                ))}
+            </div>
+          </div>
+        )}
 
         {isStandard && ticket.status === "pending_po" && (
           <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50/70 p-2.5 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-200">
