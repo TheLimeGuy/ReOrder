@@ -52,6 +52,22 @@ Open `http://localhost:5173/` in your browser (the backend API runs at `http://1
   cd frontend && npm run build
   ```
 
+### Exposing on LAN
+
+To allow other devices on your local network to access the app, pass `--host` to Vite so it binds to all network interfaces and prints a `Network: http://<LAN-IP>:5173/` URL:
+
+- **Single command:**
+  ```bash
+  ( trap 'kill 0' INT TERM EXIT; (cd backend && .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000) & (cd frontend && npm run dev -- --host) & wait )
+  ```
+- **Or in the frontend terminal:**
+  ```bash
+  cd frontend
+  npm run dev -- --host
+  ```
+
+The backend can remain bound to `127.0.0.1:8000` because Vite proxies `/api` requests server-side to it.
+
 ---
 
 ## Reorder Calculation (`backend/app/reorder.py`)
