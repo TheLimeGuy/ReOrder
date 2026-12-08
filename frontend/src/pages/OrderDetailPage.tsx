@@ -9,6 +9,7 @@ import { triggerFileDownload } from "../hooks/useSharedCartAndOrders";
 import {
   AggregateOrderDetailResponse,
   OrderTicket,
+  QuoteReconciliationMode,
   TicketDocType,
   TicketStatus,
 } from "../types/orders";
@@ -21,9 +22,12 @@ interface OrderDetailPageProps {
   onUploadDocument: (
     ticketId: number,
     params: {
-      file: File;
+      file?: File;
+      files?: File[];
       docType: TicketDocType;
       isRevision: boolean;
+      label?: string;
+      labels?: string[];
       notes?: string;
       uploadedBy?: string;
       poNumber?: string;
@@ -33,6 +37,7 @@ interface OrderDetailPageProps {
         receivedQty?: number;
         reason?: string;
       }>;
+      reconciliationMode?: QuoteReconciliationMode;
     }
   ) => Promise<OrderTicket>;
   onCancelTicket: (ticketId: number, reason?: string) => Promise<OrderTicket>;
@@ -318,22 +323,47 @@ export function OrderDetailPage({
                   </>
                 )}
                 {ticket.status === "quote_received" && (
-                  <Button
-                    size="xs"
-                    color="blue"
-                    onClick={() => openUploadModal("sales_order", false)}
-                  >
-                    Upload Sales Order
-                  </Button>
+                  <>
+                    <Button
+                      size="xs"
+                      color="purple"
+                      onClick={() => openUploadModal("quote", false)}
+                    >
+                      + Add Another Quote
+                    </Button>
+                    <Button
+                      size="xs"
+                      color="blue"
+                      onClick={() => openUploadModal("sales_order", false)}
+                    >
+                      Upload Sales Order
+                    </Button>
+                  </>
                 )}
                 {ticket.status === "dispatched" && (
-                  <Button
-                    size="xs"
-                    color="success"
-                    onClick={() => openUploadModal("grv", false)}
-                  >
-                    Upload GRV (Book In)
-                  </Button>
+                  <>
+                    <Button
+                      size="xs"
+                      color="blue"
+                      onClick={() => openUploadModal("sales_order", false)}
+                    >
+                      + Add Sales Order
+                    </Button>
+                    <Button
+                      size="xs"
+                      color="purple"
+                      onClick={() => openUploadModal("quote", false)}
+                    >
+                      + Add Quote
+                    </Button>
+                    <Button
+                      size="xs"
+                      color="success"
+                      onClick={() => openUploadModal("grv", false)}
+                    >
+                      Upload GRV (Book In)
+                    </Button>
+                  </>
                 )}
               </>
             )}
@@ -414,32 +444,69 @@ export function OrderDetailPage({
         )}
 
         {/* Uploaded Documents Bar */}
-        {ticket.documents.length > 0 && (
-          <div className="mt-4 border-t border-gray-100 pt-3 dark:border-neutral-800">
-            <div className="mb-1.5 text-xs font-semibold uppercase text-gray-500 dark:text-neutral-400">
-              Supplier &amp; Order Documents ({ticket.documents.length})
+        {ticket.documents.length > 0 && (() => {
+          const quoteCount = ticket.documents.filter(
+            (d) => d.docType === "quote" && !d.isRevision
+          ).length;
+          const salesOrderCount = ticket.documents.filter(
+            (d) => d.docType === "sales_order" && !d.isRevision
+          ).length;
+          return (
+            <div className="mt-4 border-t border-gray-100 pt-3 dark:border-neutral-800">
+              <div className="mb-1.5 text-xs font-semibold uppercase text-gray-500 dark:text-neutral-400">
+                Supplier &amp; Order Documents ({ticket.documents.length})
+                {quoteCount > 1 && ` · ${quoteCount} Quotes`}
+                {salesOrderCount > 1 && ` · ${salesOrderCount} Sales Orders`}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {ticket.documents.map((doc) => {
+                  const badgeColor = doc.isRevision
+                    ? "warning"
+                    : doc.docType === "quote"
+                    ? "purple"
+                    : doc.docType === "sales_order"
+                    ? "indigo"
+                    : doc.docType === "grv"
+                    ? "success"
+                    : "info";
+                  const badgeText = doc.isRevision
+                    ? `${DOC_SHORT_LABELS[doc.docType]} v${doc.version} (Rev)`
+                    : doc.docType === "quote" || doc.docType === "sales_order"
+                    ? `${DOC_SHORT_LABELS[doc.docType]} #${doc.sequenceNumber ?? doc.version}`
+                    : `${DOC_SHORT_LABELS[doc.docType]} v${doc.version}`;
+                  const titleParts = [
+                    doc.label ? `[${doc.label}]` : null,
+                    doc.originalFilename,
+                    doc.notes ? `— ${doc.notes}` : null,
+                  ].filter(Boolean);
+                  return (
+                    <a
+                      key={doc.id}
+                      href={doc.downloadUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={titleParts.join(" ")}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-100 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                    >
+                      <Badge color={badgeColor} size="xs">
+                        {badgeText}
+                      </Badge>
+                      {doc.label && (
+                        <span className="rounded bg-gray-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-gray-700 dark:bg-neutral-800 dark:text-neutral-300">
+                          {doc.label}
+                        </span>
+                      )}
+                      <span className="max-w-[180px] truncate">
+                        {doc.originalFilename}
+                      </span>
+                      <span>↗</span>
+                    </a>
+                  );
+                })}
+              </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {ticket.documents.map((doc) => (
-                <a
-                  key={doc.id}
-                  href={doc.downloadUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-100 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
-                >
-                  <Badge color={doc.isRevision ? "warning" : "info"} size="xs">
-                    {DOC_SHORT_LABELS[doc.docType]} v{doc.version}
-                  </Badge>
-                  <span className="max-w-[180px] truncate">
-                    {doc.originalFilename}
-                  </span>
-                  <span>↗</span>
-                </a>
-              ))}
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
 
       {viewMode === "cards" ? (

@@ -7,6 +7,7 @@ import {
   OrdersDashboardResponse,
   OrderStatusIndex,
   OrderTicket,
+  QuoteReconciliationMode,
   TicketDocType,
   UndoDelta,
 } from "../types/orders";
@@ -302,9 +303,12 @@ export function useSharedCartAndOrders() {
     async (
       ticketId: number,
       params: {
-        file: File;
+        file?: File;
+        files?: File[];
         docType: TicketDocType;
         isRevision: boolean;
+        label?: string;
+        labels?: string[];
         notes?: string;
         uploadedBy?: string;
         poNumber?: string;
@@ -314,17 +318,37 @@ export function useSharedCartAndOrders() {
           receivedQty?: number;
           reason?: string;
         }>;
+        reconciliationMode?: QuoteReconciliationMode;
       }
     ): Promise<OrderTicket> => {
+      const fileList =
+        params.files && params.files.length > 0
+          ? params.files
+          : params.file
+          ? [params.file]
+          : [];
       const form = new FormData();
-      form.append("file", params.file);
+      if (fileList.length === 1) {
+        form.append("file", fileList[0]);
+      } else {
+        for (const f of fileList) {
+          form.append("files", f);
+        }
+      }
       form.append("doc_type", params.docType);
       form.append("is_revision", String(params.isRevision));
+      if (params.label?.trim()) form.append("label", params.label.trim());
+      if (params.labels && params.labels.length > 0) {
+        form.append("labels_json", JSON.stringify(params.labels));
+      }
       if (params.notes?.trim()) form.append("notes", params.notes.trim());
       if (params.uploadedBy?.trim()) form.append("uploaded_by", params.uploadedBy.trim());
       if (params.poNumber?.trim()) form.append("po_number", params.poNumber.trim());
       if (params.reconciliation && params.reconciliation.length > 0) {
         form.append("reconciliation_json", JSON.stringify(params.reconciliation));
+      }
+      if (params.reconciliationMode) {
+        form.append("reconciliation_mode", params.reconciliationMode);
       }
 
       const res = await fetch(`/api/orders/${ticketId}/documents`, {

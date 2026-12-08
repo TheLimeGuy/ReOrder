@@ -10,6 +10,8 @@ export type TicketKind = "standard" | "action_required";
 
 export type TicketDocType = "po" | "quote" | "sales_order" | "grv";
 
+export type QuoteReconciliationMode = "replace" | "accumulate" | "finalize";
+
 export interface CartStatusLine {
   cartItemId: number;
   sku: string;
@@ -108,6 +110,8 @@ export interface TicketDocument {
   docType: TicketDocType;
   version: number;
   isRevision: boolean;
+  label: string | null;
+  sequenceNumber?: number | null;
   originalFilename: string;
   contentType: string;
   fileSize: number;

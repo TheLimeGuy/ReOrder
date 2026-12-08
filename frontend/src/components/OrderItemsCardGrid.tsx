@@ -116,6 +116,14 @@ export function OrderItemsCardGrid({
                 </div>
               )}
 
+              {item.quotedQty !== null &&
+                item.quotedQty < item.currentQty &&
+                !item.qtyLoweredByQuote && (
+                  <div className="rounded bg-purple-50 px-2 py-1 text-[11px] font-medium text-purple-800 dark:bg-purple-950/40 dark:text-purple-300">
+                    Quoted: {item.quotedQty} / {item.currentQty}
+                  </div>
+                )}
+
               <div className="grid grid-cols-3 gap-2 rounded-lg border border-gray-100 bg-gray-50/70 px-2.5 py-1.5 text-xs dark:border-neutral-800 dark:bg-black/60">
                 <div>
                   <div className="text-[10px] uppercase text-gray-500">Orig</div>

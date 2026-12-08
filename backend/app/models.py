@@ -163,6 +163,7 @@ class TicketDocument(Base):
     doc_type: Mapped[str] = mapped_column(String(32), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     is_revision: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    label: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     original_filename: Mapped[str] = mapped_column(String(512), nullable=False)
     stored_filename: Mapped[str] = mapped_column(String(512), nullable=False)
     content_type: Mapped[str] = mapped_column(String(128), nullable=False, default="application/octet-stream")

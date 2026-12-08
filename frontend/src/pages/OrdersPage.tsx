@@ -150,6 +150,28 @@ export function OrdersPage({
               {ticket.documents.length} doc(s)
             </Badge>
           )}
+          {(() => {
+            const qCount = ticket.documents.filter(
+              (d) => d.docType === "quote" && !d.isRevision
+            ).length;
+            const soCount = ticket.documents.filter(
+              (d) => d.docType === "sales_order" && !d.isRevision
+            ).length;
+            return (
+              <>
+                {qCount > 1 && (
+                  <Badge color="purple" size="xs">
+                    {qCount} Quotes
+                  </Badge>
+                )}
+                {soCount > 1 && (
+                  <Badge color="indigo" size="xs">
+                    {soCount} SOs
+                  </Badge>
+                )}
+              </>
+            );
+          })()}
         </div>
       </div>
 
