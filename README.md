@@ -117,5 +117,5 @@ For items without structured attribute keys (and as pre-processing for all items
 - **UI & CSV Behavior:**
   - No pill is shown when a supplier is in stock; `Out of stock at supplier` appears only when the item's primary/listed supplier has `0` stock, and `Alternatives available (N)` combines all available alternatives sorted lowest-to-highest price.
   - Each pill expands only its own matching items.
-  - When out of stock at the supplier, the main row's `Recommended Qty` box is replaced with `No stock`, the row is outlined in amber, and the lowest-priced in-stock (or Asbis) alternative automatically receives the recommended quantity.
-  - Only in-stock alternatives or **Asbis** items (flagged to check live stock & pricing) allow setting a recommended quantity; any positive alternative quantities are included in the CSV export while out-of-stock main items are exported with `0`.
+  - When out of stock at the supplier, the main row's `Recommended Qty` box is replaced with `No stock`, the row is outlined in amber, and the lowest-priced in-stock alternative automatically receives the recommended quantity.
+  - Only in-stock alternatives allow setting a recommended quantity; any positive alternative quantities are included in the CSV export while out-of-stock main items are exported with `0`.

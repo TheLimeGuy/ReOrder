@@ -11,7 +11,6 @@ import {
   getAltOverrideKey,
   getDaysSinceDate,
   getStockBadgeColor,
-  isAsbisMatch,
   STALE_SOLD_DAYS,
   StockRowItem,
   CatalogTableEntry,
@@ -522,11 +521,6 @@ export function StockDeckCard({
                       Alt: {match.sku} ({qty})
                     </div>
                   ))}
-                  {orderState.showMainAsbisNotice && (
-                    <div className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400">
-                      Check Asbis stock &amp; price
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -577,8 +571,7 @@ export function StockDeckCard({
     const autoAltQty = parentState.getAutoAltQty(match);
     const altQty = parentState.getEffectiveAltQty(match);
     const isAltInStock = match.stockQty !== null && match.stockQty > 0;
-    const isAltAsbis = isAsbisMatch(match);
-    const canOrderAlt = isAltInStock || isAltAsbis;
+    const canOrderAlt = isAltInStock;
     const altPending = getPendingStatus?.(parentItem.itemNo, match.sku);
     const diff =
       match.price !== null && parentItem.cost > 0
@@ -617,7 +610,7 @@ export function StockDeckCard({
               <div className="pointer-events-none absolute right-2 top-2">
                 {match.stockQty === null ? (
                   <Badge color="gray" size="xs" className="shadow-sm">
-                    {isAltAsbis ? "Check" : "N/A"}
+                    N/A
                   </Badge>
                 ) : (
                   <Badge
@@ -655,7 +648,7 @@ export function StockDeckCard({
               </div>
               {match.stockQty === null ? (
                 <Badge color="gray" size="xs">
-                  {isAltAsbis ? "Check" : "N/A"}
+                  N/A
                 </Badge>
               ) : (
                 <Badge color={getStockBadgeColor(match.stockQty)} size="xs">
@@ -778,11 +771,6 @@ export function StockDeckCard({
                     }
                   />
                   <QtyDeltaBadge current={altQty} calculated={autoAltQty} />
-                  {isAltAsbis && !isAltInStock && (
-                    <span className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400">
-                      Check stock &amp; price
-                    </span>
-                  )}
                 </div>
               ) : (
                 <span className="text-xs text-gray-400 dark:text-neutral-600">
