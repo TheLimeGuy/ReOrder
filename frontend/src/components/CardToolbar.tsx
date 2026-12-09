@@ -1,6 +1,7 @@
 import { Select } from "flowbite-react";
 import { SortDirection, SortKey } from "../types/stock";
 import { ColumnFilterPopover } from "./ColumnFilterPopover";
+import { InStockFilterPopover } from "./InStockFilterPopover";
 
 interface CardToolbarProps {
   sortKey: SortKey;
@@ -12,6 +13,8 @@ interface CardToolbarProps {
   categories: string[];
   selectedCategories: string[];
   onSelectedCategoriesChange: (value: string[]) => void;
+  inStockAtSupplierOnly: boolean;
+  onInStockAtSupplierOnlyChange: (value: boolean) => void;
 }
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
@@ -38,6 +41,8 @@ export function CardToolbar({
   categories,
   selectedCategories,
   onSelectedCategoriesChange,
+  inStockAtSupplierOnly,
+  onInStockAtSupplierOnlyChange,
 }: CardToolbarProps) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
@@ -73,6 +78,14 @@ export function CardToolbar({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex items-center rounded-lg border border-gray-200 bg-gray-50 px-2 py-1 text-xs font-medium text-gray-700 dark:border-neutral-800 dark:bg-black dark:text-neutral-200">
+          <span>In Stock</span>
+          <InStockFilterPopover
+            idPrefix="card-instock"
+            checked={inStockAtSupplierOnly}
+            onChange={onInStockAtSupplierOnlyChange}
+          />
+        </div>
         <div className="inline-flex items-center rounded-lg border border-gray-200 bg-gray-50 px-2 py-1 text-xs font-medium text-gray-700 dark:border-neutral-800 dark:bg-black dark:text-neutral-200">
           <span>Supplier</span>
           <ColumnFilterPopover

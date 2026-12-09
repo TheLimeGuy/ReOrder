@@ -10,8 +10,10 @@ interface AppHeaderProps {
   activeFilterCount: number;
   selectedSuppliers: string[];
   selectedCategories: string[];
+  inStockAtSupplierOnly: boolean;
   onClearSuppliers: () => void;
   onClearCategories: () => void;
+  onClearInStockAtSupplierOnly: () => void;
   onClearAllFilters: () => void;
   onOpenMenu: () => void;
   cartItemCount: number;
@@ -30,8 +32,10 @@ export function AppHeader({
   activeFilterCount,
   selectedSuppliers,
   selectedCategories,
+  inStockAtSupplierOnly,
   onClearSuppliers,
   onClearCategories,
+  onClearInStockAtSupplierOnly,
   onClearAllFilters,
   onOpenMenu,
   cartItemCount,
@@ -51,7 +55,9 @@ export function AppHeader({
 
   const hasFilterChips =
     isReorderPage &&
-    (selectedSuppliers.length > 0 || selectedCategories.length > 0);
+    (selectedSuppliers.length > 0 ||
+      selectedCategories.length > 0 ||
+      inStockAtSupplierOnly);
 
   return (
     <div className="sticky top-0 z-20 mb-3 space-y-1.5">
@@ -300,6 +306,16 @@ export function AppHeader({
               className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-200"
             >
               <span>Categories ({selectedCategories.length})</span>
+              <span>×</span>
+            </button>
+          )}
+          {inStockAtSupplierOnly && (
+            <button
+              type="button"
+              onClick={onClearInStockAtSupplierOnly}
+              className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-200"
+            >
+              <span>In stock at supplier</span>
               <span>×</span>
             </button>
           )}

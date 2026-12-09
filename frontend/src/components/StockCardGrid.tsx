@@ -46,6 +46,8 @@ export function StockCardGrid({
   categories,
   selectedCategories,
   onSelectedCategoriesChange,
+  inStockAtSupplierOnly,
+  onInStockAtSupplierOnlyChange,
   isMobile = false,
   savedPosition = null,
   resetToken = 0,
@@ -133,6 +135,8 @@ export function StockCardGrid({
           categories={categories}
           selectedCategories={selectedCategories}
           onSelectedCategoriesChange={onSelectedCategoriesChange}
+          inStockAtSupplierOnly={inStockAtSupplierOnly}
+          onInStockAtSupplierOnlyChange={onInStockAtSupplierOnlyChange}
         />
       </div>
 
