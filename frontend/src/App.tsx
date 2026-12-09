@@ -254,6 +254,9 @@ export default function App() {
     deleteTicket,
     resolveActionTicket,
     readdShortfallToCart,
+    acknowledgeDiscrepancies,
+    escalateDiscrepancies,
+    rescanTicketDocuments,
   } = shared;
 
   const {
@@ -1263,6 +1266,9 @@ export default function App() {
               onDeleteTicket={deleteTicket}
               onResolveActionTicket={resolveActionTicket}
               onReaddShortfall={readdShortfallToCart}
+              onAcknowledgeDiscrepancies={acknowledgeDiscrepancies}
+              onEscalateDiscrepancies={escalateDiscrepancies}
+              onRescanDocuments={rescanTicketDocuments}
               onOpenImportDefaults={() => setStockImportDefaultsOpen(true)}
             />
           }

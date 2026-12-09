@@ -1,6 +1,6 @@
 import { Badge, Table } from "flowbite-react";
 import { Link } from "react-router-dom";
-import { OrderTicketItem } from "../types/orders";
+import { OrderTicketItem, TicketDiscrepancy } from "../types/orders";
 import { PendingOrderBadges } from "./PendingOrderBadges";
 import { SalesComparisonChart } from "./SalesComparisonChart";
 
@@ -8,6 +8,86 @@ interface OrderItemsTableProps {
   items: OrderTicketItem[];
   periodLabels?: string[];
   showTicketColumn?: boolean;
+}
+
+function formatItemDiscrepancyBadge(d: TicketDiscrepancy): {
+  label: string;
+  className: string;
+} {
+  const prefix = d.docType === "quote" ? "Quote" : "SO";
+  switch (d.discrepancyType) {
+    case "price_increase":
+      return {
+        label: `${prefix} Price +${(d.priceDiffPct ?? 0).toFixed(1)}%`,
+        className: "bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300",
+      };
+    case "price_decrease":
+      return {
+        label: `${prefix} Price ${(d.priceDiffPct ?? 0).toFixed(1)}%`,
+        className: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300",
+      };
+    case "qty_shortfall":
+      return {
+        label: `${prefix} Short -${Math.max(0, (d.expectedQty ?? 0) - (d.actualQty ?? 0))}`,
+        className: "bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300",
+      };
+    case "qty_overage":
+      return {
+        label: `${prefix} Over +${Math.max(0, (d.actualQty ?? 0) - (d.expectedQty ?? 0))}`,
+        className: "bg-purple-100 text-purple-800 dark:bg-purple-950/70 dark:text-purple-300",
+      };
+    case "missing_item":
+      return {
+        label: `Missing on ${prefix} (-${d.expectedQty ?? 0})`,
+        className: "bg-red-100 text-red-800 dark:bg-red-950/70 dark:text-red-300",
+      };
+    default:
+      return {
+        label: `${prefix} Extra +${d.actualQty ?? 0}`,
+        className: "bg-indigo-100 text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300",
+      };
+  }
+}
+
+function formatDeliveryBadge(item: OrderTicketItem): {
+  label: string;
+  className: string;
+} | null {
+  const sources = item.salesOrderSources ?? [];
+  const srcText =
+    sources.length > 0
+      ? sources
+          .map((s) => `SO #${s.sequenceNumber ?? s.documentId}${s.label ? ` (${s.label})` : ""}`)
+          .join(", ")
+      : "SO";
+  const pending = item.pendingDeliveryQty ?? 0;
+
+  switch (item.deliveryStatus) {
+    case "on_so_not_booked_in":
+      return {
+        label: `On ${srcText} — Not booked into GRV yet (${pending} pending)`,
+        className: "bg-sky-100 text-sky-900 dark:bg-sky-950/70 dark:text-sky-300",
+      };
+    case "dispatched_awaiting_delivery":
+      return {
+        label: `Dispatched (${srcText}) — Not delivered yet (${pending})`,
+        className: "bg-indigo-100 text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300",
+      };
+    case "backordered": {
+      const bo = sources.find((s) => s.backorderNote)?.backorderNote;
+      return {
+        label: `On ${srcText} — ${bo || "Backordered"} (${pending} pending)`,
+        className: "bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300",
+      };
+    }
+    case "booked_in":
+      return {
+        label: "Booked In (GRV)",
+        className: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300",
+      };
+    default:
+      return null;
+  }
 }
 
 export function OrderItemsTable({
@@ -39,11 +119,14 @@ export function OrderItemsTable({
           <Table.HeadCell>Cat</Table.HeadCell>
         </Table.Head>
         <Table.Body className="divide-y dark:divide-neutral-800">
-          {items.map((item) => (
+          {items.map((item) => {
+            const unackedDiscrepancies = (item.discrepancies ?? []).filter((d) => !d.acknowledged);
+            const hasActiveDiscrepancy = unackedDiscrepancies.length > 0;
+            return (
             <Table.Row
               key={item.id}
               className={
-                item.qtyLoweredByQuote
+                item.qtyLoweredByQuote || hasActiveDiscrepancy
                   ? "bg-rose-50/40 dark:bg-rose-950/15"
                   : "bg-white dark:bg-black"
               }
@@ -110,6 +193,36 @@ export function OrderItemsTable({
                     compact
                   />
                 </div>
+                {(item.discrepancies?.length ?? 0) > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {(item.discrepancies ?? []).map((d) => {
+                      const badge = formatItemDiscrepancyBadge(d);
+                      return (
+                        <span
+                          key={d.id}
+                          className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${badge.className} ${
+                            d.acknowledged ? "opacity-55" : ""
+                          }`}
+                        >
+                          {badge.label}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+                {(() => {
+                  const deliv = formatDeliveryBadge(item);
+                  if (!deliv) return null;
+                  return (
+                    <div className="mt-1">
+                      <span
+                        className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${deliv.className}`}
+                      >
+                        {deliv.label}
+                      </span>
+                    </div>
+                  );
+                })()}
                 {item.shortfallReason && (
                   <div className="mt-1 text-[11px] font-medium text-rose-700 dark:text-rose-400">
                     Shortfall ({item.shortfallQty}): {item.shortfallReason}
@@ -136,12 +249,36 @@ export function OrderItemsTable({
                 >
                   {item.currentQty}
                 </span>
+                {(item.quotedQty !== null || (item.salesOrderQty !== null && item.salesOrderQty !== undefined)) && (
+                  <div className="mt-0.5 space-y-0.5 text-[10px] font-normal text-gray-500 dark:text-neutral-400">
+                    {item.quotedQty !== null && <div>Q: {item.quotedQty}</div>}
+                    {item.salesOrderQty !== null && item.salesOrderQty !== undefined && (
+                      <div>
+                        SO: {item.salesOrderQty}
+                        {(item.salesOrderSources?.length ?? 0) > 1 &&
+                          ` (${item.salesOrderSources!.map((s) => `#${s.sequenceNumber}:${s.qty}`).join("+")})`}
+                      </div>
+                    )}
+                  </div>
+                )}
               </Table.Cell>
               <Table.Cell className="whitespace-nowrap text-right font-mono text-xs">
                 {item.receivedQty !== null ? item.receivedQty : "—"}
               </Table.Cell>
               <Table.Cell className="whitespace-nowrap text-right font-mono text-xs">
-                {item.unitPrice.toFixed(2)}
+                <div>{item.unitPrice.toFixed(2)}</div>
+                {(item.quotedUnitPrice !== null && item.quotedUnitPrice !== undefined) ||
+                (item.salesOrderUnitPrice !== null && item.salesOrderUnitPrice !== undefined) ? (
+                  <div className="mt-0.5 space-y-0.5 text-[10px] text-gray-500 dark:text-neutral-400">
+                    {item.quotedUnitPrice !== null && item.quotedUnitPrice !== undefined && (
+                      <div>Q: {item.quotedUnitPrice.toFixed(2)}</div>
+                    )}
+                    {item.salesOrderUnitPrice !== null &&
+                      item.salesOrderUnitPrice !== undefined && (
+                        <div>SO: {item.salesOrderUnitPrice.toFixed(2)}</div>
+                      )}
+                  </div>
+                ) : null}
               </Table.Cell>
               <Table.Cell className="whitespace-nowrap text-right font-mono text-xs font-semibold">
                 {(item.currentQty * item.unitPrice).toFixed(2)}
@@ -160,7 +297,8 @@ export function OrderItemsTable({
                 </Badge>
               </Table.Cell>
             </Table.Row>
-          ))}
+            );
+          })}
         </Table.Body>
       </Table>
     </div>

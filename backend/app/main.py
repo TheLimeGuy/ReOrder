@@ -195,6 +195,19 @@ class ResolveActionRequest(BaseModel):
     note: str | None = None
 
 
+class AcknowledgeDiscrepancyRequest(BaseModel):
+    discrepancyId: int | None = None
+    acknowledgeAll: bool = False
+    actorName: str | None = None
+    note: str | None = None
+
+
+class EscalateDiscrepancyRequest(BaseModel):
+    discrepancyIds: list[int] | None = None
+    actorName: str | None = None
+    note: str | None = None
+
+
 class StockImportDefaultsRequest(BaseModel):
     includeHeaderRow: bool = False
     unit: str = ""
@@ -719,6 +732,33 @@ async def extract_po_number(file: UploadFile = File(...)) -> dict[str, str | Non
     return {"poNumber": po_number}
 
 
+@app.post("/api/orders/{ticket_id}/documents/parse-preview")
+async def preview_order_document_parse(
+    ticket_id: int,
+    file: UploadFile | None = File(default=None),
+    files: list[UploadFile] | None = File(default=None),
+    doc_type: str = Form(...),
+    is_revision: bool = Form(default=False),
+    reconciliation_mode: str = Form(default="replace"),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    incoming_files = [*(files or []), *([file] if file is not None else [])]
+    if not incoming_files:
+        raise HTTPException(status_code=400, detail="At least one document file is required")
+    uploads: list[tuple[str, str | None, bytes]] = []
+    for f in incoming_files:
+        raw = await f.read()
+        uploads.append((f.filename or "document.bin", f.content_type, raw))
+    return order_service.preview_ticket_document_parse(
+        db=db,
+        ticket_id=ticket_id,
+        uploads=uploads,
+        doc_type=doc_type,
+        is_revision=is_revision,
+        reconciliation_mode=reconciliation_mode,
+    )
+
+
 @app.post("/api/orders/{ticket_id}/documents")
 async def upload_order_document(
     ticket_id: int,
@@ -733,6 +773,7 @@ async def upload_order_document(
     po_number: str | None = Form(default=None),
     reconciliation_json: str | None = Form(default=None),
     reconciliation_mode: str = Form(default="replace"),
+    unexpected_lines_json: str | None = Form(default=None),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     incoming_files = [*(files or []), *([file] if file is not None else [])]
@@ -758,6 +799,15 @@ async def upload_order_document(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="Invalid reconciliation_json") from exc
 
+    unexpected_lines: list[dict[str, Any]] | None = None
+    if unexpected_lines_json:
+        try:
+            parsed_unexpected = json.loads(unexpected_lines_json)
+            if isinstance(parsed_unexpected, list):
+                unexpected_lines = parsed_unexpected
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid unexpected_lines_json") from exc
+
     uploads: list[tuple[str, str | None, bytes, str | None]] = []
     for idx, f in enumerate(incoming_files):
         raw = await f.read()
@@ -775,6 +825,7 @@ async def upload_order_document(
         po_number=po_number,
         reconciliation=reconciliation,
         reconciliation_mode=reconciliation_mode,
+        unexpected_lines=unexpected_lines,
     )
     session_store.broadcast({"type": "orders_updated"})
     return ticket
@@ -822,6 +873,51 @@ def resolve_action_ticket(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     ticket = order_service.resolve_action_ticket(db, ticket_id, note=payload.note if payload else None)
+    session_store.broadcast({"type": "orders_updated"})
+    return ticket
+
+
+@app.post("/api/orders/{ticket_id}/discrepancies/acknowledge")
+def acknowledge_ticket_discrepancies(
+    ticket_id: int,
+    payload: AcknowledgeDiscrepancyRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    ticket = order_service.acknowledge_ticket_discrepancies(
+        db=db,
+        ticket_id=ticket_id,
+        discrepancy_id=payload.discrepancyId,
+        acknowledge_all=payload.acknowledgeAll,
+        actor_name=payload.actorName,
+        note=payload.note,
+    )
+    session_store.broadcast({"type": "orders_updated"})
+    return ticket
+
+
+@app.post("/api/orders/{ticket_id}/discrepancies/escalate")
+def escalate_ticket_discrepancies(
+    ticket_id: int,
+    payload: EscalateDiscrepancyRequest | None = None,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    ticket = order_service.escalate_ticket_discrepancies(
+        db=db,
+        ticket_id=ticket_id,
+        discrepancy_ids=payload.discrepancyIds if payload else None,
+        actor_name=payload.actorName if payload else None,
+        note=payload.note if payload else None,
+    )
+    session_store.broadcast({"type": "orders_updated"})
+    return ticket
+
+
+@app.post("/api/orders/{ticket_id}/documents/rescan")
+def rescan_order_documents(
+    ticket_id: int,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    ticket = order_service.rescan_ticket_documents(db=db, ticket_id=ticket_id)
     session_store.broadcast({"type": "orders_updated"})
     return ticket
 

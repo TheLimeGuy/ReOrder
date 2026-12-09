@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
+  Badge,
   Button,
   Checkbox,
   FileInput,
@@ -7,9 +8,17 @@ import {
   Modal,
   Radio,
   Select,
+  Spinner,
   TextInput,
 } from "flowbite-react";
-import { OrderTicket, QuoteReconciliationMode, TicketDocType } from "../types/orders";
+import {
+  OrderTicket,
+  ParsedUnmatchedLine,
+  ParsePreviewResponse,
+  QuoteReconciliationMode,
+  TicketDocType,
+  UnexpectedLineInput,
+} from "../types/orders";
 
 interface UploadTicketDocModalProps {
   open: boolean;
@@ -30,10 +39,15 @@ interface UploadTicketDocModalProps {
     reconciliation?: Array<{
       itemId: number;
       quotedQty?: number;
+      salesOrderQty?: number;
       receivedQty?: number;
+      unitPrice?: number;
+      lineTotal?: number;
+      sourceFilename?: string;
       reason?: string;
     }>;
     reconciliationMode?: QuoteReconciliationMode;
+    unexpectedLines?: UnexpectedLineInput[];
   }) => Promise<void>;
 }
 
@@ -41,6 +55,21 @@ interface QueuedDocFile {
   key: string;
   file: File;
   label: string;
+}
+
+interface EditableExtraLine {
+  uid: string;
+  include: boolean;
+  rawSku: string;
+  description: string;
+  qty: number;
+  unitPrice: string;
+  sourceFilename: string;
+  parseConfidence: number | null;
+  isFreight: boolean;
+  suggestedItemId: number | null;
+  suggestedSku: string | null;
+  matchScore: number | null;
 }
 
 function formatFileSize(bytes: number): string {
@@ -55,6 +84,8 @@ const DOC_LABELS: Record<TicketDocType, string> = {
   sales_order: "Sales Order",
   grv: "GRV (Goods Received Voucher)",
 };
+
+const PRICE_TOLERANCE = 0.01;
 
 export function UploadTicketDocModal({
   open,
@@ -73,20 +104,36 @@ export function UploadTicketDocModal({
   const [poNumber, setPoNumber] = useState("");
   const [extractingPo, setExtractingPo] = useState(false);
   const [poHint, setPoHint] = useState<string | null>(null);
-  const [quoteSplitMode, setQuoteSplitMode] = useState<"final" | "partial">("final");
-  const [trackPartialQty, setTrackPartialQty] = useState(false);
+  const [splitMode, setSplitMode] = useState<"final" | "partial">("final");
+  const [trackPartialQty, setTrackPartialQty] = useState(true);
   const [qtyMap, setQtyMap] = useState<Record<number, number>>({});
+  const [priceMap, setPriceMap] = useState<Record<number, string>>({});
+  const [sourceMap, setSourceMap] = useState<Record<number, string>>({});
   const [reasonMap, setReasonMap] = useState<Record<number, string>>({});
+  const [extraLines, setExtraLines] = useState<EditableExtraLine[]>([]);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewData, setPreviewData] = useState<ParsePreviewResponse | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const items = useMemo(() => ticket.items ?? [], [ticket.items]);
-  const hasPendingPartialQuote = useMemo(
-    () =>
-      !isRevision &&
-      items.some((it) => it.quotedQty !== null && it.quotedQty < it.currentQty),
-    [isRevision, items]
-  );
+  const isCompareDoc = docType === "quote" || docType === "sales_order";
+  const showGrvReconcile = docType === "grv";
+
+  const hasPendingPartialDoc = useMemo(() => {
+    if (isRevision || !isCompareDoc) return false;
+    return items.some((it) => {
+      const prior = docType === "quote" ? it.quotedQty : it.salesOrderQty ?? null;
+      return prior !== null && prior !== undefined && prior < it.currentQty;
+    });
+  }, [isRevision, isCompareDoc, docType, items]);
+
+  const effectiveMode: QuoteReconciliationMode = useMemo(() => {
+    if (!isCompareDoc || isRevision) return "replace";
+    if (splitMode === "partial") return "accumulate";
+    return hasPendingPartialDoc ? "finalize" : "replace";
+  }, [isCompareDoc, isRevision, splitMode, hasPendingPartialDoc]);
 
   useEffect(() => {
     if (!open) return;
@@ -97,39 +144,142 @@ export function UploadTicketDocModal({
     setNotes("");
     setPoNumber(ticket.poNumber ?? "");
     setPoHint(null);
-    setQuoteSplitMode("final");
-    setTrackPartialQty(false);
+    setSplitMode("final");
+    setTrackPartialQty(true);
+    setPreviewData(null);
+    setPreviewError(null);
+    setExtraLines([]);
     setError(null);
   }, [open, initialDocType, initialIsRevision, ticket.poNumber]);
 
   useEffect(() => {
     if (!open) return;
     const nextQty: Record<number, number> = {};
+    const nextPrice: Record<number, string> = {};
     for (const it of items) {
-      if (docType === "quote" && !isRevision && quoteSplitMode === "partial") {
+      const prior = docType === "quote" ? it.quotedQty ?? 0 : it.salesOrderQty ?? 0;
+      if (isCompareDoc && !isRevision && splitMode === "partial") {
         nextQty[it.id] = 0;
-      } else if (
-        docType === "quote" &&
-        !isRevision &&
-        quoteSplitMode === "final" &&
-        hasPendingPartialQuote
-      ) {
-        nextQty[it.id] = Math.max(0, it.currentQty - (it.quotedQty ?? 0));
+      } else if (isCompareDoc && !isRevision && splitMode === "final" && hasPendingPartialDoc) {
+        nextQty[it.id] = Math.max(0, it.currentQty - prior);
       } else {
         nextQty[it.id] = it.currentQty;
       }
+      nextPrice[it.id] = "";
     }
     setQtyMap(nextQty);
+    setPriceMap(nextPrice);
+    setSourceMap({});
     setReasonMap({});
-  }, [open, docType, isRevision, quoteSplitMode, trackPartialQty, hasPendingPartialQuote, items]);
+    setExtraLines([]);
+  }, [open, docType, isRevision, splitMode, hasPendingPartialDoc, isCompareDoc, items]);
 
-  const allowMultiple = (docType === "quote" || docType === "sales_order") && !isRevision;
+  const allowMultiple = isCompareDoc && !isRevision;
 
   useEffect(() => {
     if (!allowMultiple && selectedFiles.length > 1) {
       setSelectedFiles((prev) => prev.slice(0, 1));
     }
   }, [allowMultiple, selectedFiles.length]);
+
+  // Auto-run parse-preview when Quote or Sales Order file(s) are selected
+  useEffect(() => {
+    if (!open || !isCompareDoc || selectedFiles.length === 0) {
+      setPreviewData(null);
+      setPreviewError(null);
+      return;
+    }
+
+    let cancelled = false;
+    const runPreview = async () => {
+      setPreviewLoading(true);
+      setPreviewError(null);
+      try {
+        const form = new FormData();
+        if (selectedFiles.length === 1) {
+          form.append("file", selectedFiles[0].file);
+        } else {
+          for (const s of selectedFiles) {
+            form.append("files", s.file);
+          }
+        }
+        form.append("doc_type", docType);
+        form.append("is_revision", String(isRevision));
+        form.append("reconciliation_mode", effectiveMode);
+
+        const res = await fetch(`/api/orders/${ticket.id}/documents/parse-preview`, {
+          method: "POST",
+          credentials: "same-origin",
+          body: form,
+        });
+        if (!res.ok) {
+          throw new Error(`Preview failed (${res.status})`);
+        }
+        const data: ParsePreviewResponse = await res.json();
+        if (cancelled) return;
+        setPreviewData(data);
+
+        const anyParsed = data.files.some((f) => f.parseStatus === "parsed");
+        if (anyParsed) {
+          setQtyMap((prev) => {
+            const next = { ...prev };
+            for (const m of data.matchedItems) {
+              if (m.parsedQty !== null) {
+                next[m.itemId] = m.parsedQty;
+              }
+            }
+            return next;
+          });
+          setPriceMap((prev) => {
+            const next = { ...prev };
+            for (const m of data.matchedItems) {
+              if (m.parsedUnitPrice !== null) {
+                next[m.itemId] = m.parsedUnitPrice.toFixed(2);
+              }
+            }
+            return next;
+          });
+          const nextSources: Record<number, string> = {};
+          for (const m of data.matchedItems) {
+            if (m.sourceFilenames.length > 0) {
+              nextSources[m.itemId] = m.sourceFilenames[0];
+            }
+          }
+          setSourceMap(nextSources);
+        }
+
+        setExtraLines(
+          data.unmatchedLines.map((u: ParsedUnmatchedLine, idx: number) => ({
+            uid: `${u.sourceFilename}:${u.rawSku}:${idx}`,
+            include: !u.isFreight,
+            rawSku: u.rawSku,
+            description: u.description,
+            qty: u.qty,
+            unitPrice: u.unitPrice !== null ? u.unitPrice.toFixed(2) : "",
+            sourceFilename: u.sourceFilename,
+            parseConfidence: u.parseConfidence,
+            isFreight: Boolean(u.isFreight),
+            suggestedItemId: u.suggestedItemId ?? null,
+            suggestedSku: u.suggestedSku ?? null,
+            matchScore: u.matchScore ?? null,
+          }))
+        );
+      } catch (err) {
+        if (!cancelled) {
+          setPreviewError(
+            err instanceof Error ? err.message : "Failed to parse document preview"
+          );
+        }
+      } finally {
+        if (!cancelled) setPreviewLoading(false);
+      }
+    };
+
+    void runPreview();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, isCompareDoc, selectedFiles, docType, isRevision, effectiveMode, ticket.id]);
 
   const handleFilesSelected = async (
     fileList: FileList | null,
@@ -189,26 +339,66 @@ export function UploadTicketDocModal({
     }
   };
 
-  const isMultiDocType = docType === "quote" || docType === "sales_order";
   const existingNonRevCount = ticket.documents.filter(
     (d) => d.docType === docType && !d.isRevision
   ).length;
-  const showAddVsRevision = isMultiDocType && existingNonRevCount > 0;
+  const showAddVsRevision = isCompareDoc && existingNonRevCount > 0;
+  const isPartialDoc = isCompareDoc && !isRevision && splitMode === "partial";
+  const isFinalizeDoc =
+    isCompareDoc && !isRevision && splitMode === "final" && hasPendingPartialDoc;
 
-  const showQuoteReconcile = docType === "quote";
-  const showGrvReconcile = docType === "grv";
-  const isPartialQuote = showQuoteReconcile && !isRevision && quoteSplitMode === "partial";
-  const isFinalizeQuote = showQuoteReconcile && !isRevision && quoteSplitMode === "final" && hasPendingPartialQuote;
-
-  const shortfallCount = isPartialQuote
-    ? 0
-    : items.filter((it) => {
-        const val = qtyMap[it.id] ?? it.currentQty;
-        if (isFinalizeQuote) {
-          return (it.quotedQty ?? 0) + val < it.currentQty;
+  const liveStats = useMemo(() => {
+    let shortfalls = 0;
+    let shortfallUnits = 0;
+    let overages = 0;
+    let overageUnits = 0;
+    let priceChanges = 0;
+    for (const it of items) {
+      const prior =
+        isCompareDoc && !isRevision && (isPartialDoc || isFinalizeDoc)
+          ? (docType === "quote" ? it.quotedQty : it.salesOrderQty) ?? 0
+          : 0;
+      const val = qtyMap[it.id] ?? (isPartialDoc ? 0 : it.currentQty);
+      const combined = isPartialDoc || isFinalizeDoc ? prior + val : val;
+      if (!isPartialDoc && combined < it.currentQty) {
+        shortfalls += 1;
+        shortfallUnits += it.currentQty - combined;
+      }
+      if (combined > it.originalOrderedQty) {
+        overages += 1;
+        overageUnits += combined - it.originalOrderedQty;
+      }
+      const pRaw = priceMap[it.id];
+      if (pRaw !== undefined && pRaw.trim() !== "") {
+        const parsedP = Number(pRaw);
+        if (!Number.isNaN(parsedP) && Math.abs(parsedP - it.unitPrice) > PRICE_TOLERANCE) {
+          priceChanges += 1;
         }
-        return val < it.currentQty;
-      }).length;
+      }
+    }
+    const includedExtras = extraLines.filter((e) => e.include);
+    const extraCount = includedExtras.length;
+    const extraUnits = includedExtras.reduce((acc, e) => acc + Math.max(0, e.qty), 0);
+    return {
+      shortfalls,
+      shortfallUnits,
+      overages,
+      overageUnits,
+      priceChanges,
+      extraCount,
+      extraUnits,
+    };
+  }, [
+    items,
+    isCompareDoc,
+    isRevision,
+    isPartialDoc,
+    isFinalizeDoc,
+    docType,
+    qtyMap,
+    priceMap,
+    extraLines,
+  ]);
 
   const modalTitle = isRevision
     ? "Upload Revised Document"
@@ -217,6 +407,22 @@ export function UploadTicketDocModal({
       ? "Add Another Supplier Quote"
       : "Add Another Sales Order"
     : "Upload Stage Document";
+
+  const handleMapExtraToItem = (extraUid: string, targetItemId: number) => {
+    const line = extraLines.find((e) => e.uid === extraUid);
+    if (!line) return;
+    setQtyMap((prev) => ({
+      ...prev,
+      [targetItemId]: (prev[targetItemId] ?? 0) + Math.max(0, line.qty),
+    }));
+    if (line.unitPrice.trim() !== "") {
+      setPriceMap((prev) => ({ ...prev, [targetItemId]: line.unitPrice }));
+    }
+    if (line.sourceFilename) {
+      setSourceMap((prev) => ({ ...prev, [targetItemId]: line.sourceFilename }));
+    }
+    setExtraLines((prev) => prev.filter((e) => e.uid !== extraUid));
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -235,35 +441,53 @@ export function UploadTicketDocModal({
         | Array<{
             itemId: number;
             quotedQty?: number;
+            salesOrderQty?: number;
             receivedQty?: number;
+            unitPrice?: number;
+            sourceFilename?: string;
             reason?: string;
           }>
         | undefined;
       let reconciliationMode: QuoteReconciliationMode | undefined;
+      let unexpectedLinesPayload: UnexpectedLineInput[] | undefined;
 
-      if (showQuoteReconcile) {
-        if (isPartialQuote) {
-          if (trackPartialQty) {
-            reconciliation = items.map((it) => ({
+      if (isCompareDoc) {
+        const shouldSendReconcile = !isPartialDoc || trackPartialQty;
+        if (shouldSendReconcile) {
+          reconciliation = items.map((it) => {
+            const qtyVal = qtyMap[it.id] ?? (isPartialDoc ? 0 : it.currentQty);
+            const pStr = priceMap[it.id];
+            const parsedPrice =
+              pStr !== undefined && pStr.trim() !== "" && !Number.isNaN(Number(pStr))
+                ? Number(pStr)
+                : undefined;
+            return {
               itemId: it.id,
-              quotedQty: qtyMap[it.id] ?? 0,
-            }));
-            reconciliationMode = "accumulate";
-          }
-        } else if (isFinalizeQuote) {
-          reconciliation = items.map((it) => ({
-            itemId: it.id,
-            quotedQty: qtyMap[it.id] ?? Math.max(0, it.currentQty - (it.quotedQty ?? 0)),
-            reason: reasonMap[it.id] || undefined,
+              ...(docType === "quote"
+                ? { quotedQty: qtyVal }
+                : { salesOrderQty: qtyVal }),
+              ...(parsedPrice !== undefined ? { unitPrice: parsedPrice } : {}),
+              ...(sourceMap[it.id] ? { sourceFilename: sourceMap[it.id] } : {}),
+              ...(reasonMap[it.id] ? { reason: reasonMap[it.id] } : {}),
+            };
+          });
+          reconciliationMode = effectiveMode;
+        }
+        const includedExtras = extraLines
+          .filter((ex) => ex.include && (ex.rawSku.trim() || ex.description.trim()))
+          .map((ex) => ({
+            rawSku: ex.rawSku.trim() || "EXTRA",
+            description: ex.description.trim(),
+            qty: Math.max(0, ex.qty),
+            unitPrice:
+              ex.unitPrice.trim() !== "" && !Number.isNaN(Number(ex.unitPrice))
+                ? Number(ex.unitPrice)
+                : null,
+            sourceFilename: ex.sourceFilename || selectedFiles[0]?.file.name,
+            parseConfidence: ex.parseConfidence,
           }));
-          reconciliationMode = "finalize";
-        } else {
-          reconciliation = items.map((it) => ({
-            itemId: it.id,
-            quotedQty: qtyMap[it.id] ?? it.currentQty,
-            reason: reasonMap[it.id] || undefined,
-          }));
-          reconciliationMode = "replace";
+        if (includedExtras.length > 0) {
+          unexpectedLinesPayload = includedExtras;
         }
       } else if (showGrvReconcile) {
         reconciliation = items.map((it) => ({
@@ -287,6 +511,7 @@ export function UploadTicketDocModal({
         poNumber: docType === "po" ? poNumber.trim() : undefined,
         reconciliation,
         reconciliationMode,
+        unexpectedLines: unexpectedLinesPayload,
       });
       onClose();
     } catch (err) {
@@ -297,12 +522,12 @@ export function UploadTicketDocModal({
   };
 
   return (
-    <Modal show={open} onClose={onClose} size="xl">
+    <Modal show={open} onClose={onClose} size={isCompareDoc ? "4xl" : "xl"}>
       <Modal.Header>
         {modalTitle} — {ticket.ticketNumber}
       </Modal.Header>
       <form onSubmit={handleSubmit}>
-        <Modal.Body className="space-y-4">
+        <Modal.Body className="max-h-[75vh] space-y-4 overflow-y-auto">
           {error && (
             <div className="rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
               {error}
@@ -361,7 +586,7 @@ export function UploadTicketDocModal({
                       Add additional document
                     </span>
                     <span className="text-[11px] text-gray-500 dark:text-neutral-400">
-                      Split warehouse / branch (keeps current stage &amp; existing docs)
+                      Split warehouse / branch (aggregates with existing docs)
                     </span>
                   </span>
                 </label>
@@ -378,7 +603,7 @@ export function UploadTicketDocModal({
                       Replace / Revised document
                     </span>
                     <span className="text-[11px] text-gray-500 dark:text-neutral-400">
-                      Saves new revision &amp; moves ticket back to this stage
+                      Saves new revision &amp; resets baseline for this stage
                     </span>
                   </span>
                 </label>
@@ -459,6 +684,48 @@ export function UploadTicketDocModal({
             )}
           </div>
 
+          {isCompareDoc && selectedFiles.length > 0 && (
+            <div className="rounded-lg border border-gray-200 bg-gray-50/80 p-2.5 text-xs dark:border-neutral-800 dark:bg-neutral-900/60">
+              {previewLoading ? (
+                <div className="flex items-center gap-2 text-gray-600 dark:text-neutral-300">
+                  <Spinner size="xs" />
+                  <span>Parsing document line items &amp; comparing against PO...</span>
+                </div>
+              ) : previewError ? (
+                <div className="text-amber-700 dark:text-amber-300">
+                  {previewError} — you can still verify or enter quantities &amp; prices manually below.
+                </div>
+              ) : previewData ? (
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-gray-700 dark:text-neutral-200">
+                      Line Extraction:
+                    </span>
+                    {previewData.files.map((f) => (
+                      <Badge
+                        key={f.filename}
+                        color={f.parseStatus === "parsed" ? "success" : "warning"}
+                        size="xs"
+                      >
+                        {f.filename}:{" "}
+                        {f.parseStatus === "parsed"
+                          ? `${f.detectedLayout} · ${f.lineCount} line(s)`
+                          : "manual entry"}
+                      </Badge>
+                    ))}
+                  </div>
+                  {previewData.files.some((f) => f.warnings.length > 0) && (
+                    <div className="text-[11px] text-amber-800 dark:text-amber-300">
+                      {previewData.files
+                        .flatMap((f) => f.warnings)
+                        .join(" ")}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          )}
+
           {docType === "po" && (
             <div>
               <Label htmlFor="doc-po-number" className="mb-1 block text-xs">
@@ -514,39 +781,41 @@ export function UploadTicketDocModal({
             </div>
           </div>
 
-          {(showQuoteReconcile || showGrvReconcile) && items.length > 0 && (
-            <div className="space-y-2">
-              {showQuoteReconcile && !isRevision && (
+          {(isCompareDoc || showGrvReconcile) && items.length > 0 && (
+            <div className="space-y-2.5">
+              {isCompareDoc && !isRevision && (
                 <div className="space-y-2 rounded-lg border border-purple-200 bg-purple-50/50 p-2.5 dark:border-purple-900/60 dark:bg-purple-950/20">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-purple-950 dark:text-purple-200">
-                      Quote Reconciliation Mode
+                      {docType === "quote"
+                        ? "Quote Comparison Mode"
+                        : "Sales Order Comparison Mode"}
                     </span>
                     <div className="flex flex-wrap items-center gap-3 text-xs">
                       <label className="flex cursor-pointer items-center gap-1.5">
                         <Radio
-                          name="quote-split-mode"
-                          checked={quoteSplitMode === "final"}
-                          onChange={() => setQuoteSplitMode("final")}
+                          name="doc-split-mode"
+                          checked={splitMode === "final"}
+                          onChange={() => setSplitMode("final")}
                           disabled={busy}
                         />
-                        <span>Final quote (reconcile shortfalls)</span>
+                        <span>Final (reconcile full PO)</span>
                       </label>
                       <label className="flex cursor-pointer items-center gap-1.5">
                         <Radio
-                          name="quote-split-mode"
-                          checked={quoteSplitMode === "partial"}
-                          onChange={() => setQuoteSplitMode("partial")}
+                          name="doc-split-mode"
+                          checked={splitMode === "partial"}
+                          onChange={() => setSplitMode("partial")}
                           disabled={busy}
                         />
-                        <span>Partial / split quote (more quotes expected)</span>
+                        <span>Partial / split branch (more expected)</span>
                       </label>
                     </div>
                   </div>
-                  {isPartialQuote && (
+                  {isPartialDoc && (
                     <div className="space-y-1.5 text-[11px] text-purple-900 dark:text-purple-300">
                       <p>
-                        Attaches this branch&apos;s quote without lowering ordered quantities or creating premature shortfall tickets.
+                        Records this branch&apos;s quantities &amp; prices without flagging missing/shortfall items prematurely.
                       </p>
                       <label className="flex cursor-pointer items-center gap-2 font-medium">
                         <Checkbox
@@ -554,121 +823,203 @@ export function UploadTicketDocModal({
                           onChange={(e) => setTrackPartialQty(e.target.checked)}
                           disabled={busy}
                         />
-                        <span>Record quantities covered by this branch&apos;s quote</span>
+                        <span>Record quantities &amp; prices from this branch document</span>
                       </label>
                     </div>
                   )}
                 </div>
               )}
 
-              {(!isPartialQuote || trackPartialQty) && (
+              {(!isPartialDoc || trackPartialQty) && (
                 <>
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-gray-800 dark:text-neutral-200">
-                      {isPartialQuote
-                        ? "Quantities Covered by This Branch Quote"
-                        : isFinalizeQuote
-                        ? "Final Quote Quantities (combined with prior partial quotes)"
-                        : showQuoteReconcile
-                        ? "Supplier Quote Quantities (can only lower quantities)"
-                        : "GRV Received Quantities"}
+                      {showGrvReconcile
+                        ? "GRV Received Quantities"
+                        : isPartialDoc
+                        ? "Line Items Covered by This Branch Document"
+                        : isFinalizeDoc
+                        ? "Final Line Comparison (combined with prior partial docs)"
+                        : `${DOC_LABELS[docType]} vs. Original PO Comparison`}
                     </span>
-                    {shortfallCount > 0 && (
-                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-950/70 dark:text-amber-300">
-                        {shortfallCount} shortfall line(s) will create an Action Required ticket
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {liveStats.shortfalls > 0 && (
+                        <Badge color="warning" size="xs">
+                          {liveStats.shortfalls} shortfall(s) (-{liveStats.shortfallUnits}) → Action Required
+                        </Badge>
+                      )}
+                      {liveStats.overages > 0 && (
+                        <Badge color="purple" size="xs">
+                          {liveStats.overages} overage(s) (+{liveStats.overageUnits})
+                        </Badge>
+                      )}
+                      {liveStats.priceChanges > 0 && (
+                        <Badge color="failure" size="xs">
+                          {liveStats.priceChanges} price variance(s)
+                        </Badge>
+                      )}
+                      {liveStats.extraCount > 0 && (
+                        <Badge color="indigo" size="xs">
+                          {liveStats.extraCount} extra line(s) (+{liveStats.extraUnits})
+                        </Badge>
+                      )}
+                    </div>
                   </div>
-                  <div className="max-h-60 overflow-y-auto rounded-lg border border-gray-200 dark:border-neutral-800">
+
+                  <div className="max-h-64 overflow-y-auto rounded-lg border border-gray-200 dark:border-neutral-800">
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-gray-50 text-[11px] uppercase text-gray-600 dark:bg-neutral-900 dark:text-neutral-400">
+                      <thead className="sticky top-0 z-10 bg-gray-50 text-[11px] uppercase text-gray-600 dark:bg-neutral-900 dark:text-neutral-400">
                         <tr>
-                          <th className="px-2.5 py-1.5">SKU</th>
-                          <th className="px-2.5 py-1.5">Description</th>
-                          <th className="px-2.5 py-1.5 text-right">Ordered</th>
-                          {(isPartialQuote || isFinalizeQuote) && (
-                            <th className="px-2.5 py-1.5 text-right">Prev Quoted</th>
+                          <th className="px-2 py-1.5">SKU</th>
+                          <th className="px-2 py-1.5">Description</th>
+                          <th className="px-2 py-1.5 text-right">PO Qty</th>
+                          {(isPartialDoc || isFinalizeDoc) && (
+                            <th className="px-2 py-1.5 text-right">Prev</th>
                           )}
-                          {isPartialQuote && (
-                            <th className="px-2.5 py-1.5 text-right">Remaining</th>
-                          )}
-                          <th className="px-2.5 py-1.5 text-right">
-                            {isPartialQuote || isFinalizeQuote
-                              ? "This Quote"
-                              : showQuoteReconcile
-                              ? "Quoted"
-                              : "Received"}
+                          <th className="px-2 py-1.5 text-right">
+                            {showGrvReconcile ? "Received" : "Doc Qty"}
                           </th>
-                          {isFinalizeQuote && (
-                            <th className="px-2.5 py-1.5 text-right">Total</th>
+                          {isCompareDoc && (
+                            <>
+                              <th className="px-2 py-1.5 text-right">PO Price</th>
+                              <th className="px-2 py-1.5 text-right">Doc Price</th>
+                              <th className="px-2 py-1.5">Flags</th>
+                            </>
                           )}
-                          {!isPartialQuote && (
-                            <th className="px-2.5 py-1.5">Reason (if lower)</th>
+                          {!isPartialDoc && (
+                            <th className="px-2 py-1.5">Reason</th>
                           )}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-gray-100 dark:divide-neutral-800">
                         {items.map((it) => {
-                          const prevQuoted = it.quotedQty ?? 0;
-                          const remaining = Math.max(0, it.currentQty - prevQuoted);
-                          const maxVal =
-                            isPartialQuote || isFinalizeQuote ? remaining : it.currentQty;
-                          const val = qtyMap[it.id] ?? (isPartialQuote ? 0 : maxVal);
+                          const prior =
+                            isPartialDoc || isFinalizeDoc
+                              ? (docType === "quote" ? it.quotedQty : it.salesOrderQty) ?? 0
+                              : 0;
+                          const val =
+                            qtyMap[it.id] ?? (isPartialDoc ? 0 : it.currentQty);
                           const combined =
-                            isPartialQuote || isFinalizeQuote ? prevQuoted + val : val;
-                          const isLower = !isPartialQuote && combined < it.currentQty;
+                            isPartialDoc || isFinalizeDoc ? prior + val : val;
+                          const isShort = !isPartialDoc && combined < it.currentQty;
+                          const isOver = combined > it.originalOrderedQty;
+                          const pStr = priceMap[it.id] ?? "";
+                          const parsedP =
+                            pStr.trim() !== "" && !Number.isNaN(Number(pStr))
+                              ? Number(pStr)
+                              : null;
+                          const priceDiff =
+                            parsedP !== null ? parsedP - it.unitPrice : 0;
+                          const hasPriceVar =
+                            parsedP !== null &&
+                            it.unitPrice > 0 &&
+                            Math.abs(priceDiff) > PRICE_TOLERANCE;
+                          const pricePct =
+                            hasPriceVar && it.unitPrice > 0
+                              ? (priceDiff / it.unitPrice) * 100
+                              : 0;
+
                           return (
                             <tr
                               key={it.id}
                               className={
-                                isLower
+                                isShort || (hasPriceVar && priceDiff > 0)
                                   ? "bg-amber-50/60 dark:bg-amber-950/20"
+                                  : isOver
+                                  ? "bg-purple-50/40 dark:bg-purple-950/15"
                                   : ""
                               }
                             >
-                              <td className="whitespace-nowrap px-2.5 py-1.5 font-mono font-medium">
+                              <td className="whitespace-nowrap px-2 py-1.5 font-mono font-medium">
                                 {it.sku}
                               </td>
-                              <td className="max-w-[180px] truncate px-2.5 py-1.5">
+                              <td className="max-w-[160px] truncate px-2 py-1.5">
                                 {it.description}
                               </td>
-                              <td className="whitespace-nowrap px-2.5 py-1.5 text-right font-mono">
-                                {it.currentQty}
+                              <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
+                                {it.originalOrderedQty}
                               </td>
-                              {(isPartialQuote || isFinalizeQuote) && (
-                                <td className="whitespace-nowrap px-2.5 py-1.5 text-right font-mono text-gray-500">
-                                  {prevQuoted}
+                              {(isPartialDoc || isFinalizeDoc) && (
+                                <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono text-gray-500">
+                                  {prior}
                                 </td>
                               )}
-                              {isPartialQuote && (
-                                <td className="whitespace-nowrap px-2.5 py-1.5 text-right font-mono text-gray-500">
-                                  {remaining}
-                                </td>
-                              )}
-                              <td className="whitespace-nowrap px-2.5 py-1.5 text-right">
+                              <td className="whitespace-nowrap px-2 py-1.5 text-right">
                                 <input
                                   type="number"
                                   min={0}
-                                  max={maxVal}
+                                  max={showGrvReconcile ? it.currentQty : undefined}
                                   value={val}
                                   onChange={(e) => {
                                     const parsed = parseInt(e.target.value, 10);
                                     const clamped = Number.isNaN(parsed)
                                       ? 0
-                                      : Math.max(0, Math.min(maxVal, parsed));
+                                      : showGrvReconcile
+                                      ? Math.max(0, Math.min(it.currentQty, parsed))
+                                      : Math.max(0, parsed);
                                     setQtyMap((prev) => ({ ...prev, [it.id]: clamped }));
                                   }}
-                                  className="w-16 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-right text-xs dark:border-neutral-700 dark:bg-neutral-950"
+                                  className="w-16 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs dark:border-neutral-700 dark:bg-neutral-950"
                                   disabled={busy}
                                 />
                               </td>
-                              {isFinalizeQuote && (
-                                <td className="whitespace-nowrap px-2.5 py-1.5 text-right font-mono font-semibold">
-                                  {combined}
-                                </td>
+                              {isCompareDoc && (
+                                <>
+                                  <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono text-gray-500">
+                                    {it.unitPrice.toFixed(2)}
+                                  </td>
+                                  <td className="whitespace-nowrap px-2 py-1.5 text-right">
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min={0}
+                                      value={pStr}
+                                      placeholder={it.unitPrice.toFixed(2)}
+                                      onChange={(e) =>
+                                        setPriceMap((prev) => ({
+                                          ...prev,
+                                          [it.id]: e.target.value,
+                                        }))
+                                      }
+                                      className="w-20 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs dark:border-neutral-700 dark:bg-neutral-950"
+                                      disabled={busy}
+                                    />
+                                  </td>
+                                  <td className="whitespace-nowrap px-2 py-1.5">
+                                    <div className="flex flex-wrap gap-1">
+                                      {!isPartialDoc && combined === 0 && it.currentQty > 0 && (
+                                        <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-800 dark:bg-red-950 dark:text-red-300">
+                                          Missing -{it.currentQty}
+                                        </span>
+                                      )}
+                                      {isShort && combined > 0 && (
+                                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                                          Short -{it.currentQty - combined}
+                                        </span>
+                                      )}
+                                      {isOver && (
+                                        <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-semibold text-purple-800 dark:bg-purple-950 dark:text-purple-300">
+                                          Over +{combined - it.originalOrderedQty}
+                                        </span>
+                                      )}
+                                      {hasPriceVar && (
+                                        <span
+                                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                            priceDiff > 0
+                                              ? "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
+                                              : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                                          }`}
+                                        >
+                                          {priceDiff > 0 ? "+" : ""}
+                                          {pricePct.toFixed(1)}%
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
+                                </>
                               )}
-                              {!isPartialQuote && (
-                                <td className="px-2.5 py-1.5">
+                              {!isPartialDoc && (
+                                <td className="px-2 py-1.5">
                                   <input
                                     type="text"
                                     value={reasonMap[it.id] ?? ""}
@@ -678,9 +1029,9 @@ export function UploadTicketDocModal({
                                         [it.id]: e.target.value,
                                       }))
                                     }
-                                    placeholder={isLower ? "Short-shipped / OOS" : "—"}
-                                    disabled={!isLower || busy}
-                                    className="w-full rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs disabled:opacity-40 dark:border-neutral-800 dark:bg-neutral-950"
+                                    placeholder={isShort ? "Short-shipped / OOS" : "—"}
+                                    disabled={!isShort || busy}
+                                    className="w-full min-w-[110px] rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs disabled:opacity-40 dark:border-neutral-800 dark:bg-neutral-950"
                                   />
                                 </td>
                               )}
@@ -692,6 +1043,158 @@ export function UploadTicketDocModal({
                   </div>
                 </>
               )}
+
+              {isCompareDoc && (
+                <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50/60 p-2.5 dark:border-neutral-800 dark:bg-neutral-900/40">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-gray-800 dark:text-neutral-200">
+                      Unmatched / Extra Document Lines ({extraLines.filter((e) => e.include).length} selected)
+                    </span>
+                    <Button
+                      type="button"
+                      size="xs"
+                      color="light"
+                      onClick={() =>
+                        setExtraLines((prev) => [
+                          ...prev,
+                          {
+                            uid: `manual-${Date.now()}-${prev.length}`,
+                            include: true,
+                            rawSku: "",
+                            description: "",
+                            qty: 1,
+                            unitPrice: "",
+                            sourceFilename: selectedFiles[0]?.file.name ?? "",
+                            parseConfidence: null,
+                            isFreight: false,
+                            suggestedItemId: null,
+                            suggestedSku: null,
+                            matchScore: null,
+                          },
+                        ])
+                      }
+                      disabled={busy}
+                    >
+                      + Add Extra Line
+                    </Button>
+                  </div>
+
+                  {extraLines.length === 0 ? (
+                    <p className="text-[11px] text-gray-500 dark:text-neutral-400">
+                      No unexpected or substituted SKUs detected.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {extraLines.map((ex) => (
+                        <div
+                          key={ex.uid}
+                          className="flex flex-wrap items-center gap-2 rounded border border-gray-200 bg-white p-2 text-xs dark:border-neutral-800 dark:bg-neutral-950"
+                        >
+                          <Checkbox
+                            checked={ex.include}
+                            onChange={(e) =>
+                              setExtraLines((prev) =>
+                                prev.map((row) =>
+                                  row.uid === ex.uid ? { ...row, include: e.target.checked } : row
+                                )
+                              )
+                            }
+                            disabled={busy}
+                          />
+                          <input
+                            type="text"
+                            value={ex.rawSku}
+                            placeholder="SKU"
+                            onChange={(e) =>
+                              setExtraLines((prev) =>
+                                prev.map((row) =>
+                                  row.uid === ex.uid ? { ...row, rawSku: e.target.value } : row
+                                )
+                              )
+                            }
+                            className="w-28 rounded border border-gray-300 bg-white px-1.5 py-0.5 font-mono text-xs dark:border-neutral-700 dark:bg-neutral-900"
+                            disabled={busy}
+                          />
+                          <input
+                            type="text"
+                            value={ex.description}
+                            placeholder="Description"
+                            onChange={(e) =>
+                              setExtraLines((prev) =>
+                                prev.map((row) =>
+                                  row.uid === ex.uid
+                                    ? { ...row, description: e.target.value }
+                                    : row
+                                )
+                              )
+                            }
+                            className="min-w-[140px] flex-1 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-xs dark:border-neutral-700 dark:bg-neutral-900"
+                            disabled={busy}
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            value={ex.qty}
+                            onChange={(e) => {
+                              const v = parseInt(e.target.value, 10);
+                              setExtraLines((prev) =>
+                                prev.map((row) =>
+                                  row.uid === ex.uid
+                                    ? { ...row, qty: Number.isNaN(v) ? 0 : Math.max(0, v) }
+                                    : row
+                                )
+                              )
+                            }}
+                            className="w-14 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs dark:border-neutral-700 dark:bg-neutral-900"
+                            disabled={busy}
+                          />
+                          <input
+                            type="number"
+                            step="0.01"
+                            min={0}
+                            value={ex.unitPrice}
+                            placeholder="Price"
+                            onChange={(e) =>
+                              setExtraLines((prev) =>
+                                prev.map((row) =>
+                                  row.uid === ex.uid ? { ...row, unitPrice: e.target.value } : row
+                                )
+                              )
+                            }
+                            className="w-20 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs dark:border-neutral-700 dark:bg-neutral-900"
+                            disabled={busy}
+                          />
+                          <select
+                            value=""
+                            onChange={(e) => {
+                              const id = parseInt(e.target.value, 10);
+                              if (!Number.isNaN(id)) handleMapExtraToItem(ex.uid, id);
+                            }}
+                            disabled={busy}
+                            className="max-w-[190px] rounded border border-gray-300 bg-white px-1.5 py-0.5 text-[11px] dark:border-neutral-700 dark:bg-neutral-900"
+                          >
+                            <option value="">
+                              {ex.suggestedSku
+                                ? `Map to PO (suggest: ${ex.suggestedSku} ${ex.matchScore ?? ""}%)`
+                                : "Map to PO SKU..."}
+                            </option>
+                            {items.map((it) => (
+                              <option key={it.id} value={it.id}>
+                                {it.sku} — {it.description.slice(0, 28)}
+                              </option>
+                            ))}
+                          </select>
+                          {ex.isFreight && (
+                            <Badge color="gray" size="xs">
+                              Freight
+                            </Badge>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </Modal.Body>
@@ -702,7 +1205,12 @@ export function UploadTicketDocModal({
           <Button
             color="blue"
             type="submit"
-            disabled={busy || selectedFiles.length === 0 || (docType === "po" && !poNumber.trim())}
+            disabled={
+              busy ||
+              previewLoading ||
+              selectedFiles.length === 0 ||
+              (docType === "po" && !poNumber.trim())
+            }
           >
             {busy
               ? "Uploading..."

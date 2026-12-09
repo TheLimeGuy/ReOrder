@@ -9,6 +9,7 @@ import {
   OrderTicket,
   QuoteReconciliationMode,
   TicketDocType,
+  UnexpectedLineInput,
   UndoDelta,
 } from "../types/orders";
 
@@ -351,10 +352,15 @@ export function useSharedCartAndOrders() {
         reconciliation?: Array<{
           itemId: number;
           quotedQty?: number;
+          salesOrderQty?: number;
           receivedQty?: number;
+          unitPrice?: number;
+          lineTotal?: number;
+          sourceFilename?: string;
           reason?: string;
         }>;
         reconciliationMode?: QuoteReconciliationMode;
+        unexpectedLines?: UnexpectedLineInput[];
       }
     ): Promise<OrderTicket> => {
       const fileList =
@@ -385,6 +391,9 @@ export function useSharedCartAndOrders() {
       }
       if (params.reconciliationMode) {
         form.append("reconciliation_mode", params.reconciliationMode);
+      }
+      if (params.unexpectedLines && params.unexpectedLines.length > 0) {
+        form.append("unexpected_lines_json", JSON.stringify(params.unexpectedLines));
       }
 
       const res = await fetch(`/api/orders/${ticketId}/documents`, {
@@ -473,6 +482,76 @@ export function useSharedCartAndOrders() {
     [refreshOrders]
   );
 
+  const acknowledgeDiscrepancies = useCallback(
+    async (
+      ticketId: number,
+      params: {
+        discrepancyId?: number;
+        acknowledgeAll?: boolean;
+        actorName?: string;
+        note?: string;
+      }
+    ): Promise<OrderTicket> => {
+      const res = await fetch(`/api/orders/${ticketId}/discrepancies/acknowledge`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(params),
+      });
+      if (!res.ok) {
+        const detail = await res.text();
+        throw new Error(detail || "Failed to acknowledge discrepancies");
+      }
+      const updated: OrderTicket = await res.json();
+      await refreshOrders();
+      return updated;
+    },
+    [refreshOrders]
+  );
+
+  const escalateDiscrepancies = useCallback(
+    async (
+      ticketId: number,
+      params?: {
+        discrepancyIds?: number[];
+        actorName?: string;
+        note?: string;
+      }
+    ): Promise<OrderTicket> => {
+      const res = await fetch(`/api/orders/${ticketId}/discrepancies/escalate`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(params ?? {}),
+      });
+      if (!res.ok) {
+        const detail = await res.text();
+        throw new Error(detail || "Failed to create Action Required ticket");
+      }
+      const updated: OrderTicket = await res.json();
+      await refreshOrders();
+      return updated;
+    },
+    [refreshOrders]
+  );
+
+  const rescanTicketDocuments = useCallback(
+    async (ticketId: number): Promise<OrderTicket> => {
+      const res = await fetch(`/api/orders/${ticketId}/documents/rescan`, {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      if (!res.ok) {
+        const detail = await res.text();
+        throw new Error(detail || "Failed to re-scan documents");
+      }
+      const updated: OrderTicket = await res.json();
+      await refreshOrders();
+      return updated;
+    },
+    [refreshOrders]
+  );
+
   const activeOrderCount = useMemo(
     () =>
       orders.activeByStage.pending_po.length +
@@ -505,5 +584,8 @@ export function useSharedCartAndOrders() {
     deleteTicket,
     resolveActionTicket,
     readdShortfallToCart,
+    acknowledgeDiscrepancies,
+    escalateDiscrepancies,
+    rescanTicketDocuments,
   };
 }
