@@ -13,7 +13,7 @@ export function QtyDeltaBadge({
     return (
       <span
         aria-hidden="true"
-        className="mt-0.5 inline-flex h-3.5 select-none items-center text-[10px] leading-none invisible"
+        className="mt-0.5 inline-flex h-3.5 select-none items-center whitespace-nowrap text-[10px] leading-none invisible"
       >
         &nbsp;
       </span>
@@ -28,7 +28,7 @@ export function QtyDeltaBadge({
     <span
       className={`${
         inline ? "" : "mt-0.5 "
-      }inline-flex h-3.5 items-center rounded px-1.5 text-[10px] font-semibold leading-none ${colorClass}`}
+      }inline-flex h-3.5 items-center whitespace-nowrap rounded px-1.5 text-[10px] font-semibold leading-none ${colorClass}`}
       title={`Recommended: ${calculated} (${sign}${delta})`}
     >
       {sign}
