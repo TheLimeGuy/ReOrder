@@ -504,6 +504,7 @@ export function StockDeckCard({
                 <div className="flex flex-col items-end">
                   <QtyStepper
                     value={item.recommendedQty}
+                    showClear
                     ariaLabel={`Recommended quantity for ${item.itemNo}`}
                     onChange={(nextQty) =>
                       onRecommendedQtyChange(item.itemNo, nextQty, calcQty)
@@ -770,6 +771,7 @@ export function StockDeckCard({
                   <QtyStepper
                     value={altQty}
                     highlightAmber={altQty > 0}
+                    showClear
                     ariaLabel={`Recommended quantity for alternative ${match.sku}`}
                     onChange={(nextQty) =>
                       onAltRecommendedQtyChange(altKey, nextQty, autoAltQty)

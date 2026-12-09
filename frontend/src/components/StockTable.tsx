@@ -1,12 +1,12 @@
-import { Fragment, ReactNode, useMemo, useRef } from "react";
+import { Fragment, ReactNode } from "react";
 import { Badge, Button, Spinner, Table } from "flowbite-react";
 import { NewSupplierItem, SortKey } from "../types/stock";
+import { useMergedStockEntries } from "../hooks/useMergedStockEntries";
 import {
   buildCartItemFromAltMatch,
   buildCartItemFromNewSupplierItem,
   buildCartItemFromStockRow,
   buildSupplierTags,
-  buildTableEntries,
   computeGroupSalesSeries,
   computeItemOrderState,
   formatNumber,
@@ -16,13 +16,13 @@ import {
   getStockBadgeColor,
   isAsbisMatch,
   isAsbisSupplier,
-  mergeAndSortEntries,
   STALE_SOLD_DAYS,
   StockRowItem,
   StockViewProps,
 } from "../lib/stockViewHelpers";
 import { AddToCartItemInput } from "../types/orders";
 import { ColumnFilterPopover } from "./ColumnFilterPopover";
+import { ClearQtyButton } from "./ClearQtyButton";
 import { InStockFilterPopover } from "./InStockFilterPopover";
 import { PaginationBar } from "./PaginationBar";
 import { PendingOrderBadges } from "./PendingOrderBadges";
@@ -129,20 +129,10 @@ export function StockTable({
   newItemQtyOverrides = {},
   onNewItemQtyChange,
   hasExplicitSort = false,
+  sortRevision,
 }: StockViewProps) {
   const baseSupplierOptions = supplierOptions ?? suppliers;
-  const newItemQtyOverridesRef = useRef(newItemQtyOverrides);
-  newItemQtyOverridesRef.current = newItemQtyOverrides;
-
-  const entries = useMemo(() => {
-    const base = buildTableEntries(items, groupSimilar, groupPlacement);
-    return mergeAndSortEntries(base, newSupplierItems, {
-      hasExplicitSort,
-      sortKey,
-      sortDir,
-      newItemQtyOverrides: newItemQtyOverridesRef.current,
-    });
-  }, [
+  const entries = useMergedStockEntries({
     items,
     groupSimilar,
     groupPlacement,
@@ -150,7 +140,9 @@ export function StockTable({
     hasExplicitSort,
     sortKey,
     sortDir,
-  ]);
+    newItemQtyOverrides,
+    sortRevision,
+  });
 
   const effectiveSize =
     pageSize === "all" ? Math.max(1, entries.length) : pageSize;
@@ -255,7 +247,7 @@ export function StockTable({
               </div>
             )}
           </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-right">
+        <Table.Cell className="min-w-[8.5rem] whitespace-nowrap text-right">
           {isOutOfStockAtSupplier ? (
             <div className="flex flex-col items-end">
               <span
@@ -264,47 +256,74 @@ export function StockTable({
               >
                 No stock
               </span>
-              {orderedAlternatives.map(({ match, qty }) => (
+              {orderedAlternatives.length > 0 ? (
+                orderedAlternatives.map(({ match, qty }) => (
+                  <div
+                    key={getAltOverrideKey(item.itemNo, match)}
+                    className="mt-0.5 flex h-3.5 items-center text-[10px] font-semibold leading-none text-amber-700 dark:text-amber-400"
+                    title={`Out of stock at supplier — ${qty} recommended for alternative ${match.sku}`}
+                  >
+                    Alt: {match.sku} ({qty})
+                  </div>
+                ))
+              ) : supplierTags.length > 0 ? (
                 <div
-                  key={getAltOverrideKey(item.itemNo, match)}
-                  className="mt-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400"
-                  title={`Out of stock at supplier — ${qty} recommended for alternative ${match.sku}`}
+                  aria-hidden="true"
+                  className="mt-0.5 h-3.5 select-none text-[10px] leading-none invisible"
                 >
-                  Alt: {match.sku} ({qty})
+                  &nbsp;
                 </div>
-              ))}
+              ) : null}
             </div>
           ) : (
             <div className="flex flex-col items-end">
-              <input
-                type="number"
-                min={0}
-                step={1}
-                aria-label={`Recommended quantity for ${item.itemNo}`}
-                value={item.recommendedQty}
-                onChange={(e) => {
-                  const parsed = parseInt(e.target.value, 10);
-                  onRecommendedQtyChange(
-                    item.itemNo,
-                    Number.isNaN(parsed) ? 0 : Math.max(0, parsed),
-                    calcQty
-                  );
-                }}
-                className="w-20 rounded-lg border border-gray-300 bg-gray-50 px-2 py-1 text-right text-sm font-medium text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
-              />
+              <div className="inline-flex items-center gap-1">
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  aria-label={`Recommended quantity for ${item.itemNo}`}
+                  value={item.recommendedQty}
+                  onChange={(e) => {
+                    const parsed = parseInt(e.target.value, 10);
+                    onRecommendedQtyChange(
+                      item.itemNo,
+                      Number.isNaN(parsed) ? 0 : Math.max(0, parsed),
+                      calcQty
+                    );
+                  }}
+                  className="w-20 rounded-lg border border-gray-300 bg-gray-50 px-2 py-1 text-right text-sm font-medium text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
+                />
+                <ClearQtyButton
+                  qty={item.recommendedQty}
+                  onClear={() =>
+                    onRecommendedQtyChange(item.itemNo, 0, calcQty)
+                  }
+                  ariaLabel={`Clear recommended quantity for ${item.itemNo} to 0`}
+                />
+              </div>
               <QtyDeltaBadge
                 current={item.recommendedQty}
                 calculated={calcQty}
               />
-              {orderedAlternatives.map(({ match, qty }) => (
+              {orderedAlternatives.length > 0 ? (
+                orderedAlternatives.map(({ match, qty }) => (
+                  <div
+                    key={getAltOverrideKey(item.itemNo, match)}
+                    className="mt-0.5 flex h-3.5 items-center text-[10px] font-semibold leading-none text-amber-700 dark:text-amber-400"
+                    title={`${qty} recommended for alternative ${match.sku}`}
+                  >
+                    Alt: {match.sku} ({qty})
+                  </div>
+                ))
+              ) : supplierTags.length > 0 ? (
                 <div
-                  key={getAltOverrideKey(item.itemNo, match)}
-                  className="mt-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400"
-                  title={`${qty} recommended for alternative ${match.sku}`}
+                  aria-hidden="true"
+                  className="mt-0.5 h-3.5 select-none text-[10px] leading-none invisible"
                 >
-                  Alt: {match.sku} ({qty})
+                  &nbsp;
                 </div>
-              ))}
+              ) : null}
               {showMainAsbisNotice && (
                 <div
                   className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400"
@@ -455,7 +474,7 @@ export function StockTable({
                       <th className="px-2.5 py-1.5">SKU</th>
                       <th className="px-2.5 py-1.5">Description</th>
                       {showAltQtyCol && (
-                        <th className="whitespace-nowrap px-2.5 py-1.5 text-right">
+                        <th className="w-36 min-w-[9rem] whitespace-nowrap px-2.5 py-1.5 text-right">
                           Recommended Qty
                         </th>
                       )}
@@ -522,38 +541,54 @@ export function StockTable({
                             )}
                           </td>
                           {showAltQtyCol && (
-                            <td className="whitespace-nowrap px-2.5 py-1.5 text-right">
+                            <td className="w-36 min-w-[9rem] whitespace-nowrap px-2.5 py-1.5 text-right">
                               {canOrderAlt ? (
                                 <div className="flex flex-col items-end">
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    step={1}
-                                    aria-label={`Recommended quantity for alternative ${m.sku}`}
-                                    value={altQty}
-                                    onChange={(e) => {
-                                      const parsed = parseInt(
-                                        e.target.value,
-                                        10
-                                      );
-                                      onAltRecommendedQtyChange(
-                                        altKey,
-                                        Number.isNaN(parsed)
-                                          ? 0
-                                          : Math.max(0, parsed),
-                                        autoAltQty
-                                      );
-                                    }}
-                                    className={`w-16 rounded border px-1.5 py-0.5 text-right text-xs font-medium focus:outline-none focus:ring-1 ${
-                                      altQty > 0
-                                        ? "border-amber-400 bg-amber-50 text-amber-900 focus:border-amber-500 focus:ring-amber-500 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200"
-                                        : "border-gray-300 bg-gray-50 text-gray-800 focus:border-blue-500 focus:ring-blue-500 dark:border-neutral-800 dark:bg-black dark:text-neutral-200"
-                                    }`}
-                                  />
-                                  <QtyDeltaBadge
-                                    current={altQty}
-                                    calculated={autoAltQty}
-                                  />
+                                  <div className="inline-flex items-center gap-1">
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step={1}
+                                      aria-label={`Recommended quantity for alternative ${m.sku}`}
+                                      value={altQty}
+                                      onChange={(e) => {
+                                        const parsed = parseInt(
+                                          e.target.value,
+                                          10
+                                        );
+                                        onAltRecommendedQtyChange(
+                                          altKey,
+                                          Number.isNaN(parsed)
+                                            ? 0
+                                            : Math.max(0, parsed),
+                                          autoAltQty
+                                        );
+                                      }}
+                                      className={`w-16 rounded border px-1.5 py-0.5 text-right text-xs font-medium focus:outline-none focus:ring-1 ${
+                                        altQty > 0
+                                          ? "border-amber-400 bg-amber-50 text-amber-900 focus:border-amber-500 focus:ring-amber-500 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200"
+                                          : "border-gray-300 bg-gray-50 text-gray-800 focus:border-blue-500 focus:ring-blue-500 dark:border-neutral-800 dark:bg-black dark:text-neutral-200"
+                                      }`}
+                                    />
+                                    <ClearQtyButton
+                                      qty={altQty}
+                                      size="sm"
+                                      onClear={() =>
+                                        onAltRecommendedQtyChange(
+                                          altKey,
+                                          0,
+                                          autoAltQty
+                                        )
+                                      }
+                                      ariaLabel={`Clear recommended quantity for alternative ${m.sku} to 0`}
+                                    />
+                                  </div>
+                                  <div className="flex min-w-[7.5rem] justify-end">
+                                    <QtyDeltaBadge
+                                      current={altQty}
+                                      calculated={autoAltQty}
+                                    />
+                                  </div>
                                   {isAltAsbis && !isAltInStock && (
                                     <span
                                       className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400"
@@ -725,23 +760,30 @@ export function StockTable({
             )}
           </div>
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-right">
+        <Table.Cell className="min-w-[8.5rem] whitespace-nowrap text-right">
           <div className="flex flex-col items-end">
-            <input
-              type="number"
-              min={0}
-              step={1}
-              aria-label={`Order quantity for new item ${item.sku}`}
-              value={qty}
-              onChange={(e) => {
-                const parsed = parseInt(e.target.value, 10);
-                onNewItemQtyChange?.(
-                  newItemKey,
-                  Number.isNaN(parsed) ? 0 : Math.max(0, parsed)
-                );
-              }}
-              className="w-20 rounded-lg border border-gray-300 bg-gray-50 px-2 py-1 text-right text-sm font-medium text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
-            />
+            <div className="inline-flex items-center gap-1">
+              <input
+                type="number"
+                min={0}
+                step={1}
+                aria-label={`Order quantity for new item ${item.sku}`}
+                value={qty}
+                onChange={(e) => {
+                  const parsed = parseInt(e.target.value, 10);
+                  onNewItemQtyChange?.(
+                    newItemKey,
+                    Number.isNaN(parsed) ? 0 : Math.max(0, parsed)
+                  );
+                }}
+                className="w-20 rounded-lg border border-gray-300 bg-gray-50 px-2 py-1 text-right text-sm font-medium text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
+              />
+              <ClearQtyButton
+                qty={qty}
+                onClear={() => onNewItemQtyChange?.(newItemKey, 0)}
+                ariaLabel={`Clear order quantity for new item ${item.sku} to 0`}
+              />
+            </div>
             {isAsbis && item.stockQty === null && (
               <div
                 className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400"

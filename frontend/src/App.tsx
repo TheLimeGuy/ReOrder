@@ -1131,6 +1131,7 @@ export default function App() {
                 newItemQtyOverrides={newItemQtyOverrides}
                 onNewItemQtyChange={handleNewItemQtyChange}
                 hasExplicitSort={hasExplicitSort}
+                sortRevision={sortedBaseRows}
               />
             ) : (
               <StockTable
@@ -1188,6 +1189,7 @@ export default function App() {
                 newItemQtyOverrides={newItemQtyOverrides}
                 onNewItemQtyChange={handleNewItemQtyChange}
                 hasExplicitSort={hasExplicitSort}
+                sortRevision={sortedBaseRows}
               />
             )
           }
