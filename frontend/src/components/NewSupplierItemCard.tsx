@@ -252,6 +252,7 @@ export function NewSupplierItemCard({
               <QtyStepper
                 value={qty}
                 highlightAmber={qty > 0}
+                showClear
                 ariaLabel={`Order quantity for new item ${item.sku}`}
                 onChange={(nextQty) => onQtyChange(newItemKey, nextQty)}
               />
