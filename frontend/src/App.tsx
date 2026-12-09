@@ -113,6 +113,7 @@ export default function App() {
   const [search, setSearch] = useState("");
   const [selectedSuppliers, setSelectedSuppliers] = useState<string[]>([]);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [inStockAtSupplierOnly, setInStockAtSupplierOnly] = useState(false);
   const [needsOrderOnly, setNeedsOrderOnly] = useState(true);
   const [hidePendingItems, setHidePendingItems] = useState<boolean>(
     loadHidePendingSetting
@@ -321,6 +322,9 @@ export default function App() {
         q: trimmed,
         limit: "50",
       });
+      if (inStockAtSupplierOnly) {
+        params.set("in_stock_only", "true");
+      }
       if (backendSortKey) {
         params.set("sort_key", backendSortKey);
         params.set("sort_dir", sortDir);
@@ -366,6 +370,7 @@ export default function App() {
     search,
     selectedSuppliers,
     selectedCategories,
+    inStockAtSupplierOnly,
     data?.loadedFeeds,
     data?.datasetEpoch,
     hasExplicitSort,
@@ -411,6 +416,14 @@ export default function App() {
         return false;
       }
       if (categorySet.size > 0 && !categorySet.has(item.cat)) {
+        return false;
+      }
+      if (
+        inStockAtSupplierOnly &&
+        !(item.supplierMatches ?? []).some(
+          (m) => m.stockQty !== null && m.stockQty > 0
+        )
+      ) {
         return false;
       }
       if (q) {
@@ -559,6 +572,7 @@ export default function App() {
     search,
     selectedSuppliers,
     selectedCategories,
+    inStockAtSupplierOnly,
     groupSimilar,
     supplierOverrides,
     sortKey,
@@ -861,9 +875,20 @@ export default function App() {
   const totalOverrideCount =
     itemOverrideCount + altOverrideCount + newItemOverrideCount;
 
+  const visibleNewSupplierItems = useMemo(
+    () =>
+      inStockAtSupplierOnly
+        ? newSupplierItems.filter(
+            (item) => item.stockQty !== null && item.stockQty > 0
+          )
+        : newSupplierItems,
+    [newSupplierItems, inStockAtSupplierOnly]
+  );
+
   const activeFilterCount =
     selectedSuppliers.length +
     selectedCategories.length +
+    (inStockAtSupplierOnly ? 1 : 0) +
     (search.trim() ? 1 : 0);
 
   const isReorderRoute = location.pathname === "/";
@@ -916,6 +941,7 @@ export default function App() {
           activeFilterCount={activeFilterCount}
           selectedSuppliers={selectedSuppliers}
           selectedCategories={selectedCategories}
+          inStockAtSupplierOnly={inStockAtSupplierOnly}
           onClearSuppliers={() => {
             setSelectedSuppliers([]);
             setPage(1);
@@ -924,10 +950,15 @@ export default function App() {
             setSelectedCategories([]);
             setPage(1);
           }}
+          onClearInStockAtSupplierOnly={() => {
+            setInStockAtSupplierOnly(false);
+            setPage(1);
+          }}
           onClearAllFilters={() => {
             setSearch("");
             setSelectedSuppliers([]);
             setSelectedCategories([]);
+            setInStockAtSupplierOnly(false);
             setPage(1);
           }}
           onOpenMenu={() => setDrawerOpen(true)}
@@ -957,11 +988,17 @@ export default function App() {
             setSelectedCategories(v);
             setPage(1);
           }}
+          inStockAtSupplierOnly={inStockAtSupplierOnly}
+          onInStockAtSupplierOnlyChange={(v) => {
+            setInStockAtSupplierOnly(v);
+            setPage(1);
+          }}
           activeFilterCount={activeFilterCount}
           onClearFilters={() => {
             setSearch("");
             setSelectedSuppliers([]);
             setSelectedCategories([]);
+            setInStockAtSupplierOnly(false);
             setPage(1);
           }}
           viewMode={viewMode}
@@ -1073,6 +1110,11 @@ export default function App() {
                   setSelectedCategories(v);
                   setPage(1);
                 }}
+                inStockAtSupplierOnly={inStockAtSupplierOnly}
+                onInStockAtSupplierOnlyChange={(v) => {
+                  setInStockAtSupplierOnly(v);
+                  setPage(1);
+                }}
                 groupCount={totalExpandableCount}
                 allGroupsExpanded={allGroupsExpanded}
                 onToggleExpandAll={handleToggleExpandAll}
@@ -1082,7 +1124,7 @@ export default function App() {
                 onActiveEntryChange={reportPosition}
                 getPendingStatus={getPendingStatus}
                 onAddToCart={handleRequestAddToCart}
-                newSupplierItems={newSupplierItems}
+                newSupplierItems={visibleNewSupplierItems}
                 newSupplierTotal={newSupplierTotal}
                 newSupplierTruncated={newSupplierTruncated}
                 searchingNewItems={searchingNewItems}
@@ -1130,12 +1172,17 @@ export default function App() {
                   setSelectedCategories(v);
                   setPage(1);
                 }}
+                inStockAtSupplierOnly={inStockAtSupplierOnly}
+                onInStockAtSupplierOnlyChange={(v) => {
+                  setInStockAtSupplierOnly(v);
+                  setPage(1);
+                }}
                 groupCount={totalExpandableCount}
                 allGroupsExpanded={allGroupsExpanded}
                 onToggleExpandAll={handleToggleExpandAll}
                 getPendingStatus={getPendingStatus}
                 onAddToCart={handleRequestAddToCart}
-                newSupplierItems={newSupplierItems}
+                newSupplierItems={visibleNewSupplierItems}
                 newSupplierTotal={newSupplierTotal}
                 newSupplierTruncated={newSupplierTruncated}
                 searchingNewItems={searchingNewItems}

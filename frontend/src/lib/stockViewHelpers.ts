@@ -53,6 +53,8 @@ export interface StockViewProps {
   categories: string[];
   selectedCategories: string[];
   onSelectedCategoriesChange: (value: string[]) => void;
+  inStockAtSupplierOnly: boolean;
+  onInStockAtSupplierOnlyChange: (value: boolean) => void;
   groupCount: number;
   allGroupsExpanded: boolean;
   onToggleExpandAll: () => void;

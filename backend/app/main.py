@@ -357,6 +357,7 @@ def xml_search(
     limit: int = Query(default=50, ge=1, le=200),
     sort_key: str | None = Query(default=None),
     sort_dir: str = Query(default="desc"),
+    in_stock_only: bool = Query(default=False),
 ) -> dict[str, Any]:
     xml_registry.sync_local_directory(PROJECT_ROOT)
     if len(q.strip()) < 2:
@@ -381,6 +382,7 @@ def xml_search(
         limit=limit,
         sort_key=sort_key,
         sort_dir=sort_dir,
+        in_stock_only=in_stock_only,
     )
 
 

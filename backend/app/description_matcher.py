@@ -1240,6 +1240,7 @@ def search_unmatched_supplier_items(
     threshold: int = 89,
     sort_key: str | None = None,
     sort_dir: str = "desc",
+    in_stock_only: bool = False,
 ) -> dict[str, Any]:
     """
     Search loaded supplier XML items by SKU/vendorCode/description/brand,
@@ -1278,6 +1279,11 @@ def search_unmatched_supplier_items(
         sup_key, _ = _normalize_supplier_for_export(sup_name)
         if allowed_supplier_keys is not None and sup_key not in allowed_supplier_keys:
             continue
+
+        if in_stock_only:
+            stock_qty = s.get("stockQty")
+            if stock_qty is None or stock_qty <= 0:
+                continue
 
         if ctx.is_sku_excluded(s):
             continue

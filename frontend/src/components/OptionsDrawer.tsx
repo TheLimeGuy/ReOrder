@@ -20,6 +20,8 @@ interface OptionsDrawerProps {
   categories: string[];
   selectedCategories: string[];
   onSelectedCategoriesChange: (value: string[]) => void;
+  inStockAtSupplierOnly: boolean;
+  onInStockAtSupplierOnlyChange: (value: boolean) => void;
   activeFilterCount: number;
   onClearFilters: () => void;
   viewMode: ViewMode;
@@ -75,6 +77,8 @@ export function OptionsDrawer({
   categories,
   selectedCategories,
   onSelectedCategoriesChange,
+  inStockAtSupplierOnly,
+  onInStockAtSupplierOnlyChange,
   activeFilterCount,
   onClearFilters,
   viewMode,
@@ -211,6 +215,15 @@ export function OptionsDrawer({
               onChange={onSelectedCategoriesChange}
               searchPlaceholder="Search categories..."
               emptyText="No matching categories"
+            />
+          </div>
+
+          <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-700 dark:border-neutral-800 dark:bg-black dark:text-neutral-200">
+            <span>In stock at supplier</span>
+            <ToggleSwitch
+              checked={inStockAtSupplierOnly}
+              label=""
+              onChange={onInStockAtSupplierOnlyChange}
             />
           </div>
 

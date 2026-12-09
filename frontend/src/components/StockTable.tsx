@@ -23,6 +23,7 @@ import {
 import { AddToCartItemInput } from "../types/orders";
 import { ColumnFilterPopover } from "./ColumnFilterPopover";
 import { ClearQtyButton } from "./ClearQtyButton";
+import { InStockFilterPopover } from "./InStockFilterPopover";
 import { PaginationBar } from "./PaginationBar";
 import { PendingOrderBadges } from "./PendingOrderBadges";
 import { QtyDeltaBadge } from "./QtyDeltaBadge";
@@ -114,6 +115,8 @@ export function StockTable({
   categories,
   selectedCategories,
   onSelectedCategoriesChange,
+  inStockAtSupplierOnly,
+  onInStockAtSupplierOnlyChange,
   groupCount,
   allGroupsExpanded,
   onToggleExpandAll,
@@ -929,6 +932,13 @@ export function StockTable({
                     >
                       {allGroupsExpanded ? "Collapse all" : `Expand all (${groupCount})`}
                     </button>
+                  )}
+                  {col.key === "inStock" && (
+                    <InStockFilterPopover
+                      idPrefix="table-instock"
+                      checked={inStockAtSupplierOnly}
+                      onChange={onInStockAtSupplierOnlyChange}
+                    />
                   )}
                   {col.key === "supplier" && (
                     <ColumnFilterPopover

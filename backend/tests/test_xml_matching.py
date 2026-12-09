@@ -1162,3 +1162,157 @@ def test_ryzen_r7_matches_ryzen_7_in_xml_and_isolates_tiers() -> None:
     assert "LEN-V15-R7" in matched_skus
     assert "LEN-V15-R5" not in matched_skus
     assert "HP-255-R5" not in matched_skus
+
+
+def test_search_unmatched_supplier_items_in_stock_only() -> None:
+    cfg = load_dictionary()
+    ctx = CatalogMatchContext([], cfg)
+    supplier_items = [
+        {
+            "supplierName": "Syntech",
+            "sku": "STK-ZERO",
+            "vendorCode": "STK-ZERO",
+            "brand": "Ubiquiti",
+            "description": "Ubiquiti Switch Zero Stock",
+            "price": 1000.0,
+            "stockQty": 0,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Asbis",
+            "sku": "STK-NONE",
+            "vendorCode": "STK-NONE",
+            "brand": "Ubiquiti",
+            "description": "Ubiquiti Switch Unknown Stock",
+            "price": 1100.0,
+            "stockQty": None,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Syntech",
+            "sku": "STK-POS",
+            "vendorCode": "STK-POS",
+            "brand": "Ubiquiti",
+            "description": "Ubiquiti Switch In Stock",
+            "price": 1200.0,
+            "stockQty": 4,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+    ]
+
+    all_res = search_unmatched_supplier_items(
+        "Ubiquiti Switch", supplier_items, ctx, in_stock_only=False
+    )
+    assert [it["sku"] for it in all_res["items"]] == ["STK-POS", "STK-NONE", "STK-ZERO"]
+    assert all_res["totalMatches"] == 3
+
+    in_stock_res = search_unmatched_supplier_items(
+        "Ubiquiti Switch", supplier_items, ctx, in_stock_only=True, limit=1
+    )
+    assert [it["sku"] for it in in_stock_res["items"]] == ["STK-POS"]
+    assert in_stock_res["totalMatches"] == 1
+    assert in_stock_res["truncated"] is False
+
+
+def test_xml_search_endpoint_in_stock_only(monkeypatch, tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+    from app import main as main_module
+    from app.session_store import session_store
+    from app.xml_feeds import LoadedXmlFeed, xml_registry
+
+    stock_csv = (
+        '"ITEMNO","DESCRIPTION","CAT","PERIOD 1","PERIOD 2","MARGIN","IN STOCK","COST","SUPPLIER"\n'
+        '"EXIST-1","EXISTING WIDGET","CAT1",1,1,20.0,10,50.0,"SYNTECH"\n'
+    ).encode("cp1252")
+    stock_file = tmp_path / "STOCKLEVELINFO.TXT"
+    stock_file.write_bytes(stock_csv)
+
+    monkeypatch.setattr(session_store, "active_stock_bytes", None)
+    monkeypatch.setattr(session_store, "active_stock_filename", None)
+    monkeypatch.setattr(main_module, "DEFAULT_STOCK_FILE", stock_file)
+    monkeypatch.setattr(main_module, "_catalog_ctx_cache", None)
+    monkeypatch.setattr(xml_registry, "sync_local_directory", lambda _d: xml_registry.summaries())
+    monkeypatch.setitem(
+        xml_registry._feeds,
+        "test:instock",
+        LoadedXmlFeed(
+            feed_id="test:instock",
+            name="instock.xml",
+            supplier_name="Syntech",
+            source="upload",
+            items=[
+                {
+                    "supplierName": "Syntech",
+                    "sku": "NEW-OOS",
+                    "vendorCode": "NEW-OOS",
+                    "brand": "Acme",
+                    "description": "Acme Router Out of Stock",
+                    "price": 500.0,
+                    "stockQty": 0,
+                    "stockBreakdown": None,
+                    "eta": None,
+                    "url": None,
+                    "imageUrl": None,
+                    "category": "Cat",
+                },
+                {
+                    "supplierName": "Asbis",
+                    "sku": "NEW-ASBIS",
+                    "vendorCode": "NEW-ASBIS",
+                    "brand": "Acme",
+                    "description": "Acme Router Unknown Stock",
+                    "price": 600.0,
+                    "stockQty": None,
+                    "stockBreakdown": None,
+                    "eta": None,
+                    "url": None,
+                    "imageUrl": None,
+                    "category": "Cat",
+                },
+                {
+                    "supplierName": "Syntech",
+                    "sku": "NEW-INSTOCK",
+                    "vendorCode": "NEW-INSTOCK",
+                    "brand": "Acme",
+                    "description": "Acme Router In Stock",
+                    "price": 700.0,
+                    "stockQty": 7,
+                    "stockBreakdown": None,
+                    "eta": None,
+                    "url": None,
+                    "imageUrl": None,
+                    "category": "Cat",
+                },
+            ],
+        ),
+    )
+    try:
+        client = TestClient(main_module.app)
+
+        r_all = client.get("/api/xml/search", params={"q": "Acme Router", "in_stock_only": "false"})
+        assert r_all.status_code == 200
+        assert r_all.json()["totalMatches"] == 3
+        assert {it["sku"] for it in r_all.json()["items"]} == {
+            "NEW-OOS",
+            "NEW-ASBIS",
+            "NEW-INSTOCK",
+        }
+
+        r_instock = client.get(
+            "/api/xml/search",
+            params={"q": "Acme Router", "in_stock_only": "true", "limit": 1},
+        )
+        assert r_instock.status_code == 200
+        body = r_instock.json()
+        assert body["totalMatches"] == 1
+        assert body["truncated"] is False
+        assert [it["sku"] for it in body["items"]] == ["NEW-INSTOCK"]
+    finally:
+        xml_registry.remove_feed("test:instock")
+        monkeypatch.setattr(main_module, "_catalog_ctx_cache", None)
