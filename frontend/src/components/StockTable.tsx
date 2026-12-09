@@ -1,12 +1,12 @@
-import { Fragment, ReactNode, useMemo, useRef } from "react";
+import { Fragment, ReactNode } from "react";
 import { Badge, Button, Spinner, Table } from "flowbite-react";
 import { NewSupplierItem, SortKey } from "../types/stock";
+import { useMergedStockEntries } from "../hooks/useMergedStockEntries";
 import {
   buildCartItemFromAltMatch,
   buildCartItemFromNewSupplierItem,
   buildCartItemFromStockRow,
   buildSupplierTags,
-  buildTableEntries,
   computeGroupSalesSeries,
   computeItemOrderState,
   formatNumber,
@@ -16,7 +16,6 @@ import {
   getStockBadgeColor,
   isAsbisMatch,
   isAsbisSupplier,
-  mergeAndSortEntries,
   STALE_SOLD_DAYS,
   StockRowItem,
   StockViewProps,
@@ -126,20 +125,10 @@ export function StockTable({
   newItemQtyOverrides = {},
   onNewItemQtyChange,
   hasExplicitSort = false,
+  sortRevision,
 }: StockViewProps) {
   const baseSupplierOptions = supplierOptions ?? suppliers;
-  const newItemQtyOverridesRef = useRef(newItemQtyOverrides);
-  newItemQtyOverridesRef.current = newItemQtyOverrides;
-
-  const entries = useMemo(() => {
-    const base = buildTableEntries(items, groupSimilar, groupPlacement);
-    return mergeAndSortEntries(base, newSupplierItems, {
-      hasExplicitSort,
-      sortKey,
-      sortDir,
-      newItemQtyOverrides: newItemQtyOverridesRef.current,
-    });
-  }, [
+  const entries = useMergedStockEntries({
     items,
     groupSimilar,
     groupPlacement,
@@ -147,7 +136,9 @@ export function StockTable({
     hasExplicitSort,
     sortKey,
     sortDir,
-  ]);
+    newItemQtyOverrides,
+    sortRevision,
+  });
 
   const effectiveSize =
     pageSize === "all" ? Math.max(1, entries.length) : pageSize;

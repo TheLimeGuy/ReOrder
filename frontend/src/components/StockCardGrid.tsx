@@ -1,11 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useState } from "react";
 import { Spinner } from "flowbite-react";
-import {
-  buildTableEntries,
-  getNewItemKey,
-  mergeAndSortEntries,
-  StockViewProps,
-} from "../lib/stockViewHelpers";
+import { useMergedStockEntries } from "../hooks/useMergedStockEntries";
+import { getNewItemKey, StockViewProps } from "../lib/stockViewHelpers";
 import { DevicePosition } from "../types/stock";
 import { CardToolbar } from "./CardToolbar";
 import { ImageLightbox, LightboxItem } from "./ImageLightbox";
@@ -59,21 +55,11 @@ export function StockCardGrid({
   newItemQtyOverrides = {},
   onNewItemQtyChange,
   hasExplicitSort = false,
+  sortRevision,
 }: StockCardGridProps) {
   const [lightboxItem, setLightboxItem] = useState<LightboxItem | null>(null);
   const baseSupplierOptions = supplierOptions ?? suppliers;
-  const newItemQtyOverridesRef = useRef(newItemQtyOverrides);
-  newItemQtyOverridesRef.current = newItemQtyOverrides;
-
-  const entries = useMemo(() => {
-    const base = buildTableEntries(items, groupSimilar, groupPlacement);
-    return mergeAndSortEntries(base, newSupplierItems, {
-      hasExplicitSort,
-      sortKey,
-      sortDir,
-      newItemQtyOverrides: newItemQtyOverridesRef.current,
-    });
-  }, [
+  const entries = useMergedStockEntries({
     items,
     groupSimilar,
     groupPlacement,
@@ -81,7 +67,9 @@ export function StockCardGrid({
     hasExplicitSort,
     sortKey,
     sortDir,
-  ]);
+    newItemQtyOverrides,
+    sortRevision,
+  });
 
   if (isMobile) {
     return (

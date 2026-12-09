@@ -65,6 +65,7 @@ export interface StockViewProps {
   newItemQtyOverrides?: Record<string, number>;
   onNewItemQtyChange?: (newItemKey: string, qty: number) => void;
   hasExplicitSort?: boolean;
+  sortRevision?: unknown;
 }
 
 export type CatalogTableEntry =
@@ -93,19 +94,56 @@ export function isAsbisSupplier(supplierName: string): boolean {
   return supplierName.trim().toLowerCase() === "asbis";
 }
 
+export function buildNewSupplierEntries(
+  newItems?: NewSupplierItem[]
+): TableEntry[] {
+  if (!newItems || newItems.length === 0) return [];
+  return newItems.map((item) => ({
+    kind: "new-item" as const,
+    key: `new::${getNewItemKey(item)}`,
+    item,
+  }));
+}
+
+export function getTableEntryKey(entry: TableEntry): string {
+  if (entry.kind === "new-item") return entry.key;
+  if (entry.kind === "group") return `group::${entry.groupId}`;
+  return `single::${entry.item.itemNo}`;
+}
+
+/**
+ * Reorder entries to match a previously computed key sequence while keeping
+ * updated entry payloads. Any new entries not in `orderedKeys` are appended.
+ */
+export function reorderEntriesByKeys(
+  entries: TableEntry[],
+  orderedKeys: string[]
+): TableEntry[] {
+  const byKey = new Map<string, TableEntry>();
+  for (const entry of entries) {
+    byKey.set(getTableEntryKey(entry), entry);
+  }
+  const result: TableEntry[] = [];
+  for (const key of orderedKeys) {
+    const entry = byKey.get(key);
+    if (entry) {
+      result.push(entry);
+      byKey.delete(key);
+    }
+  }
+  for (const remaining of byKey.values()) {
+    result.push(remaining);
+  }
+  return result;
+}
+
 export function appendNewSupplierEntries(
   entries: CatalogTableEntry[],
   newItems?: NewSupplierItem[]
 ): TableEntry[] {
-  if (!newItems || newItems.length === 0) return entries;
-  return [
-    ...entries,
-    ...newItems.map((item) => ({
-      kind: "new-item" as const,
-      key: `new::${getNewItemKey(item)}`,
-      item,
-    })),
-  ];
+  const newEntries = buildNewSupplierEntries(newItems);
+  if (newEntries.length === 0) return entries;
+  return [...entries, ...newEntries];
 }
 
 function getEntrySortValue(
@@ -174,12 +212,8 @@ export function mergeAndSortEntries(
     newItemQtyOverrides?: Record<string, number>;
   }
 ): TableEntry[] {
-  if (!newItems || newItems.length === 0) return catalogEntries;
-  const newEntries: TableEntry[] = newItems.map((item) => ({
-    kind: "new-item" as const,
-    key: `new::${getNewItemKey(item)}`,
-    item,
-  }));
+  const newEntries = buildNewSupplierEntries(newItems);
+  if (newEntries.length === 0) return catalogEntries;
 
   if (!opts.hasExplicitSort) {
     return [...catalogEntries, ...newEntries];
