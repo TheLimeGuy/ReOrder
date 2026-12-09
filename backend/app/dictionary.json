@@ -300,7 +300,15 @@
     "liquid cooler": "cooler",
     "micro sdhc": "microsd",
     "micro sdxc": "microsd",
-    "compact flash": "compactflash"
+    "compact flash": "compactflash",
+    "ryzen 3": "r3",
+    "ryzen 5": "r5",
+    "ryzen 7": "r7",
+    "ryzen 9": "r9",
+    "ryzen-3": "r3",
+    "ryzen-5": "r5",
+    "ryzen-7": "r7",
+    "ryzen-9": "r9"
   },
   "ignoredForGrouping": [
     "300d",
@@ -776,6 +784,18 @@
     [
       "micro-hdmi",
       "mini-hdmi"
+    ],
+    [
+      "r3"
+    ],
+    [
+      "r5"
+    ],
+    [
+      "r7"
+    ],
+    [
+      "r9"
     ]
   ],
   "brandTokens": [

@@ -1105,3 +1105,60 @@ def test_xml_search_sort_by_cost_asc_and_desc(monkeypatch, tmp_path: Path) -> No
     finally:
         xml_registry.remove_feed("test:sort")
         monkeypatch.setattr(main_module, "_catalog_ctx_cache", None)
+
+
+def test_ryzen_r7_matches_ryzen_7_in_xml_and_isolates_tiers() -> None:
+    cfg = load_dictionary()
+    catalog = [
+        {
+            "itemNo": "82YU-R7-7730U",
+            "description": 'LENOVO V15 R7-7730U 16GB 512GB 15.6" W11H',
+            "supplier": "PINNACLE",
+            "cat": "LAP",
+            "cost": 9500.0,
+        }
+    ]
+    supplier_items = [
+        {
+            "supplierName": "Pinnacle",
+            "sku": "LEN-V15-R7",
+            "vendorCode": "LEN-V15-R7",
+            "brand": "LENOVO",
+            "description": 'Lenovo V15 Ryzen 7 7730U 16GB 512GB 15.6" W11H',
+            "price": 9200.0,
+            "stockQty": 5,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Pinnacle",
+            "sku": "LEN-V15-R5",
+            "vendorCode": "LEN-V15-R5",
+            "brand": "LENOVO",
+            "description": 'Lenovo V15 Ryzen 5 7520U 16GB 512GB 15.6" W11H',
+            "price": 7900.0,
+            "stockQty": 8,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+        {
+            "supplierName": "Rectron",
+            "sku": "HP-255-R5",
+            "vendorCode": "HP-255-R5",
+            "brand": "HP",
+            "description": 'HP 255 R5 16GB 512GB 15.6" W11H',
+            "price": 8100.0,
+            "stockQty": 4,
+            "stockBreakdown": None,
+            "eta": None,
+            "url": None,
+        },
+    ]
+
+    match_catalog_to_supplier_items(catalog, supplier_items, cfg)
+    matched_skus = {m["sku"] for m in catalog[0]["supplierMatches"]}
+    assert "LEN-V15-R7" in matched_skus
+    assert "LEN-V15-R5" not in matched_skus
+    assert "HP-255-R5" not in matched_skus

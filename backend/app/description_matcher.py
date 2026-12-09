@@ -67,8 +67,11 @@ def normalize_for_search(text: str, config: dict[str, Any]) -> str:
     pre_fixed = re.sub(r"(?<!\d)\.(\d+(?:mb|gb|tb)\b)", r"\1", pre_fixed)
     pre_fixed = re.sub(r"(?<![\d.])\b0+(\d+(?:\.\d+)?(?:mb|gb|tb|m|cm|mm|w|v|mah|\"))", r"\1", pre_fixed)
     pre_fixed = re.sub(r"(?<!\d)\.(\d+(?:gb|tb|mb))\b", r"\1", pre_fixed)
+    pre_fixed = pre_fixed.replace("™", "").replace("®", "")
 
     replaced = _apply_phrase_replacements(pre_fixed, phrases)
+    replaced = re.sub(r"(?<![a-z0-9-])(r[3579])-(?=\d)", r"\1 ", replaced)
+    replaced = re.sub(r"(?<![a-z0-9-])(r[3579])-(?=\s|$)", r"\1", replaced)
     # Keep alphanumeric, dots, hyphens, quotes, plus
     raw_tokens = re.findall(r"[a-z0-9\.\-\+\"]+", replaced)
 
