@@ -30,13 +30,13 @@ Vite proxies `/api` requests to `http://127.0.0.1:8000`, so the backend and fron
 
 - **Recommended (single command, shared network namespace):**
   ```bash
-  ( trap 'kill 0' INT TERM EXIT; (cd backend && .venv/bin/uvicorn app.main:app --reload --reload-dir app --reload-exclude device_state.json --host 127.0.0.1 --port 8000) & (cd frontend && npm run dev) & wait )
+  ( trap 'kill 0' INT TERM EXIT; (cd backend && .venv/bin/uvicorn app.main:app --reload --reload-dir app --reload-exclude device_state.json --timeout-graceful-shutdown 1 --host 127.0.0.1 --port 8000) & (cd frontend && npm run dev) & wait )
   ```
 - **Or in two terminals on the same host:**
   - **Backend (FastAPI / Uvicorn):**
     ```bash
     cd backend
-    .venv/bin/uvicorn app.main:app --reload --reload-dir app --reload-exclude device_state.json --host 127.0.0.1 --port 8000
+    .venv/bin/uvicorn app.main:app --reload --reload-dir app --reload-exclude device_state.json --timeout-graceful-shutdown 1 --host 127.0.0.1 --port 8000
     ```
   - **Frontend (Vite + React, proxies `/api` to `http://127.0.0.1:8000`):**
     ```bash
@@ -44,7 +44,7 @@ Vite proxies `/api` requests to `http://127.0.0.1:8000`, so the backend and fron
     npm run dev
     ```
 
-Open `http://localhost:5173/` in your browser (the backend API runs at `http://127.0.0.1:8000`). Vite binds to `localhost` (which may resolve to IPv6 `::1`) by default; pass `npm run dev -- --host 127.0.0.1` if you specifically need IPv4 `http://127.0.0.1:5173/`.
+Open `http://localhost:5173/` in your browser (the backend API runs at `http://127.0.0.1:8000`). Vite binds to `localhost` (which may resolve to IPv6 `::1`) by default; pass `npm run dev -- --host 127.0.0.1` if you specifically need IPv4 `http://127.0.0.1:5173/`. `--timeout-graceful-shutdown 1` prevents Uvicorn `--reload` from hanging on open `/api/events` SSE connections.
 
 - **Tests & Build:**
   ```bash
@@ -58,7 +58,7 @@ To allow other devices on your local network to access the app, pass `--host` to
 
 - **Single command:**
   ```bash
-  ( trap 'kill 0' INT TERM EXIT; (cd backend && .venv/bin/uvicorn app.main:app --reload --reload-dir app --reload-exclude device_state.json --host 127.0.0.1 --port 8000) & (cd frontend && npm run dev -- --host) & wait )
+  ( trap 'kill 0' INT TERM EXIT; (cd backend && .venv/bin/uvicorn app.main:app --reload --reload-dir app --reload-exclude device_state.json --timeout-graceful-shutdown 1 --host 127.0.0.1 --port 8000) & (cd frontend && npm run dev -- --host) & wait )
   ```
 - **Or in the frontend terminal:**
   ```bash
