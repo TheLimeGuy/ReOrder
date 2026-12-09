@@ -1,0 +1,1127 @@
+from __future__ import annotations
+
+import csv
+import io
+import os
+import re
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from pypdf import PdfReader
+from rapidfuzz import fuzz
+
+from app.description_matcher import (
+    _normalized_sku_variants,
+    load_dictionary,
+    normalize_for_search,
+)
+
+PRICE_VARIANCE_TOLERANCE = float(os.environ.get("PRICE_VARIANCE_TOLERANCE", "0.01"))
+
+_FREIGHT_KEYWORDS = (
+    "rhenus",
+    "freight",
+    "courier",
+    "delivery",
+    "shipping",
+    "transport",
+    "carriage",
+)
+_FREIGHT_SKU_PREFIXES = ("rherdm", "freight", "courier", "ship")
+
+_FOOTER_PREFIXES = (
+    "total excluding",
+    "total tax",
+    "total including",
+    "sub-total",
+    "subtotal",
+    "sub total",
+    "freight charge",
+    "total units",
+    "total r",
+    "vat @",
+    "vat ",
+    "syntech banking",
+    "pinnacle micro",
+    "banking details",
+    "special instructions",
+    "all goods sold",
+    "good received by",
+    "prices and specifications",
+    "comments:",
+    "page ",
+)
+
+_NUM_TOKEN_RE = re.compile(
+    r"^(?:R|ZAR)?\s*-?\d[\d\s,]*(?:[.,]\d{1,4})?$",
+    re.IGNORECASE,
+)
+_TRAILING_NUMS_RE = re.compile(
+    r"((?:R|ZAR)?\s*-?\d+(?:[\s,]\d{3})*(?:[.,]\d{1,4})?)\s*$",
+    re.IGNORECASE,
+)
+
+
+def parse_decimal(raw: Any) -> float | None:
+    """Parse SA/international numeric strings like '1 813,40', '1,374.24', '182,15', 'R 350.00'."""
+    if raw is None:
+        return None
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return float(raw)
+
+    s = str(raw).strip()
+    if not s:
+        return None
+    s = re.sub(r"^(?:ZAR|R)\s*", "", s, flags=re.IGNORECASE).strip()
+    s = s.replace("\u00a0", " ")
+    # Remove spaces used as thousands separators
+    s = re.sub(r"(?<=\d)\s+(?=\d)", "", s)
+    s = s.replace(" ", "")
+    if not s or not re.search(r"\d", s):
+        return None
+
+    has_comma = "," in s
+    has_dot = "." in s
+
+    if has_comma and has_dot:
+        if s.rfind(",") > s.rfind("."):
+            # 1.813,40 -> 1813.40
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            # 1,374.24 -> 1374.24
+            s = s.replace(",", "")
+    elif has_comma:
+        parts = s.split(",")
+        if len(parts) == 2 and len(parts[1]) in (1, 2):
+            # 182,15 or 2,00 -> 182.15 or 2.00
+            s = f"{parts[0]}.{parts[1]}"
+        else:
+            # 1,374 or 1,000,000
+            s = s.replace(",", "")
+
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _is_freight_line(sku: str, description: str, unit_price: float | None) -> bool:
+    sku_l = sku.strip().lower()
+    desc_l = description.strip().lower()
+    if any(sku_l.startswith(p) for p in _FREIGHT_SKU_PREFIXES):
+        return True
+    if any(kw in desc_l for kw in _FREIGHT_KEYWORDS):
+        if unit_price is None or unit_price <= 0.01 or "rhenus" in desc_l or "courier" in desc_l:
+            return True
+    return False
+
+
+def _score_line_confidence(
+    qty: int,
+    unit_price: float | None,
+    line_total: float | None,
+    base: float = 0.75,
+) -> float:
+    score = base
+    if qty > 0 and unit_price is not None and line_total is not None:
+        expected = qty * unit_price
+        tol = max(0.05, abs(line_total) * 0.015)
+        if abs(expected - line_total) <= tol:
+            score = max(score, 0.95)
+        elif abs(expected - line_total) <= max(1.0, abs(line_total) * 0.05):
+            score = max(score, 0.8)
+        else:
+            score = min(score, 0.6)
+    elif qty > 0 and unit_price is not None:
+        score = max(score, 0.85)
+    return round(min(1.0, max(0.0, score)), 2)
+
+
+def _split_layout_columns(line: str) -> list[tuple[int, str]]:
+    """Split a layout-mode line into (start_col, text_segment) chunks separated by >=2 spaces."""
+    segments: list[tuple[int, str]] = []
+    for m in re.finditer(r"\S(?:.*?\S)?(?=\s{2,}|$)", line):
+        # Refine by splitting on 2+ spaces inside match if any
+        pass
+    # Simpler: iterate over non-(2+ spaces) runs
+    for m in re.finditer(r"(?:(?<!\s)\s(?!\s)|\S)+", line):
+        seg = m.group(0).strip()
+        if seg:
+            segments.append((m.start(), seg))
+    return segments
+
+
+def _extract_trailing_numbers(line: str, max_count: int = 4) -> tuple[str, list[float]]:
+    """Extract up to max_count trailing numeric tokens from the right of a layout line."""
+    # Split on 2+ spaces first so numbers separated by column gaps stay distinct,
+    # while numbers like "1 813,40" (single space thousands) stay intact.
+    chunks = [c.strip() for c in re.split(r"\s{2,}", line.rstrip()) if c.strip()]
+    nums: list[float] = []
+    idx = len(chunks) - 1
+    while idx >= 0 and len(nums) < max_count:
+        chunk = chunks[idx]
+        # Sometimes two numbers are separated by a single space (e.g. "1 813,40 3,626.80")
+        sub_tokens = chunk.split()
+        if len(sub_tokens) > 1:
+            # Try parsing the whole chunk first (handles "1 813,40")
+            whole_val = parse_decimal(chunk)
+            if whole_val is not None and re.match(r"^\d{1,3}(?:\s\d{3})+(?:[.,]\d{1,4})?$", chunk):
+                nums.append(whole_val)
+                idx -= 1
+                continue
+            # Otherwise parse sub_tokens from right
+            sub_nums: list[float] = []
+            consumed_all = True
+            for st in reversed(sub_tokens):
+                v = parse_decimal(st)
+                if v is not None and len(nums) + len(sub_nums) < max_count:
+                    sub_nums.append(v)
+                else:
+                    consumed_all = False
+                    break
+            if sub_nums and consumed_all:
+                nums.extend(sub_nums)
+                idx -= 1
+                continue
+            if sub_nums and not consumed_all:
+                # Partial trailing numbers inside a chunk
+                nums.extend(sub_nums)
+                rem = " ".join(sub_tokens[: len(sub_tokens) - len(sub_nums)])
+                chunks[idx] = rem
+                break
+        val = parse_decimal(chunk)
+        if val is not None and _NUM_TOKEN_RE.match(chunk):
+            nums.append(val)
+            idx -= 1
+        else:
+            break
+    nums.reverse()
+    prefix = "  ".join(chunks[: idx + 1])
+    return prefix, nums
+
+
+def _is_footer_line(line_lower: str) -> bool:
+    stripped = line_lower.strip()
+    return any(stripped.startswith(p) for p in _FOOTER_PREFIXES)
+
+
+def _parse_syntech_lines(lines: list[str], filename: str) -> tuple[list[dict[str, Any]], str | None]:
+    results: list[dict[str, Any]] = []
+    in_table = False
+    backorder_notes: list[str] = []
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        low = stripped.lower()
+        if "item number" in low and "description" in low and "quantity" in low:
+            in_table = True
+            continue
+        if not in_table:
+            continue
+        if _is_footer_line(low):
+            in_table = False
+            continue
+        if stripped.startswith("*"):
+            note_text = stripped.lstrip("* ").strip()
+            if "backorder" in note_text.lower() and note_text not in backorder_notes:
+                backorder_notes.append(note_text)
+            continue
+
+        segs = _split_layout_columns(raw_line)
+        if len(segs) < 3:
+            continue
+
+        prefix, nums = _extract_trailing_numbers(raw_line, max_count=3)
+        if not nums:
+            continue
+
+        # Syntech columns: Item Number | Description | Quantity | Unit Price | Total Excl
+        qty: int | None = None
+        unit_price: float | None = None
+        line_total: float | None = None
+        if len(nums) >= 3:
+            qty = int(round(nums[-3]))
+            unit_price = round(nums[-2], 2)
+            line_total = round(nums[-1], 2)
+        elif len(nums) == 2:
+            # Sometimes Unit Price / Total Excl is clipped or qty + unit_price
+            if nums[0] == int(nums[0]) and nums[0] <= 10000:
+                qty = int(nums[0])
+                unit_price = round(nums[1], 2)
+            else:
+                unit_price = round(nums[0], 2)
+                line_total = round(nums[1], 2)
+                qty = 1
+        elif len(nums) == 1:
+            qty = int(round(nums[0]))
+
+        if qty is None or qty < 0:
+            continue
+
+        prefix_segs = [c.strip() for c in re.split(r"\s{2,}", prefix) if c.strip()]
+        if not prefix_segs:
+            continue
+        raw_sku = prefix_segs[0]
+        description = " ".join(prefix_segs[1:]) if len(prefix_segs) > 1 else ""
+        if not raw_sku or raw_sku == "*":
+            continue
+
+        results.append(
+            {
+                "rawSku": raw_sku,
+                "description": description,
+                "qty": qty,
+                "unitPrice": unit_price,
+                "lineTotal": line_total,
+                "sourceFilename": filename,
+                "parseConfidence": _score_line_confidence(qty, unit_price, line_total, base=0.85),
+                "isFreight": _is_freight_line(raw_sku, description, unit_price),
+                "backorderQty": 0,
+            }
+        )
+    combined_bo = "; ".join(backorder_notes) if backorder_notes else None
+    if combined_bo:
+        for row in results:
+            row["backorderNote"] = combined_bo
+    return results, combined_bo
+
+
+def _parse_pinnacle_lines(lines: list[str], filename: str) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
+    in_table = False
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        low = stripped.lower()
+        if "product code" in low and "description" in low and "quantity" in low:
+            in_table = True
+            continue
+        if not in_table:
+            continue
+        if _is_footer_line(low) or "sub-total" in low:
+            in_table = False
+            continue
+
+        prefix, nums = _extract_trailing_numbers(raw_line, max_count=3)
+        if len(nums) < 2:
+            continue
+        if len(nums) >= 3:
+            qty = int(round(nums[-3]))
+            unit_price = round(nums[-2], 2)
+            line_total = round(nums[-1], 2)
+        else:
+            qty = int(round(nums[0]))
+            unit_price = round(nums[1], 2)
+            line_total = None
+
+        prefix_segs = [c.strip() for c in re.split(r"\s{2,}", prefix) if c.strip()]
+        if not prefix_segs:
+            continue
+        raw_sku = prefix_segs[0]
+        description = " ".join(prefix_segs[1:]) if len(prefix_segs) > 1 else ""
+        if not raw_sku:
+            continue
+
+        results.append(
+            {
+                "rawSku": raw_sku,
+                "description": description,
+                "qty": max(0, qty),
+                "unitPrice": unit_price,
+                "lineTotal": line_total,
+                "sourceFilename": filename,
+                "parseConfidence": _score_line_confidence(qty, unit_price, line_total, base=0.85),
+                "isFreight": _is_freight_line(raw_sku, description, unit_price),
+                "backorderQty": 0,
+            }
+        )
+    return results
+
+
+def _parse_rectron_lines(lines: list[str], filename: str) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
+    in_table = False
+    id_col_end = 35
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        low = stripped.lower()
+        if "line" in low and "description" in low and ("qreq" in low or "unitpr" in low):
+            in_table = True
+            desc_pos = low.find("description")
+            if desc_pos > 10:
+                id_col_end = desc_pos
+            continue
+        if not in_table:
+            continue
+        if _is_footer_line(low):
+            in_table = False
+            continue
+
+        prefix, nums = _extract_trailing_numbers(raw_line, max_count=4)
+        # Rectron primary line starts with an integer Line number
+        m_primary = re.match(r"^\s*(\d{1,4})\s{2,}(.+)$", prefix)
+        if m_primary and len(nums) >= 3:
+            # nums: QReq, QBck, UnitPr, Nett
+            if len(nums) >= 4:
+                q_req = int(round(nums[-4]))
+                q_bck = int(round(nums[-3]))
+                unit_price = round(nums[-2], 2)
+                line_total = round(nums[-1], 2)
+            else:
+                q_req = int(round(nums[-3]))
+                q_bck = 0
+                unit_price = round(nums[-2], 2)
+                line_total = round(nums[-1], 2)
+            qty = max(0, q_req - q_bck)
+            rest = m_primary.group(2)
+            rest_segs = [c.strip() for c in re.split(r"\s{2,}", rest) if c.strip()]
+            if not rest_segs:
+                continue
+            raw_sku = rest_segs[0]
+            description = " ".join(rest_segs[1:]) if len(rest_segs) > 1 else ""
+            results.append(
+                {
+                    "rawSku": raw_sku,
+                    "description": description,
+                    "qty": qty,
+                    "unitPrice": unit_price,
+                    "lineTotal": line_total,
+                    "sourceFilename": filename,
+                    "parseConfidence": _score_line_confidence(qty, unit_price, line_total, base=0.85),
+                    "isFreight": _is_freight_line(raw_sku, description, unit_price),
+                    "backorderQty": q_bck,
+                }
+            )
+        elif results and not nums:
+            # Continuation line: check if left SKU column has wrapped suffix (e.g. "DSP-WIN11-" + "PRO64")
+            left_part = raw_line[:id_col_end].strip()
+            right_part = raw_line[id_col_end:].strip()
+            last = results[-1]
+            if left_part and (last["rawSku"].endswith("-") or len(left_part) <= 20):
+                joiner = "" if last["rawSku"].endswith("-") else " "
+                last["rawSku"] = f"{last['rawSku']}{joiner}{left_part}".strip()
+            if right_part and not re.match(r"^[A-Z0-9-]{4,}$", right_part):
+                last["description"] = f"{last['description']} {right_part}".strip()
+    return results
+
+
+def _parse_kolok_lines(lines: list[str], filename: str) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
+    in_table = False
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        low = stripped.lower()
+        if "kolok item" in low or ("line" in low and "item description" in low and "units" in low):
+            in_table = True
+            continue
+        if low in ("num", "code") or low.startswith("num "):
+            continue
+        if not in_table:
+            continue
+        if _is_footer_line(low):
+            in_table = False
+            continue
+
+        prefix, nums = _extract_trailing_numbers(raw_line, max_count=3)
+        m_primary = re.match(r"^\s*(\d{1,4})\s{2,}(.+)$", prefix)
+        if m_primary and len(nums) >= 2:
+            if len(nums) >= 3:
+                qty = int(round(nums[-3]))
+                unit_price = round(nums[-2], 2)
+                line_total = round(nums[-1], 2)
+            else:
+                qty = int(round(nums[0]))
+                unit_price = round(nums[1], 2)
+                line_total = None
+            rest_segs = [c.strip() for c in re.split(r"\s{2,}", m_primary.group(2)) if c.strip()]
+            if not rest_segs:
+                continue
+            raw_sku = rest_segs[0]
+            description = " ".join(rest_segs[1:]) if len(rest_segs) > 1 else ""
+            results.append(
+                {
+                    "rawSku": raw_sku,
+                    "description": description,
+                    "qty": max(0, qty),
+                    "unitPrice": unit_price,
+                    "lineTotal": line_total,
+                    "sourceFilename": filename,
+                    "parseConfidence": _score_line_confidence(qty, unit_price, line_total, base=0.85),
+                    "isFreight": _is_freight_line(raw_sku, description, unit_price),
+                    "backorderQty": 0,
+                }
+            )
+        elif results and not nums:
+            # Description continuation line
+            results[-1]["description"] = f"{results[-1]['description']} {stripped}".strip()
+    return results
+
+
+def _parse_generic_lines(lines: list[str], filename: str) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
+    header_idx: int | None = None
+    for idx, raw_line in enumerate(lines):
+        low = raw_line.lower()
+        hits = sum(
+            1
+            for kw in (
+                ("sku", "code", "item", "part", "product"),
+                ("description", "desc", "particulars"),
+                ("qty", "quantity", "units"),
+                ("price", "unit", "rate", "cost"),
+                ("total", "nett", "amount", "excl"),
+            )
+            if any(k in low for k in kw)
+        )
+        if hits >= 2:
+            header_idx = idx
+            break
+
+    scan_lines = lines[header_idx + 1 :] if header_idx is not None else lines
+    for raw_line in scan_lines:
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        low = stripped.lower()
+        if _is_footer_line(low):
+            if results:
+                break
+            continue
+
+        prefix, nums = _extract_trailing_numbers(raw_line, max_count=3)
+        if len(nums) < 2:
+            continue
+        if len(nums) >= 3:
+            qty = int(round(nums[-3]))
+            unit_price = round(nums[-2], 2)
+            line_total = round(nums[-1], 2)
+        else:
+            # 2 numbers: could be qty + unit_price or qty + line_total
+            qty = int(round(nums[0]))
+            unit_price = round(nums[1], 2)
+            line_total = None
+
+        if qty < 0 or qty > 100000:
+            continue
+
+        # Split prefix into SKU + description
+        segs = [c.strip() for c in re.split(r"\s{2,}", prefix) if c.strip()]
+        if len(segs) >= 2:
+            # Skip leading line number if present
+            if segs[0].isdigit() and len(segs) >= 3:
+                raw_sku = segs[1]
+                description = " ".join(segs[2:])
+            else:
+                raw_sku = segs[0]
+                description = " ".join(segs[1:])
+        else:
+            toks = prefix.strip().split(None, 1)
+            if not toks:
+                continue
+            raw_sku = toks[0]
+            description = toks[1] if len(toks) > 1 else ""
+
+        if not raw_sku or len(raw_sku) > 64:
+            continue
+        # Require at least one alphanumeric character in SKU
+        if not re.search(r"[A-Za-z0-9]", raw_sku):
+            continue
+
+        results.append(
+            {
+                "rawSku": raw_sku,
+                "description": description,
+                "qty": qty,
+                "unitPrice": unit_price,
+                "lineTotal": line_total,
+                "sourceFilename": filename,
+                "parseConfidence": _score_line_confidence(qty, unit_price, line_total, base=0.7),
+                "isFreight": _is_freight_line(raw_sku, description, unit_price),
+                "backorderQty": 0,
+            }
+        )
+    return results
+
+
+def _parse_fincon_grv_lines(lines: list[str], filename: str) -> list[dict[str, Any]]:
+    """Parse Fincon Goods Received Voucher PDFs: Item Number | Description | Unit | Quantity | Price | Total Excl | Tax | Total Incl."""
+    results: list[dict[str, Any]] = []
+    in_table = False
+    unit_tokens = frozenset({"ea", "pk", "bx", "box", "set", "m", "unit", "units", "pcs", "pc"})
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        low = stripped.lower()
+        if "item number" in low and "description" in low and "quantity" in low and "total excl" in low:
+            in_table = True
+            continue
+        if not in_table:
+            continue
+        if "contact person:" in low or "telephone number:" in low:
+            in_table = False
+            continue
+
+        prefix, nums = _extract_trailing_numbers(raw_line, max_count=5)
+        if len(nums) < 5:
+            continue
+        qty = int(round(nums[-5]))
+        unit_price = round(nums[-4], 2)
+        line_total = round(nums[-3], 2)
+        prefix_segs = [c.strip() for c in re.split(r"\s{2,}", prefix) if c.strip()]
+        if not prefix_segs:
+            continue
+        if len(prefix_segs) >= 2 and prefix_segs[-1].lower() in unit_tokens:
+            prefix_segs = prefix_segs[:-1]
+        if not prefix_segs:
+            continue
+        raw_sku = prefix_segs[0]
+        description = " ".join(prefix_segs[1:]) if len(prefix_segs) > 1 else ""
+        if not raw_sku:
+            continue
+        results.append(
+            {
+                "rawSku": raw_sku,
+                "description": description,
+                "qty": max(0, qty),
+                "unitPrice": unit_price,
+                "lineTotal": line_total,
+                "sourceFilename": filename,
+                "parseConfidence": _score_line_confidence(qty, unit_price, line_total, base=0.9),
+                "isFreight": _is_freight_line(raw_sku, description, unit_price),
+                "backorderQty": 0,
+            }
+        )
+    return results
+
+
+def _extract_pdf_doc_ref(full_text: str) -> str | None:
+    for pat in (
+        r"GRV\s+Number\s*:\s*([A-Za-z0-9_-]+)",
+        r"Order\s+Number\s*:\s*([A-Za-z0-9_-]+)",
+        r"Our\s+Ref\s*:\s*([A-Za-z0-9_-]+)",
+        r"Order\s*:\s*([A-Za-z0-9_-]+)",
+    ):
+        m = re.search(pat, full_text, re.IGNORECASE)
+        if m:
+            return m.group(1).strip()
+    return None
+
+
+def _parse_pdf_bytes(raw_bytes: bytes, filename: str) -> dict[str, Any]:
+    page_texts: list[str] = []
+    try:
+        reader = PdfReader(io.BytesIO(raw_bytes))
+        for page in reader.pages:
+            txt = ""
+            try:
+                txt = page.extract_text(extraction_mode="layout") or ""
+            except Exception:
+                txt = ""
+            if not txt.strip():
+                txt = page.extract_text() or ""
+            if txt.strip():
+                page_texts.append(txt)
+    except Exception as exc:
+        return {
+            "filename": filename,
+            "parseStatus": "unparseable",
+            "detectedLayout": "unparseable",
+            "lines": [],
+            "warnings": [f"Could not read PDF ({exc}) — enter values manually."],
+        }
+
+    full_text = "\n".join(page_texts)
+    if len(re.sub(r"\s+", "", full_text)) < 15:
+        return {
+            "filename": filename,
+            "parseStatus": "unparseable",
+            "detectedLayout": "unparseable",
+            "lines": [],
+            "warnings": ["No selectable text found (possibly a scanned PDF) — enter values manually."],
+        }
+
+    all_lines = full_text.splitlines()
+    low_full = full_text.lower()
+    doc_ref = _extract_pdf_doc_ref(full_text)
+    backorder_note: str | None = None
+
+    if "goods received voucher" in low_full and "total excl" in low_full:
+        layout = "fincon_grv"
+        parsed = _parse_fincon_grv_lines(all_lines, filename)
+    elif "syntech" in low_full or ("item number" in low_full and "total excl" in low_full and "quantity" in low_full):
+        layout = "syntech"
+        parsed, backorder_note = _parse_syntech_lines(all_lines, filename)
+    elif "pinnacle" in low_full or ("product code" in low_full and "special bid" in low_full):
+        layout = "pinnacle"
+        parsed = _parse_pinnacle_lines(all_lines, filename)
+    elif "rectron" in low_full or ("qreq" in low_full and "qbck" in low_full):
+        layout = "rectron"
+        parsed = _parse_rectron_lines(all_lines, filename)
+    elif "kolok" in low_full:
+        layout = "kolok"
+        parsed = _parse_kolok_lines(all_lines, filename)
+    else:
+        layout = "generic"
+        parsed = _parse_generic_lines(all_lines, filename)
+
+    if not parsed and layout != "generic":
+        # Fallback to generic if supplier-specific heuristic yielded nothing
+        parsed = _parse_generic_lines(all_lines, filename)
+        if parsed:
+            layout = f"{layout}_fallback"
+
+    if not parsed:
+        return {
+            "filename": filename,
+            "parseStatus": "unparseable",
+            "detectedLayout": layout,
+            "documentRef": doc_ref,
+            "backorderNote": backorder_note,
+            "lines": [],
+            "warnings": ["Could not detect tabular line items in PDF — enter values manually."],
+        }
+
+    return {
+        "filename": filename,
+        "parseStatus": "parsed",
+        "detectedLayout": layout,
+        "documentRef": doc_ref,
+        "backorderNote": backorder_note,
+        "lines": parsed,
+        "warnings": [],
+    }
+
+
+def _parse_tabular_rows(rows: list[list[Any]], filename: str, layout: str) -> dict[str, Any]:
+    if not rows:
+        return {
+            "filename": filename,
+            "parseStatus": "unparseable",
+            "detectedLayout": layout,
+            "lines": [],
+            "warnings": ["File contains no rows — enter values manually."],
+        }
+
+    header_idx: int | None = None
+    col_map: dict[str, int] = {}
+    for idx, row in enumerate(rows[:20]):
+        cells = [str(c or "").strip().lower() for c in row]
+        candidate: dict[str, int] = {}
+        for ci, cell in enumerate(cells):
+            if not cell:
+                continue
+            if "sku" not in candidate and any(k in cell for k in ("sku", "item no", "item code", "product code", "part", "code", "id")):
+                candidate["sku"] = ci
+            elif "desc" not in candidate and any(k in cell for k in ("description", "desc", "product", "item name")):
+                candidate["desc"] = ci
+            elif "qty" not in candidate and any(k in cell for k in ("qty", "quantity", "units", "qreq")):
+                candidate["qty"] = ci
+            elif "price" not in candidate and any(k in cell for k in ("unit price", "unitpr", "price", "cost", "rate")):
+                candidate["price"] = ci
+            elif "total" not in candidate and any(k in cell for k in ("line total", "total", "nett", "amount")):
+                candidate["total"] = ci
+        if "sku" in candidate and "qty" in candidate:
+            header_idx = idx
+            col_map = candidate
+            break
+
+    if header_idx is None:
+        return {
+            "filename": filename,
+            "parseStatus": "unparseable",
+            "detectedLayout": layout,
+            "lines": [],
+            "warnings": ["Could not locate SKU and Quantity header columns — enter values manually."],
+        }
+
+    parsed: list[dict[str, Any]] = []
+    for row in rows[header_idx + 1 :]:
+        if not row or len(row) <= max(col_map.values()):
+            continue
+        raw_sku = str(row[col_map["sku"]] or "").strip()
+        if not raw_sku or raw_sku.lower() in ("total", "sub-total", "subtotal", "vat"):
+            continue
+        qty_val = parse_decimal(row[col_map["qty"]])
+        if qty_val is None or qty_val < 0:
+            continue
+        qty = int(round(qty_val))
+        desc = str(row[col_map["desc"]] or "").strip() if "desc" in col_map else ""
+        unit_price = parse_decimal(row[col_map["price"]]) if "price" in col_map else None
+        line_total = parse_decimal(row[col_map["total"]]) if "total" in col_map else None
+        if unit_price is not None:
+            unit_price = round(unit_price, 2)
+        if line_total is not None:
+            line_total = round(line_total, 2)
+
+        parsed.append(
+            {
+                "rawSku": raw_sku,
+                "description": desc,
+                "qty": qty,
+                "unitPrice": unit_price,
+                "lineTotal": line_total,
+                "sourceFilename": filename,
+                "parseConfidence": _score_line_confidence(qty, unit_price, line_total, base=0.9),
+                "isFreight": _is_freight_line(raw_sku, desc, unit_price),
+                "backorderQty": 0,
+            }
+        )
+
+    if not parsed:
+        return {
+            "filename": filename,
+            "parseStatus": "unparseable",
+            "detectedLayout": layout,
+            "lines": [],
+            "warnings": ["No valid line items found after header row."],
+        }
+
+    return {
+        "filename": filename,
+        "parseStatus": "parsed",
+        "detectedLayout": layout,
+        "lines": parsed,
+        "warnings": [],
+    }
+
+
+def _parse_csv_bytes(raw_bytes: bytes, filename: str) -> dict[str, Any]:
+    text: str | None = None
+    for enc in ("utf-8-sig", "cp1252", "latin-1"):
+        try:
+            text = raw_bytes.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    if text is None:
+        return {
+            "filename": filename,
+            "parseStatus": "unparseable",
+            "detectedLayout": "csv",
+            "lines": [],
+            "warnings": ["Unable to decode CSV text."],
+        }
+    try:
+        dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
+        reader = csv.reader(io.StringIO(text), dialect)
+    except csv.Error:
+        reader = csv.reader(io.StringIO(text))
+    rows = [r for r in reader if any(str(c).strip() for c in r)]
+    return _parse_tabular_rows(rows, filename, "csv")
+
+
+def _read_xlsx_stdlib(raw_bytes: bytes) -> list[list[Any]]:
+    """Minimal stdlib XLSX reader fallback when openpyxl is not installed."""
+    with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+        shared_strings: list[str] = []
+        if "xl/sharedStrings.xml" in zf.namelist():
+            root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            for si in root.iter():
+                if si.tag.endswith("}si") or si.tag == "si":
+                    parts = [t.text or "" for t in si.iter() if t.tag.endswith("}t") or t.tag == "t"]
+                    shared_strings.append("".join(parts))
+
+        sheet_names = sorted(
+            n for n in zf.namelist() if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")
+        )
+        if not sheet_names:
+            return []
+        sheet_root = ET.fromstring(zf.read(sheet_names[0]))
+        rows: list[list[Any]] = []
+        for row_el in sheet_root.iter():
+            if not (row_el.tag.endswith("}row") or row_el.tag == "row"):
+                continue
+            row_vals: list[Any] = []
+            for c_el in row_el:
+                if not (c_el.tag.endswith("}c") or c_el.tag == "c"):
+                    continue
+                ref = c_el.attrib.get("r", "")
+                col_letters = "".join(ch for ch in ref if ch.isalpha())
+                if col_letters:
+                    col_idx = 0
+                    for ch in col_letters.upper():
+                        col_idx = col_idx * 26 + (ord(ch) - ord("A") + 1)
+                    col_idx -= 1
+                    while len(row_vals) < col_idx:
+                        row_vals.append("")
+                c_type = c_el.attrib.get("t", "")
+                val_text = ""
+                for child in c_el:
+                    if child.tag.endswith("}v") or child.tag == "v":
+                        val_text = child.text or ""
+                    elif child.tag.endswith("}is") or child.tag == "is":
+                        val_text = "".join(t.text or "" for t in child.iter() if t.tag.endswith("}t") or t.tag == "t")
+                if c_type == "s" and val_text.isdigit():
+                    s_idx = int(val_text)
+                    val_text = shared_strings[s_idx] if s_idx < len(shared_strings) else ""
+                row_vals.append(val_text)
+            if any(str(v).strip() for v in row_vals):
+                rows.append(row_vals)
+        return rows
+
+
+def _parse_xlsx_bytes(raw_bytes: bytes, filename: str) -> dict[str, Any]:
+    rows: list[list[Any]] = []
+    try:
+        import openpyxl  # type: ignore[import-untyped]
+
+        wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True, read_only=True)
+        try:
+            ws = wb.active
+            if ws is not None:
+                for row in ws.iter_rows(values_only=True):
+                    if any(c is not None and str(c).strip() for c in row):
+                        rows.append(list(row))
+        finally:
+            wb.close()
+    except ImportError:
+        try:
+            rows = _read_xlsx_stdlib(raw_bytes)
+        except Exception as exc:
+            return {
+                "filename": filename,
+                "parseStatus": "unparseable",
+                "detectedLayout": "xlsx",
+                "lines": [],
+                "warnings": [f"Could not read XLSX ({exc}) — enter values manually."],
+            }
+    except Exception as exc:
+        return {
+            "filename": filename,
+            "parseStatus": "unparseable",
+            "detectedLayout": "xlsx",
+            "lines": [],
+            "warnings": [f"Could not read XLSX ({exc}) — enter values manually."],
+        }
+    return _parse_tabular_rows(rows, filename, "xlsx")
+
+
+def parse_document_lines(
+    raw_bytes: bytes,
+    filename: str,
+    content_type: str | None = None,
+) -> dict[str, Any]:
+    """Extract candidate line items from a PDF, CSV, or XLSX document."""
+    ext = Path(filename or "").suffix.lower()
+    ctype = (content_type or "").lower()
+
+    if ext == ".csv" or "csv" in ctype:
+        return _parse_csv_bytes(raw_bytes, filename)
+    if ext in (".xlsx", ".xlsm") or "spreadsheetml" in ctype:
+        return _parse_xlsx_bytes(raw_bytes, filename)
+    if ext == ".pdf" or "pdf" in ctype or raw_bytes[:4] == b"%PDF":
+        return _parse_pdf_bytes(raw_bytes, filename)
+
+    return {
+        "filename": filename,
+        "parseStatus": "unparseable",
+        "detectedLayout": "unsupported",
+        "lines": [],
+        "warnings": ["Unsupported file format for automatic parsing — enter values manually."],
+    }
+
+
+def _alnum_key(code: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (code or "").strip().lower())
+
+
+def _trailing_numeric_suffix(code: str) -> str | None:
+    m = re.search(r"[-_\s](\d{4,})$", (code or "").strip())
+    if m:
+        return m.group(1)
+    return None
+
+
+def match_lines_to_ticket_items(
+    extracted_lines: list[dict[str, Any]],
+    ticket_items: list[Any],
+    dict_config: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Match extracted document lines against OrderTicketItem rows."""
+    cfg = dict_config or load_dictionary()
+
+    exact_map: dict[str, Any] = {}
+    alnum_map: dict[str, Any] = {}
+    variant_map: dict[str, Any] = {}
+    suffix_candidates: dict[str, list[Any]] = {}
+    item_norm_by_id: dict[int, str] = {}
+
+    item_norm_descs: list[tuple[Any, str]] = []
+    for it in ticket_items:
+        candidates = [getattr(it, "sku", ""), getattr(it, "item_no", ""), getattr(it, "source_item_no", "") or ""]
+        for c in candidates:
+            norm = c.strip().lower()
+            if norm and norm not in exact_map:
+                exact_map[norm] = it
+            ak = _alnum_key(c)
+            if ak and ak not in alnum_map:
+                alnum_map[ak] = it
+            for v in _normalized_sku_variants(c):
+                if v and v not in variant_map:
+                    variant_map[v] = it
+            suf = _trailing_numeric_suffix(c)
+            if suf and it not in suffix_candidates.setdefault(suf, []):
+                suffix_candidates[suf].append(it)
+        desc = getattr(it, "description", "") or ""
+        norm_desc = normalize_for_search(desc, cfg)
+        item_norm_descs.append((it, norm_desc))
+        item_norm_by_id[it.id] = norm_desc
+
+    matched_lines: list[dict[str, Any]] = []
+    unmatched_lines: list[dict[str, Any]] = []
+
+    for line in extracted_lines:
+        raw_sku = str(line.get("rawSku") or "").strip()
+        low = raw_sku.lower()
+        ak = _alnum_key(raw_sku)
+        line_desc_norm = normalize_for_search(str(line.get("description") or ""), cfg)
+
+        matched_item = exact_map.get(low) or alnum_map.get(ak)
+        match_method = "exact"
+        if matched_item is None:
+            for v in _normalized_sku_variants(raw_sku):
+                if v in variant_map:
+                    matched_item = variant_map[v]
+                    break
+
+        # Pass 1b: Fincon 15-char truncated SKU prefix match (e.g. "PCB_HOME_R516G-" -> "PCB_HOME_R516G-V1")
+        if matched_item is None and len(low) >= 12:
+            prefix_hits = [
+                it
+                for it in ticket_items
+                if (getattr(it, "sku", "").strip().lower().startswith(low))
+                or (ak and len(ak) >= 10 and _alnum_key(getattr(it, "sku", "")).startswith(ak))
+            ]
+            if len(prefix_hits) == 1:
+                matched_item = prefix_hits[0]
+                match_method = "sku_prefix"
+
+        # Pass 1c: Unique trailing numeric model suffix + description compatibility (e.g. CR111-20256 -> UG-USB3-20256)
+        if matched_item is None and not line.get("isFreight"):
+            suf = _trailing_numeric_suffix(raw_sku)
+            if suf and len(suffix_candidates.get(suf, [])) == 1:
+                cand_item = suffix_candidates[suf][0]
+                cand_desc = item_norm_by_id.get(cand_item.id, "")
+                if line_desc_norm and cand_desc and float(fuzz.token_set_ratio(line_desc_norm, cand_desc)) >= 50.0:
+                    matched_item = cand_item
+                    match_method = "sku_suffix"
+
+        if matched_item is not None:
+            matched_lines.append(
+                {
+                    **line,
+                    "matchedItemId": matched_item.id,
+                    "matchedSku": matched_item.sku,
+                    "matchMethod": match_method,
+                }
+            )
+            continue
+
+        # Pass 2: fuzzy description match suggestion for non-freight lines
+        suggested_item_id: int | None = None
+        suggested_sku: str | None = None
+        match_score: float | None = None
+        if not line.get("isFreight") and line_desc_norm:
+            best_score = 0.0
+            best_item = None
+            for it, it_norm in item_norm_descs:
+                if not it_norm:
+                    continue
+                sc = float(fuzz.token_set_ratio(line_desc_norm, it_norm))
+                if sc > best_score:
+                    best_score = sc
+                    best_item = it
+            if best_item is not None and best_score >= 65.0:
+                suggested_item_id = best_item.id
+                suggested_sku = best_item.sku
+                match_score = round(best_score, 1)
+
+        unmatched_lines.append(
+            {
+                **line,
+                "matchedItemId": None,
+                "matchedSku": None,
+                "matchMethod": "unmatched",
+                "suggestedItemId": suggested_item_id,
+                "suggestedSku": suggested_sku,
+                "matchScore": match_score,
+            }
+        )
+
+    return matched_lines, unmatched_lines
+
+
+def evaluate_item_discrepancies(
+    po_qty: int,
+    po_unit_price: float,
+    doc_qty: int | None,
+    doc_unit_price: float | None,
+    is_partial: bool = False,
+    tolerance: float = PRICE_VARIANCE_TOLERANCE,
+) -> list[dict[str, Any]]:
+    """Compute quantity and price discrepancy descriptors for a single PO item."""
+    discrepancies: list[dict[str, Any]] = []
+    if doc_qty is not None:
+        if not is_partial and doc_qty == 0 and po_qty > 0:
+            discrepancies.append(
+                {
+                    "discrepancyType": "missing_item",
+                    "expectedQty": po_qty,
+                    "actualQty": 0,
+                    "expectedUnitPrice": round(po_unit_price, 2),
+                    "actualUnitPrice": round(doc_unit_price, 2) if doc_unit_price is not None else None,
+                    "priceDiff": None,
+                    "priceDiffPct": None,
+                }
+            )
+        elif not is_partial and 0 < doc_qty < po_qty:
+            discrepancies.append(
+                {
+                    "discrepancyType": "qty_shortfall",
+                    "expectedQty": po_qty,
+                    "actualQty": doc_qty,
+                    "expectedUnitPrice": round(po_unit_price, 2),
+                    "actualUnitPrice": round(doc_unit_price, 2) if doc_unit_price is not None else None,
+                    "priceDiff": None,
+                    "priceDiffPct": None,
+                }
+            )
+        elif doc_qty > po_qty:
+            discrepancies.append(
+                {
+                    "discrepancyType": "qty_overage",
+                    "expectedQty": po_qty,
+                    "actualQty": doc_qty,
+                    "expectedUnitPrice": round(po_unit_price, 2),
+                    "actualUnitPrice": round(doc_unit_price, 2) if doc_unit_price is not None else None,
+                    "priceDiff": None,
+                    "priceDiffPct": None,
+                }
+            )
+
+    if doc_unit_price is not None and po_unit_price > 0 and (doc_qty is None or doc_qty > 0):
+        diff = round(doc_unit_price - po_unit_price, 2)
+        if abs(diff) > tolerance:
+            diff_pct = round((diff / po_unit_price) * 100.0, 2)
+            discrepancies.append(
+                {
+                    "discrepancyType": "price_increase" if diff > 0 else "price_decrease",
+                    "expectedQty": po_qty,
+                    "actualQty": doc_qty,
+                    "expectedUnitPrice": round(po_unit_price, 2),
+                    "actualUnitPrice": round(doc_unit_price, 2),
+                    "priceDiff": diff,
+                    "priceDiffPct": diff_pct,
+                }
+            )
+
+    return discrepancies

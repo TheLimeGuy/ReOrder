@@ -103,6 +103,12 @@ class OrderTicket(Base):
     events: Mapped[list["TicketEvent"]] = relationship(
         back_populates="ticket", cascade="all, delete-orphan", order_by="TicketEvent.created_at.desc()"
     )
+    document_lines: Mapped[list["TicketDocumentLine"]] = relationship(
+        back_populates="ticket", cascade="all, delete-orphan", order_by="TicketDocumentLine.id"
+    )
+    discrepancies: Mapped[list["TicketDiscrepancy"]] = relationship(
+        back_populates="ticket", cascade="all, delete-orphan", order_by="TicketDiscrepancy.id"
+    )
 
 
 class OrderTicketItem(Base):
@@ -137,7 +143,10 @@ class OrderTicketItem(Base):
     original_ordered_qty: Mapped[int] = mapped_column(Integer, nullable=False)
     current_qty: Mapped[int] = mapped_column(Integer, nullable=False)
     quoted_qty: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    sales_order_qty: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     received_qty: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    quoted_unit_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    sales_order_unit_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     qty_lowered_by_quote: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     calculated_recommended_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -190,3 +199,69 @@ class TicketEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     ticket: Mapped["OrderTicket"] = relationship(back_populates="events")
+
+
+class TicketDocumentLine(Base):
+    __tablename__ = "ticket_document_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticket_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("order_tickets.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    document_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("ticket_documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    ticket_item_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("order_ticket_items.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    doc_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    raw_sku: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    unit_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    line_total: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    is_unexpected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    match_method: Mapped[str] = mapped_column(String(32), nullable=False, default="exact")
+    parse_confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+    ticket: Mapped["OrderTicket"] = relationship(back_populates="document_lines")
+
+
+class TicketDiscrepancy(Base):
+    __tablename__ = "ticket_discrepancies"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticket_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("order_tickets.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    ticket_item_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("order_ticket_items.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    document_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("ticket_documents.id", ondelete="SET NULL"), nullable=True
+    )
+    doc_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    # qty_shortfall | qty_overage | price_increase | price_decrease | missing_item | unexpected_item
+    discrepancy_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    raw_sku: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    expected_qty: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    actual_qty: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    expected_unit_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    actual_unit_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    price_diff: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    price_diff_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    acknowledged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    acknowledged_by: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    acknowledged_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    acknowledged_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+
+    ticket: Mapped["OrderTicket"] = relationship(back_populates="discrepancies")

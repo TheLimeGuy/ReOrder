@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Badge, Button, Spinner } from "flowbite-react";
+import { Alert, Badge, Button, Spinner, TextInput } from "flowbite-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { DeleteTicketModal } from "../components/DeleteTicketModal";
 import { OrderItemsCardGrid } from "../components/OrderItemsCardGrid";
@@ -10,8 +10,10 @@ import {
   AggregateOrderDetailResponse,
   OrderTicket,
   QuoteReconciliationMode,
+  TicketDiscrepancy,
   TicketDocType,
   TicketStatus,
+  UnexpectedLineInput,
 } from "../types/orders";
 import { ViewMode } from "../types/stock";
 
@@ -34,16 +36,39 @@ interface OrderDetailPageProps {
       reconciliation?: Array<{
         itemId: number;
         quotedQty?: number;
+        salesOrderQty?: number;
         receivedQty?: number;
+        unitPrice?: number;
+        lineTotal?: number;
+        sourceFilename?: string;
         reason?: string;
       }>;
       reconciliationMode?: QuoteReconciliationMode;
+      unexpectedLines?: UnexpectedLineInput[];
     }
   ) => Promise<OrderTicket>;
   onCancelTicket: (ticketId: number, reason?: string) => Promise<OrderTicket>;
   onDeleteTicket: (ticketId: number) => Promise<void>;
   onResolveActionTicket: (ticketId: number, note?: string) => Promise<OrderTicket>;
   onReaddShortfall: (ticketId: number) => Promise<void>;
+  onAcknowledgeDiscrepancies?: (
+    ticketId: number,
+    params: {
+      discrepancyId?: number;
+      acknowledgeAll?: boolean;
+      actorName?: string;
+      note?: string;
+    }
+  ) => Promise<OrderTicket>;
+  onEscalateDiscrepancies?: (
+    ticketId: number,
+    params?: {
+      discrepancyIds?: number[];
+      actorName?: string;
+      note?: string;
+    }
+  ) => Promise<OrderTicket>;
+  onRescanDocuments?: (ticketId: number) => Promise<OrderTicket>;
   onOpenImportDefaults?: () => void;
 }
 
@@ -63,6 +88,47 @@ const DOC_SHORT_LABELS: Record<TicketDocType, string> = {
   grv: "GRV",
 };
 
+function formatDiscrepancyBadgeLabel(d: TicketDiscrepancy): string {
+  switch (d.discrepancyType) {
+    case "qty_shortfall":
+      return `Qty Short -${Math.max(0, (d.expectedQty ?? 0) - (d.actualQty ?? 0))}`;
+    case "missing_item":
+      return `Missing -${d.expectedQty ?? 0}`;
+    case "qty_overage":
+      return `Qty Over +${Math.max(0, (d.actualQty ?? 0) - (d.expectedQty ?? 0))}`;
+    case "unexpected_item":
+      return `Extra +${d.actualQty ?? 0}`;
+    case "price_increase":
+      return `Price +${(d.priceDiffPct ?? 0).toFixed(1)}%`;
+    case "price_decrease":
+      return `Price ${(d.priceDiffPct ?? 0).toFixed(1)}%`;
+  }
+}
+
+function formatDiscrepancyDetail(d: TicketDiscrepancy): string {
+  if (d.discrepancyType === "price_increase" || d.discrepancyType === "price_decrease") {
+    const exp = d.expectedUnitPrice !== null ? d.expectedUnitPrice.toFixed(2) : "—";
+    const act = d.actualUnitPrice !== null ? d.actualUnitPrice.toFixed(2) : "—";
+    const diff = d.priceDiff !== null ? `${d.priceDiff > 0 ? "+" : ""}${d.priceDiff.toFixed(2)}` : "";
+    const pct = d.priceDiffPct !== null ? ` (${d.priceDiffPct > 0 ? "+" : ""}${d.priceDiffPct.toFixed(1)}%)` : "";
+    return `PO ${exp} → Doc ${act} [${diff}${pct}]`;
+  }
+  if (d.discrepancyType === "unexpected_item") {
+    const act = d.actualQty ?? 0;
+    const p = d.actualUnitPrice !== null ? ` @ ${d.actualUnitPrice.toFixed(2)}` : "";
+    return `Doc Qty ${act} (+${act} extra)${p}`;
+  }
+  const exp = d.expectedQty ?? 0;
+  const act = d.actualQty ?? 0;
+  if (d.discrepancyType === "missing_item") {
+    return `PO Qty ${exp} → Doc Qty 0 (-${exp} under)`;
+  }
+  if (d.discrepancyType === "qty_shortfall") {
+    return `PO Qty ${exp} → Doc Qty ${act} (-${Math.max(0, exp - act)} under)`;
+  }
+  return `PO Qty ${exp} → Doc Qty ${act} (+${Math.max(0, act - exp)} over)`;
+}
+
 export function OrderDetailPage({
   mode,
   viewMode,
@@ -72,6 +138,9 @@ export function OrderDetailPage({
   onDeleteTicket,
   onResolveActionTicket,
   onReaddShortfall,
+  onAcknowledgeDiscrepancies,
+  onEscalateDiscrepancies,
+  onRescanDocuments,
   onOpenImportDefaults,
 }: OrderDetailPageProps) {
   const navigate = useNavigate();
@@ -92,6 +161,8 @@ export function OrderDetailPage({
   const [uploadIsRevision, setUploadIsRevision] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [ackActor, setAckActor] = useState("");
+  const [ackNote, setAckNote] = useState("");
 
   const loadDetail = useCallback(async () => {
     setLoading(true);
@@ -264,6 +335,20 @@ export function OrderDetailPage({
               {(ticket.supplierLinkCount ?? 0) > 0 && (
                 <Badge color="info">
                   {ticket.supplierLinkCount} Link Supplier SKU(s)
+                </Badge>
+              )}
+              {(ticket.unacknowledgedDiscrepancyCount ?? 0) > 0 ? (
+                <Badge color="failure">
+                  {ticket.unacknowledgedDiscrepancyCount} Unacknowledged Discrepancy(ies)
+                </Badge>
+              ) : ticket.hasDiscrepancies ? (
+                <Badge color="gray">Discrepancies Reviewed</Badge>
+              ) : null}
+              {isStandard && (ticket.deliverySummary?.undeliveredItemCount ?? 0) > 0 && (
+                <Badge color="warning">
+                  {ticket.deliverySummary?.undeliveredItemCount} Undelivered (
+                  {ticket.deliverySummary?.undeliveredUnitCount ?? 0} unit
+                  {(ticket.deliverySummary?.undeliveredUnitCount ?? 0) === 1 ? "" : "s"})
                 </Badge>
               )}
             </div>
@@ -516,6 +601,218 @@ export function OrderDetailPage({
           </div>
         )}
 
+        {/* Delivery & Sales Order Fulfillment Summary */}
+        {isStandard &&
+          ticket.deliverySummary &&
+          (ticket.deliverySummary.onSoNotBookedInCount > 0 ||
+            ticket.deliverySummary.dispatchedAwaitingCount > 0 ||
+            ticket.deliverySummary.backorderedCount > 0 ||
+            (ticket.deliverySummary.undeliveredItemCount ?? 0) > 0) && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-blue-50/70 p-2.5 text-xs text-blue-950 dark:border-blue-900/60 dark:bg-blue-950/25 dark:text-blue-200">
+              <span className="font-semibold">Sales Order &amp; Delivery Status:</span>
+              {(ticket.deliverySummary.undeliveredItemCount ?? 0) > 0 && (
+                <Badge color="warning" size="xs">
+                  {ticket.deliverySummary.undeliveredItemCount} Undelivered (
+                  {ticket.deliverySummary.undeliveredUnitCount ?? 0} unit
+                  {(ticket.deliverySummary.undeliveredUnitCount ?? 0) === 1 ? "" : "s"})
+                </Badge>
+              )}
+              {ticket.deliverySummary.bookedInCount > 0 && (
+                <Badge color="success" size="xs">
+                  {ticket.deliverySummary.bookedInCount} Booked In (GRV)
+                </Badge>
+              )}
+              {ticket.deliverySummary.onSoNotBookedInCount > 0 && (
+                <Badge color="indigo" size="xs">
+                  {ticket.deliverySummary.onSoNotBookedInCount} On Sales Order — Not Booked into GRV Yet
+                </Badge>
+              )}
+              {ticket.deliverySummary.dispatchedAwaitingCount > 0 && (
+                <Badge color="info" size="xs">
+                  {ticket.deliverySummary.dispatchedAwaitingCount} Dispatched — Not Delivered Yet
+                </Badge>
+              )}
+              {ticket.deliverySummary.backorderedCount > 0 && (
+                <Badge color="warning" size="xs">
+                  {ticket.deliverySummary.backorderedCount} Backordered on SO
+                </Badge>
+              )}
+              {ticket.deliverySummary.missingFromSoCount > 0 && (
+                <Badge color="failure" size="xs">
+                  {ticket.deliverySummary.missingFromSoCount} Missing from All SOs
+                </Badge>
+              )}
+            </div>
+          )}
+
+        {/* Discrepancy Summary Banner */}
+        {isStandard && (ticket.discrepancies?.length ?? 0) > 0 && (
+          <div
+            className={`mt-3 space-y-2.5 rounded-lg border p-3 text-xs ${
+              (ticket.unacknowledgedDiscrepancyCount ?? 0) > 0
+                ? "border-rose-300 bg-rose-50/70 dark:border-rose-900/70 dark:bg-rose-950/25"
+                : "border-gray-200 bg-gray-50/70 dark:border-neutral-800 dark:bg-neutral-900/50"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-gray-900 dark:text-neutral-100">
+                  Document Discrepancies ({ticket.discrepancies?.length ?? 0})
+                </span>
+                {(ticket.unacknowledgedDiscrepancyCount ?? 0) > 0 ? (
+                  <Badge color="failure" size="xs">
+                    {ticket.unacknowledgedDiscrepancyCount} pending review
+                  </Badge>
+                ) : (
+                  <Badge color="success" size="xs">
+                    All acknowledged
+                  </Badge>
+                )}
+              </div>
+
+              {(ticket.unacknowledgedDiscrepancyCount ?? 0) > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <TextInput
+                    sizing="sm"
+                    value={ackActor}
+                    onChange={(e) => setAckActor(e.target.value)}
+                    placeholder="Your name"
+                    className="w-28"
+                    disabled={busy}
+                  />
+                  <TextInput
+                    sizing="sm"
+                    value={ackNote}
+                    onChange={(e) => setAckNote(e.target.value)}
+                    placeholder="Review note (optional)"
+                    className="w-44"
+                    disabled={busy}
+                  />
+                  {onAcknowledgeDiscrepancies && (
+                    <Button
+                      size="xs"
+                      color="light"
+                      disabled={busy}
+                      onClick={() => {
+                        setBusy(true);
+                        void onAcknowledgeDiscrepancies(ticket.id, {
+                          acknowledgeAll: true,
+                          actorName: ackActor.trim() || undefined,
+                          note: ackNote.trim() || undefined,
+                        })
+                          .then((updated) => setTicket(updated))
+                          .catch((err) =>
+                            setError(err instanceof Error ? err.message : "Failed to acknowledge")
+                          )
+                          .finally(() => setBusy(false));
+                      }}
+                    >
+                      Acknowledge All
+                    </Button>
+                  )}
+                  {onEscalateDiscrepancies && (
+                    <Button
+                      size="xs"
+                      color="failure"
+                      disabled={busy}
+                      onClick={() => {
+                        setBusy(true);
+                        void onEscalateDiscrepancies(ticket.id, {
+                          actorName: ackActor.trim() || undefined,
+                          note: ackNote.trim() || undefined,
+                        })
+                          .then((updated) => setTicket(updated))
+                          .catch((err) =>
+                            setError(err instanceof Error ? err.message : "Failed to escalate")
+                          )
+                          .finally(() => setBusy(false));
+                      }}
+                    >
+                      Create Action Required Ticket
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              {(ticket.discrepancies ?? []).map((d) => (
+                <div
+                  key={d.id}
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 ${
+                    d.acknowledged
+                      ? "border-gray-200 bg-white/70 opacity-75 dark:border-neutral-800 dark:bg-neutral-950/60"
+                      : "border-rose-200 bg-white dark:border-rose-900/50 dark:bg-neutral-950"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge
+                      color={d.docType === "quote" ? "purple" : "indigo"}
+                      size="xs"
+                    >
+                      {d.docType === "quote" ? "Quote" : "Sales Order"}
+                    </Badge>
+                    <Badge
+                      color={
+                        d.discrepancyType === "price_decrease"
+                          ? "success"
+                          : d.discrepancyType === "qty_overage"
+                          ? "purple"
+                          : "failure"
+                      }
+                      size="xs"
+                    >
+                      {formatDiscrepancyBadgeLabel(d)}
+                    </Badge>
+                    <span className="font-mono font-semibold text-gray-900 dark:text-neutral-100">
+                      {d.rawSku || "—"}
+                    </span>
+                    <span className="max-w-[240px] truncate text-gray-600 dark:text-neutral-400">
+                      {d.description}
+                    </span>
+                    <span className="font-mono text-gray-800 dark:text-neutral-200">
+                      {formatDiscrepancyDetail(d)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {d.acknowledged ? (
+                      <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                        Acknowledged{d.acknowledgedBy ? ` by ${d.acknowledgedBy}` : ""}
+                        {d.acknowledgedNote ? ` — ${d.acknowledgedNote}` : ""}
+                      </span>
+                    ) : (
+                      onAcknowledgeDiscrepancies && (
+                        <Button
+                          size="xs"
+                          color="light"
+                          disabled={busy}
+                          onClick={() => {
+                            setBusy(true);
+                            void onAcknowledgeDiscrepancies(ticket.id, {
+                              discrepancyId: d.id,
+                              actorName: ackActor.trim() || undefined,
+                              note: ackNote.trim() || undefined,
+                            })
+                              .then((updated) => setTicket(updated))
+                              .catch((err) =>
+                                setError(
+                                  err instanceof Error ? err.message : "Failed to acknowledge"
+                                )
+                              )
+                              .finally(() => setBusy(false));
+                          }}
+                        >
+                          Acknowledge
+                        </Button>
+                      )
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Uploaded Documents Bar */}
         {ticket.documents.length > 0 && (() => {
           const quoteCount = ticket.documents.filter(
@@ -526,10 +823,41 @@ export function OrderDetailPage({
           ).length;
           return (
             <div className="mt-4 border-t border-gray-100 pt-3 dark:border-neutral-800">
-              <div className="mb-1.5 text-xs font-semibold uppercase text-gray-500 dark:text-neutral-400">
-                Supplier &amp; Order Documents ({ticket.documents.length})
-                {quoteCount > 1 && ` · ${quoteCount} Quotes`}
-                {salesOrderCount > 1 && ` · ${salesOrderCount} Sales Orders`}
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase text-gray-500 dark:text-neutral-400">
+                  Supplier &amp; Order Documents ({ticket.documents.length})
+                  {quoteCount > 1 && ` · ${quoteCount} Quotes`}
+                  {salesOrderCount > 1 && ` · ${salesOrderCount} Sales Orders`}
+                </span>
+                {isStandard &&
+                  onRescanDocuments &&
+                  ticket.documents.some(
+                    (d) =>
+                      d.docType === "quote" ||
+                      d.docType === "sales_order" ||
+                      d.docType === "grv"
+                  ) && (
+                    <Button
+                      size="xs"
+                      color="light"
+                      disabled={busy}
+                      onClick={() => {
+                        setBusy(true);
+                        void onRescanDocuments(ticket.id)
+                          .then((updated) => setTicket(updated))
+                          .catch((err) =>
+                            setError(
+                              err instanceof Error
+                                ? err.message
+                                : "Failed to re-scan documents"
+                            )
+                          )
+                          .finally(() => setBusy(false));
+                      }}
+                    >
+                      {busy ? "Scanning..." : "Re-scan Docs"}
+                    </Button>
+                  )}
               </div>
               <div className="flex flex-wrap gap-2">
                 {ticket.documents.map((doc) => {
@@ -592,6 +920,53 @@ export function OrderDetailPage({
           items={ticket.items ?? []}
           periodLabels={periodLabels}
         />
+      )}
+
+      {/* Unexpected / Extra Document Lines */}
+      {isStandard && (ticket.unexpectedLines?.length ?? 0) > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-white p-4 shadow-sm dark:border-amber-900/60 dark:bg-neutral-950">
+          <h2 className="mb-2 text-xs font-semibold uppercase text-amber-800 dark:text-amber-300">
+            Unexpected / Extra Document Lines ({ticket.unexpectedLines?.length ?? 0})
+          </h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-gray-200 text-[11px] uppercase text-gray-500 dark:border-neutral-800 dark:text-neutral-400">
+                <tr>
+                  <th className="px-2 py-1.5">Doc</th>
+                  <th className="px-2 py-1.5">SKU</th>
+                  <th className="px-2 py-1.5">Description</th>
+                  <th className="px-2 py-1.5 text-right">Qty</th>
+                  <th className="px-2 py-1.5 text-right">Unit Price</th>
+                  <th className="px-2 py-1.5 text-right">Line Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-neutral-900">
+                {(ticket.unexpectedLines ?? []).map((ul) => (
+                  <tr key={ul.id}>
+                    <td className="px-2 py-1.5">
+                      <Badge color={ul.docType === "quote" ? "purple" : "indigo"} size="xs">
+                        {ul.docType === "quote" ? "Quote" : "Sales Order"}
+                      </Badge>
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-1.5 font-mono font-semibold">
+                      {ul.rawSku}
+                    </td>
+                    <td className="px-2 py-1.5">{ul.description}</td>
+                    <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
+                      {ul.qty}
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
+                      {ul.unitPrice !== null ? ul.unitPrice.toFixed(2) : "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
+                      {ul.lineTotal !== null ? ul.lineTotal.toFixed(2) : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
 
       {/* Event Audit Log */}

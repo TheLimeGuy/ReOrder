@@ -2,8 +2,47 @@ import { useState } from "react";
 import { Badge } from "flowbite-react";
 import { Link } from "react-router-dom";
 import { formatNumber, getStockBadgeColor } from "../lib/stockViewHelpers";
-import { OrderTicketItem } from "../types/orders";
+import { OrderTicketItem, TicketDiscrepancy } from "../types/orders";
 import { ImageLightbox, LightboxItem } from "./ImageLightbox";
+
+function formatCardDiscrepancyBadge(d: TicketDiscrepancy): {
+  label: string;
+  className: string;
+} {
+  const prefix = d.docType === "quote" ? "Quote" : "SO";
+  switch (d.discrepancyType) {
+    case "price_increase":
+      return {
+        label: `${prefix} Price +${(d.priceDiffPct ?? 0).toFixed(1)}%`,
+        className: "bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300",
+      };
+    case "price_decrease":
+      return {
+        label: `${prefix} Price ${(d.priceDiffPct ?? 0).toFixed(1)}%`,
+        className: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300",
+      };
+    case "qty_shortfall":
+      return {
+        label: `${prefix} Short -${Math.max(0, (d.expectedQty ?? 0) - (d.actualQty ?? 0))}`,
+        className: "bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300",
+      };
+    case "qty_overage":
+      return {
+        label: `${prefix} Over +${Math.max(0, (d.actualQty ?? 0) - (d.expectedQty ?? 0))}`,
+        className: "bg-purple-100 text-purple-800 dark:bg-purple-950/70 dark:text-purple-300",
+      };
+    case "missing_item":
+      return {
+        label: `Missing on ${prefix} (-${d.expectedQty ?? 0})`,
+        className: "bg-red-100 text-red-800 dark:bg-red-950/70 dark:text-red-300",
+      };
+    default:
+      return {
+        label: `${prefix} Extra +${d.actualQty ?? 0}`,
+        className: "bg-indigo-100 text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300",
+      };
+  }
+}
 import { PendingOrderBadges } from "./PendingOrderBadges";
 import { ProductImage } from "./ProductImage";
 import { SalesComparisonChart } from "./SalesComparisonChart";
@@ -12,6 +51,47 @@ interface OrderItemsCardGridProps {
   items: OrderTicketItem[];
   periodLabels?: string[];
   showTicketBadge?: boolean;
+}
+
+function formatCardDeliveryBadge(item: OrderTicketItem): {
+  label: string;
+  className: string;
+} | null {
+  const sources = item.salesOrderSources ?? [];
+  const srcText =
+    sources.length > 0
+      ? sources
+          .map((s) => `SO #${s.sequenceNumber ?? s.documentId}${s.label ? ` (${s.label})` : ""}`)
+          .join(", ")
+      : "SO";
+  const pending = item.pendingDeliveryQty ?? 0;
+
+  switch (item.deliveryStatus) {
+    case "on_so_not_booked_in":
+      return {
+        label: `On ${srcText} — Not booked into GRV yet (${pending} pending)`,
+        className: "bg-sky-100 text-sky-900 dark:bg-sky-950/70 dark:text-sky-300",
+      };
+    case "dispatched_awaiting_delivery":
+      return {
+        label: `Dispatched (${srcText}) — Not delivered yet (${pending})`,
+        className: "bg-indigo-100 text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300",
+      };
+    case "backordered": {
+      const bo = sources.find((s) => s.backorderNote)?.backorderNote;
+      return {
+        label: `On ${srcText} — ${bo || "Backordered"} (${pending} pending)`,
+        className: "bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300",
+      };
+    }
+    case "booked_in":
+      return {
+        label: "Booked In (GRV)",
+        className: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300",
+      };
+    default:
+      return null;
+  }
 }
 
 export function OrderItemsCardGrid({
@@ -32,11 +112,13 @@ export function OrderItemsCardGrid({
   return (
     <>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {items.map((item) => (
+        {items.map((item) => {
+          const hasActiveDiscrepancy = (item.discrepancies ?? []).some((d) => !d.acknowledged);
+          return (
           <div
             key={item.id}
             className={`flex flex-col rounded-xl border bg-white shadow-sm dark:bg-neutral-950 ${
-              item.qtyLoweredByQuote
+              item.qtyLoweredByQuote || hasActiveDiscrepancy
                 ? "border-rose-400 ring-1 ring-rose-400 dark:border-rose-700"
                 : "border-gray-200 dark:border-neutral-800"
             }`}
@@ -125,6 +207,38 @@ export function OrderItemsCardGrid({
                 compact
               />
 
+              {(item.discrepancies?.length ?? 0) > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {(item.discrepancies ?? []).map((d) => {
+                    const badge = formatCardDiscrepancyBadge(d);
+                    return (
+                      <span
+                        key={d.id}
+                        className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${badge.className} ${
+                          d.acknowledged ? "opacity-55" : ""
+                        }`}
+                      >
+                        {badge.label}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+
+              {(() => {
+                const deliv = formatCardDeliveryBadge(item);
+                if (!deliv) return null;
+                return (
+                  <div className="flex flex-wrap gap-1">
+                    <span
+                      className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${deliv.className}`}
+                    >
+                      {deliv.label}
+                    </span>
+                  </div>
+                );
+              })()}
+
               {item.shortfallReason && (
                 <div className="rounded bg-rose-50 px-2 py-1 text-[11px] font-medium text-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
                   Shortfall ({item.shortfallQty}): {item.shortfallReason}
@@ -164,6 +278,31 @@ export function OrderItemsCardGrid({
                 </div>
               </div>
 
+              {(item.quotedQty !== null ||
+                (item.salesOrderQty !== null && item.salesOrderQty !== undefined) ||
+                (item.quotedUnitPrice !== null && item.quotedUnitPrice !== undefined) ||
+                (item.salesOrderUnitPrice !== null && item.salesOrderUnitPrice !== undefined)) && (
+                <div className="flex flex-wrap justify-between gap-2 rounded border border-gray-100 bg-gray-50/60 px-2 py-1 text-[10px] font-mono text-gray-600 dark:border-neutral-800 dark:bg-neutral-900/40 dark:text-neutral-300">
+                  {item.quotedQty !== null && (
+                    <span>
+                      Q: {item.quotedQty}
+                      {item.quotedUnitPrice !== null && item.quotedUnitPrice !== undefined
+                        ? ` @ ${item.quotedUnitPrice.toFixed(2)}`
+                        : ""}
+                    </span>
+                  )}
+                  {item.salesOrderQty !== null && item.salesOrderQty !== undefined && (
+                    <span>
+                      SO: {item.salesOrderQty}
+                      {item.salesOrderUnitPrice !== null &&
+                      item.salesOrderUnitPrice !== undefined
+                        ? ` @ ${item.salesOrderUnitPrice.toFixed(2)}`
+                        : ""}
+                    </span>
+                  )}
+                </div>
+              )}
+
               <div className="mt-auto flex items-center justify-between gap-2 rounded-lg border border-gray-100 bg-gray-50/70 px-2.5 py-1.5 dark:border-neutral-800 dark:bg-black/60">
                 <span className="text-[11px] font-medium text-gray-500">Sales</span>
                 <SalesComparisonChart
@@ -175,7 +314,8 @@ export function OrderItemsCardGrid({
               </div>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       <ImageLightbox

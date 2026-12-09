@@ -17,11 +17,18 @@ from sqlalchemy.orm import Session, selectinload
 
 import app.db as db_module
 from app.description_matcher import load_dictionary
+from app.doc_parser import (
+    evaluate_item_discrepancies,
+    match_lines_to_ticket_items,
+    parse_document_lines,
+)
 from app.models import (
     CartItem,
     OrderTicket,
     OrderTicketItem,
+    TicketDiscrepancy,
     TicketDocument,
+    TicketDocumentLine,
     TicketEvent,
 )
 from app.reorder import _normalize_supplier_for_export, _sanitize_supplier_filename, export_reorder_csv
@@ -250,6 +257,55 @@ def _serialize_event(ev: TicketEvent) -> dict[str, Any]:
     }
 
 
+def _serialize_document_line(line: TicketDocumentLine) -> dict[str, Any]:
+    return {
+        "id": line.id,
+        "ticketId": line.ticket_id,
+        "documentId": line.document_id,
+        "ticketItemId": line.ticket_item_id,
+        "docType": line.doc_type,
+        "rawSku": line.raw_sku,
+        "description": line.description,
+        "qty": line.qty,
+        "unitPrice": round(float(line.unit_price), 2) if line.unit_price is not None else None,
+        "lineTotal": round(float(line.line_total), 2) if line.line_total is not None else None,
+        "isUnexpected": line.is_unexpected,
+        "matchMethod": line.match_method,
+        "parseConfidence": line.parse_confidence,
+        "createdAt": _iso(line.created_at),
+    }
+
+
+def _serialize_discrepancy(d: TicketDiscrepancy) -> dict[str, Any]:
+    return {
+        "id": d.id,
+        "ticketId": d.ticket_id,
+        "ticketItemId": d.ticket_item_id,
+        "documentId": d.document_id,
+        "docType": d.doc_type,
+        "discrepancyType": d.discrepancy_type,
+        "rawSku": d.raw_sku,
+        "description": d.description,
+        "expectedQty": d.expected_qty,
+        "actualQty": d.actual_qty,
+        "expectedUnitPrice": (
+            round(float(d.expected_unit_price), 2) if d.expected_unit_price is not None else None
+        ),
+        "actualUnitPrice": (
+            round(float(d.actual_unit_price), 2) if d.actual_unit_price is not None else None
+        ),
+        "priceDiff": round(float(d.price_diff), 2) if d.price_diff is not None else None,
+        "priceDiffPct": round(float(d.price_diff_pct), 2) if d.price_diff_pct is not None else None,
+        "note": d.note,
+        "acknowledged": d.acknowledged,
+        "acknowledgedBy": d.acknowledged_by,
+        "acknowledgedNote": d.acknowledged_note,
+        "acknowledgedAt": _iso(d.acknowledged_at),
+        "createdAt": _iso(d.created_at),
+        "updatedAt": _iso(d.updated_at),
+    }
+
+
 def _serialize_ticket_item(
     item: OrderTicketItem,
     ticket: OrderTicket,
@@ -325,8 +381,23 @@ def _serialize_ticket_item(
         "originalOrderedQty": item.original_ordered_qty,
         "currentQty": item.current_qty,
         "quotedQty": item.quoted_qty,
+        "salesOrderQty": item.sales_order_qty,
         "receivedQty": item.received_qty,
+        "quotedUnitPrice": (
+            round(float(item.quoted_unit_price), 2) if item.quoted_unit_price is not None else None
+        ),
+        "salesOrderUnitPrice": (
+            round(float(item.sales_order_unit_price), 2)
+            if item.sales_order_unit_price is not None
+            else None
+        ),
         "qtyLoweredByQuote": item.qty_lowered_by_quote,
+        "discrepancies": [
+            _serialize_discrepancy(d)
+            for d in (getattr(ticket, "discrepancies", None) or [])
+            if d.ticket_item_id == item.id
+        ],
+        **_compute_item_delivery_info(item, ticket),
         "calculatedRecommendedQty": item.calculated_recommended_qty,
         "isOverRecommended": (not item.is_new_item) and (item.current_qty > item.calculated_recommended_qty),
         "doubleOrderConfirmed": item.double_order_confirmed,
@@ -336,6 +407,83 @@ def _serialize_ticket_item(
         "shortfallReason": item.shortfall_reason,
         "shortfallQty": item.shortfall_qty,
         "duplicateTickets": refs,
+    }
+
+
+def _extract_doc_short_ref(filename: str) -> str | None:
+    m = re.search(r"(\d{6,10})", filename or "")
+    return m.group(1) if m else None
+
+
+def _compute_item_delivery_info(item: OrderTicketItem, ticket: OrderTicket) -> dict[str, Any]:
+    docs = list(getattr(ticket, "documents", None) or [])
+    doc_lines = list(getattr(ticket, "document_lines", None) or [])
+
+    active_so_docs = _active_docs_for_type(docs, "sales_order")
+    active_so_by_id = {d.id: d for d in active_so_docs}
+    so_seq_by_id: dict[int, int] = {d.id: idx + 1 for idx, d in enumerate(active_so_docs)}
+
+    active_grv_docs = _active_docs_for_type(docs, "grv")
+    active_grv_ids = {d.id for d in active_grv_docs}
+    has_grv_doc = len(active_grv_docs) > 0
+
+    so_sources: list[dict[str, Any]] = []
+    so_lines_exist = False
+    grv_lines_exist = False
+    grv_line_qty = 0
+
+    for ln in doc_lines:
+        if ln.doc_type == "sales_order" and ln.document_id in active_so_by_id:
+            so_lines_exist = True
+            if ln.ticket_item_id == item.id and ln.qty > 0:
+                d = active_so_by_id[ln.document_id]
+                bo_note = d.notes if (d.notes and "backorder" in d.notes.lower()) else None
+                so_sources.append(
+                    {
+                        "documentId": d.id,
+                        "sequenceNumber": so_seq_by_id.get(d.id),
+                        "label": d.label or _extract_doc_short_ref(d.original_filename),
+                        "filename": d.original_filename,
+                        "qty": ln.qty,
+                        "backorderNote": bo_note,
+                    }
+                )
+        elif ln.doc_type == "grv" and ln.document_id in active_grv_ids:
+            grv_lines_exist = True
+            if ln.ticket_item_id == item.id:
+                grv_line_qty += max(0, ln.qty)
+
+    effective_grv_qty = (
+        grv_line_qty
+        if grv_lines_exist
+        else (item.received_qty if (has_grv_doc and item.received_qty is not None) else 0)
+    )
+    so_qty = item.sales_order_qty
+    pending_delivery_qty = (
+        max(0, (so_qty or 0) - effective_grv_qty) if so_qty is not None else 0
+    )
+
+    delivery_status: str | None = None
+    if so_qty is not None or grv_lines_exist:
+        if grv_lines_exist and effective_grv_qty >= item.original_ordered_qty:
+            delivery_status = "booked_in"
+        elif (so_qty or 0) > 0:
+            if any(s.get("backorderNote") for s in so_sources) and effective_grv_qty < (so_qty or 0):
+                delivery_status = "backordered"
+            elif has_grv_doc and effective_grv_qty < (so_qty or 0):
+                delivery_status = "on_so_not_booked_in"
+            elif not has_grv_doc:
+                delivery_status = "dispatched_awaiting_delivery"
+            else:
+                delivery_status = "booked_in"
+        elif so_lines_exist and (so_qty or 0) == 0:
+            delivery_status = "missing_from_so"
+
+    return {
+        "salesOrderSources": so_sources,
+        "grvQty": effective_grv_qty if (grv_lines_exist or has_grv_doc) else None,
+        "pendingDeliveryQty": pending_delivery_qty,
+        "deliveryStatus": delivery_status,
     }
 
 
@@ -398,6 +546,39 @@ def _serialize_ticket(
             non_rev_counts[d.doc_type] = non_rev_counts.get(d.doc_type, 0) + 1
             seq_by_id[d.id] = non_rev_counts[d.doc_type]
 
+    discrepancies_list = [_serialize_discrepancy(d) for d in (getattr(ticket, "discrepancies", None) or [])]
+    unacked_count = sum(1 for d in discrepancies_list if not d["acknowledged"])
+
+    active_doc_ids: set[int] = set()
+    for dt in ("quote", "sales_order"):
+        for d in _active_docs_for_type(ticket.documents, dt):
+            active_doc_ids.add(d.id)
+    unexpected_lines = [
+        _serialize_document_line(ln)
+        for ln in (getattr(ticket, "document_lines", None) or [])
+        if ln.is_unexpected and (not active_doc_ids or ln.document_id in active_doc_ids)
+    ]
+
+    undelivered_statuses = {
+        "on_so_not_booked_in",
+        "dispatched_awaiting_delivery",
+        "backordered",
+        "missing_from_so",
+    }
+    undelivered_items = [it for it in items if it.get("deliveryStatus") in undelivered_statuses]
+    delivery_summary = {
+        "bookedInCount": sum(1 for it in items if it.get("deliveryStatus") == "booked_in"),
+        "onSoNotBookedInCount": sum(1 for it in items if it.get("deliveryStatus") == "on_so_not_booked_in"),
+        "dispatchedAwaitingCount": sum(1 for it in items if it.get("deliveryStatus") == "dispatched_awaiting_delivery"),
+        "backorderedCount": sum(1 for it in items if it.get("deliveryStatus") == "backordered"),
+        "missingFromSoCount": sum(1 for it in items if it.get("deliveryStatus") == "missing_from_so"),
+        "undeliveredItemCount": len(undelivered_items),
+        "undeliveredUnitCount": sum(
+            max(0, int(it.get("originalOrderedQty") or 0) - int(it.get("grvQty") or 0))
+            for it in undelivered_items
+        ),
+    }
+
     payload: dict[str, Any] = {
         "id": ticket.id,
         "ticketNumber": ticket.ticket_number,
@@ -421,6 +602,9 @@ def _serialize_ticket(
         "newItemCount": new_item_count,
         "hasNewItems": new_item_count > 0,
         "supplierLinkCount": supplier_link_count,
+        "hasDiscrepancies": len(discrepancies_list) > 0,
+        "unacknowledgedDiscrepancyCount": unacked_count,
+        "deliverySummary": delivery_summary,
         "documents": [_serialize_document(d, seq_by_id.get(d.id)) for d in ticket.documents],
         "createdAt": _iso(ticket.created_at),
         "updatedAt": _iso(ticket.updated_at),
@@ -429,6 +613,8 @@ def _serialize_ticket(
     if include_details:
         payload["items"] = items
         payload["events"] = [_serialize_event(ev) for ev in ticket.events]
+        payload["discrepancies"] = discrepancies_list
+        payload["unexpectedLines"] = unexpected_lines
     return payload
 
 
@@ -1142,6 +1328,333 @@ def _sanitize_upload_filename(name: str) -> str:
     return cleaned or "document.bin"
 
 
+def _active_docs_for_type(documents: list[TicketDocument], doc_type: str) -> list[TicketDocument]:
+    """Return active documents for doc_type (from latest revision onward, or all non-revision docs)."""
+    docs = [d for d in documents if d.doc_type == doc_type]
+    if not docs:
+        return []
+    ordered = sorted(
+        docs,
+        key=lambda d: (
+            d.uploaded_at.replace(tzinfo=timezone.utc)
+            if d.uploaded_at and d.uploaded_at.tzinfo is None
+            else (d.uploaded_at or datetime.min.replace(tzinfo=timezone.utc)),
+            d.id,
+        ),
+    )
+    last_rev_idx = -1
+    for idx, d in enumerate(ordered):
+        if d.is_revision:
+            last_rev_idx = idx
+    if last_rev_idx >= 0:
+        return ordered[last_rev_idx:]
+    return [d for d in ordered if not d.is_revision]
+
+
+def _recompute_doc_type_aggregates_and_discrepancies(
+    db: Session,
+    ticket: OrderTicket,
+    doc_type: str,
+    mode: str,
+) -> None:
+    """Aggregate active TicketDocumentLines for doc_type and rebuild TicketDiscrepancy rows."""
+    if doc_type not in ("quote", "sales_order"):
+        return
+
+    active_docs = _active_docs_for_type(ticket.documents, doc_type)
+    active_doc_ids = {d.id for d in active_docs}
+    latest_doc_id = active_docs[-1].id if active_docs else None
+
+    active_lines = [
+        ln
+        for ln in (ticket.document_lines or [])
+        if ln.doc_type == doc_type and ln.document_id in active_doc_ids
+    ]
+
+    # Aggregate qty and weighted-average unit price per ticket_item_id
+    item_qty_sum: dict[int, int] = {}
+    item_price_num: dict[int, float] = {}
+    item_price_den: dict[int, int] = {}
+    unexpected_lines: list[TicketDocumentLine] = []
+
+    for ln in active_lines:
+        if ln.is_unexpected or ln.ticket_item_id is None:
+            unexpected_lines.append(ln)
+            continue
+        tid = ln.ticket_item_id
+        item_qty_sum[tid] = item_qty_sum.get(tid, 0) + max(0, ln.qty)
+        if ln.unit_price is not None and ln.qty > 0:
+            item_price_num[tid] = item_price_num.get(tid, 0.0) + (float(ln.unit_price) * ln.qty)
+            item_price_den[tid] = item_price_den.get(tid, 0) + ln.qty
+        elif ln.unit_price is not None and tid not in item_price_num:
+            item_price_num[tid] = float(ln.unit_price)
+            item_price_den[tid] = 1
+
+    # Update item-level aggregated fields when lines exist
+    if active_lines:
+        for item in ticket.items:
+            agg_qty = item_qty_sum.get(item.id, 0) if item.id in item_qty_sum else (0 if active_lines else None)
+            agg_price = (
+                round(item_price_num[item.id] / item_price_den[item.id], 2)
+                if item.id in item_price_den and item_price_den[item.id] > 0
+                else None
+            )
+            if doc_type == "quote":
+                item.quoted_qty = agg_qty
+                item.quoted_unit_price = agg_price
+            else:
+                item.sales_order_qty = agg_qty
+                item.sales_order_unit_price = agg_price
+
+    # Snapshot existing acknowledgement state keyed by (discrepancy_type, ticket_item_id, raw_sku, actual_qty, actual_unit_price)
+    prev_ack_map: dict[tuple[Any, ...], tuple[str | None, str | None, datetime | None]] = {}
+    for d in list(ticket.discrepancies or []):
+        if d.doc_type == doc_type:
+            if d.acknowledged:
+                key = (
+                    d.discrepancy_type,
+                    d.ticket_item_id,
+                    d.raw_sku,
+                    d.actual_qty,
+                    round(d.actual_unit_price, 2) if d.actual_unit_price is not None else None,
+                )
+                prev_ack_map[key] = (d.acknowledged_by, d.acknowledged_note, d.acknowledged_at)
+            db.delete(d)
+    db.flush()
+
+    is_partial = mode == "accumulate"
+
+    for item in ticket.items:
+        doc_qty = item.quoted_qty if doc_type == "quote" else item.sales_order_qty
+        doc_price = item.quoted_unit_price if doc_type == "quote" else item.sales_order_unit_price
+        if doc_qty is None and doc_price is None:
+            continue
+        po_qty = item.original_ordered_qty
+        descs = evaluate_item_discrepancies(
+            po_qty=po_qty,
+            po_unit_price=float(item.unit_price),
+            doc_qty=doc_qty,
+            doc_unit_price=doc_price,
+            is_partial=is_partial,
+        )
+        for desc in descs:
+            ack_key = (
+                desc["discrepancyType"],
+                item.id,
+                item.sku,
+                desc["actualQty"],
+                desc["actualUnitPrice"],
+            )
+            ack_info = prev_ack_map.get(ack_key)
+            db.add(
+                TicketDiscrepancy(
+                    ticket_id=ticket.id,
+                    ticket_item_id=item.id,
+                    document_id=latest_doc_id,
+                    doc_type=doc_type,
+                    discrepancy_type=desc["discrepancyType"],
+                    raw_sku=item.sku,
+                    description=item.description,
+                    expected_qty=desc["expectedQty"],
+                    actual_qty=desc["actualQty"],
+                    expected_unit_price=desc["expectedUnitPrice"],
+                    actual_unit_price=desc["actualUnitPrice"],
+                    price_diff=desc["priceDiff"],
+                    price_diff_pct=desc["priceDiffPct"],
+                    note=item.shortfall_reason if desc["discrepancyType"] in ("qty_shortfall", "missing_item") else None,
+                    acknowledged=ack_info is not None,
+                    acknowledged_by=ack_info[0] if ack_info else None,
+                    acknowledged_note=ack_info[1] if ack_info else None,
+                    acknowledged_at=ack_info[2] if ack_info else None,
+                )
+            )
+
+    for uline in unexpected_lines:
+        u_price = round(float(uline.unit_price), 2) if uline.unit_price is not None else None
+        ack_key = (
+            "unexpected_item",
+            None,
+            uline.raw_sku,
+            uline.qty,
+            u_price,
+        )
+        ack_info = prev_ack_map.get(ack_key)
+        db.add(
+            TicketDiscrepancy(
+                ticket_id=ticket.id,
+                ticket_item_id=None,
+                document_id=uline.document_id,
+                doc_type=doc_type,
+                discrepancy_type="unexpected_item",
+                raw_sku=uline.raw_sku,
+                description=uline.description,
+                expected_qty=0,
+                actual_qty=uline.qty,
+                expected_unit_price=None,
+                actual_unit_price=u_price,
+                price_diff=None,
+                price_diff_pct=None,
+                acknowledged=ack_info is not None,
+                acknowledged_by=ack_info[0] if ack_info else None,
+                acknowledged_note=ack_info[1] if ack_info else None,
+                acknowledged_at=ack_info[2] if ack_info else None,
+            )
+        )
+
+
+def preview_ticket_document_parse(
+    db: Session,
+    ticket_id: int,
+    uploads: list[tuple[str, str | None, bytes]],
+    doc_type: str,
+    is_revision: bool = False,
+    reconciliation_mode: str = "replace",
+) -> dict[str, Any]:
+    if doc_type not in ("quote", "sales_order"):
+        raise HTTPException(
+            status_code=400,
+            detail="Document line preview is only supported for Quotes and Sales Orders",
+        )
+    mode = (reconciliation_mode or "replace").strip().lower()
+    if mode not in ("replace", "accumulate", "finalize"):
+        raise HTTPException(status_code=400, detail=f"Invalid reconciliation_mode '{reconciliation_mode}'")
+
+    ticket = db.scalar(
+        select(OrderTicket)
+        .options(
+            selectinload(OrderTicket.items),
+            selectinload(OrderTicket.documents),
+            selectinload(OrderTicket.document_lines),
+        )
+        .where(OrderTicket.id == ticket_id)
+    )
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Order ticket not found")
+
+    dict_cfg = load_dictionary()
+    file_summaries: list[dict[str, Any]] = []
+    all_extracted: list[dict[str, Any]] = []
+
+    for fname, ctype, raw_bytes in uploads:
+        res = parse_document_lines(raw_bytes, fname, ctype)
+        file_summaries.append(
+            {
+                "filename": res["filename"],
+                "parseStatus": res["parseStatus"],
+                "detectedLayout": res["detectedLayout"],
+                "lineCount": len(res["lines"]),
+                "warnings": res["warnings"],
+            }
+        )
+        all_extracted.extend(res["lines"])
+
+    matched_lines, unmatched_lines = match_lines_to_ticket_items(
+        all_extracted, ticket.items, dict_config=dict_cfg
+    )
+
+    # Aggregate matched lines per ticket item across all uploaded files
+    batch_qty: dict[int, int] = {}
+    batch_price_num: dict[int, float] = {}
+    batch_price_den: dict[int, int] = {}
+    batch_sources: dict[int, list[str]] = {}
+    for ml in matched_lines:
+        mid = int(ml["matchedItemId"])
+        q = max(0, int(ml.get("qty") or 0))
+        batch_qty[mid] = batch_qty.get(mid, 0) + q
+        up = ml.get("unitPrice")
+        if up is not None:
+            if q > 0:
+                batch_price_num[mid] = batch_price_num.get(mid, 0.0) + (float(up) * q)
+                batch_price_den[mid] = batch_price_den.get(mid, 0) + q
+            elif mid not in batch_price_num:
+                batch_price_num[mid] = float(up)
+                batch_price_den[mid] = 1
+        src = str(ml.get("sourceFilename") or "")
+        if src and src not in batch_sources.setdefault(mid, []):
+            batch_sources[mid].append(src)
+
+    any_parsed = any(fs["parseStatus"] == "parsed" for fs in file_summaries)
+    is_partial = mode == "accumulate" and not is_revision
+
+    matched_items_out: list[dict[str, Any]] = []
+    summary_counts = {
+        "qtyShortfall": 0,
+        "qtyOverage": 0,
+        "priceIncrease": 0,
+        "priceDecrease": 0,
+        "missingItem": 0,
+        "unexpectedItem": sum(1 for u in unmatched_lines if not u.get("isFreight")),
+    }
+
+    for item in ticket.items:
+        prior_qty = 0
+        if not is_revision and mode in ("accumulate", "finalize"):
+            prior_qty = (item.quoted_qty if doc_type == "quote" else item.sales_order_qty) or 0
+
+        if item.id in batch_qty:
+            parsed_qty: int | None = batch_qty[item.id]
+        elif any_parsed:
+            parsed_qty = 0
+        else:
+            parsed_qty = None
+
+        parsed_unit_price = (
+            round(batch_price_num[item.id] / batch_price_den[item.id], 2)
+            if item.id in batch_price_den and batch_price_den[item.id] > 0
+            else None
+        )
+
+        effective_total_qty = (
+            (prior_qty + parsed_qty) if parsed_qty is not None else None
+        )
+        descs = evaluate_item_discrepancies(
+            po_qty=item.original_ordered_qty,
+            po_unit_price=float(item.unit_price),
+            doc_qty=effective_total_qty,
+            doc_unit_price=parsed_unit_price,
+            is_partial=is_partial,
+        )
+        for d in descs:
+            dt = d["discrepancyType"]
+            if dt == "qty_shortfall":
+                summary_counts["qtyShortfall"] += 1
+            elif dt == "qty_overage":
+                summary_counts["qtyOverage"] += 1
+            elif dt == "price_increase":
+                summary_counts["priceIncrease"] += 1
+            elif dt == "price_decrease":
+                summary_counts["priceDecrease"] += 1
+            elif dt == "missing_item":
+                summary_counts["missingItem"] += 1
+
+        matched_items_out.append(
+            {
+                "itemId": item.id,
+                "sku": item.sku,
+                "description": item.description,
+                "poQty": item.original_ordered_qty,
+                "currentQty": item.current_qty,
+                "priorDocQty": prior_qty,
+                "poUnitPrice": round(float(item.unit_price), 2),
+                "parsedQty": parsed_qty,
+                "parsedUnitPrice": parsed_unit_price,
+                "sourceFilenames": batch_sources.get(item.id, []),
+                "discrepancies": descs,
+            }
+        )
+
+    summary_counts["totalDiscrepancies"] = sum(summary_counts.values())
+    return {
+        "ticketId": ticket.id,
+        "docType": doc_type,
+        "reconciliationMode": mode,
+        "files": file_summaries,
+        "matchedItems": matched_items_out,
+        "unmatchedLines": unmatched_lines,
+        "summary": summary_counts,
+    }
+
+
 def upload_ticket_document(
     db: Session,
     ticket_id: int,
@@ -1156,6 +1669,7 @@ def upload_ticket_document(
     po_number: str | None = None,
     reconciliation: list[dict[str, Any]] | None = None,
     reconciliation_mode: str = "replace",
+    unexpected_lines: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     return upload_ticket_documents(
         db=db,
@@ -1168,6 +1682,7 @@ def upload_ticket_document(
         po_number=po_number,
         reconciliation=reconciliation,
         reconciliation_mode=reconciliation_mode,
+        unexpected_lines=unexpected_lines,
     )
 
 
@@ -1182,6 +1697,7 @@ def upload_ticket_documents(
     po_number: str | None = None,
     reconciliation: list[dict[str, Any]] | None = None,
     reconciliation_mode: str = "replace",
+    unexpected_lines: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     if doc_type not in VALID_DOC_TYPES:
         raise HTTPException(status_code=400, detail=f"Invalid document type '{doc_type}'")
@@ -1204,6 +1720,8 @@ def upload_ticket_documents(
         .options(
             selectinload(OrderTicket.items),
             selectinload(OrderTicket.documents),
+            selectinload(OrderTicket.document_lines),
+            selectinload(OrderTicket.discrepancies),
         )
         .where(OrderTicket.id == ticket_id)
     )
@@ -1296,52 +1814,132 @@ def upload_ticket_documents(
     # Validate reconciliation before writing files to disk
     items_by_id = {it.id: it for it in ticket.items}
     shortfall_entries: list[tuple[OrderTicketItem, int, str]] = []
+    pending_doc_lines: list[dict[str, Any]] = []
 
-    if doc_type == "quote" and reconciliation:
+    if doc_type in ("quote", "sales_order") and reconciliation:
+        qty_field = "quotedQty" if doc_type == "quote" else "salesOrderQty"
         for entry in reconciliation:
             item_id = int(entry.get("itemId", 0))
             item = items_by_id.get(item_id)
             if not item:
                 continue
-            if mode == "replace":
-                quoted_qty = int(entry.get("quotedQty", item.current_qty))
-                if quoted_qty < 0:
-                    raise HTTPException(status_code=400, detail="Quoted quantity cannot be negative")
-                if quoted_qty > item.current_qty:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Quote quantity for {item.sku} ({quoted_qty}) cannot exceed current quantity ({item.current_qty})",
-                    )
-                if quoted_qty < item.current_qty:
-                    diff = item.current_qty - quoted_qty
-                    reason = str(entry.get("reason") or "Lower quantity on supplier quote").strip()
-                    item.quoted_qty = quoted_qty
-                    item.current_qty = quoted_qty
-                    item.qty_lowered_by_quote = True
-                    item.shortfall_qty = (item.shortfall_qty or 0) + diff
-                    item.shortfall_reason = reason
-                    shortfall_entries.append((item, diff, reason))
+
+            raw_qty = entry.get(qty_field)
+            if raw_qty is None:
+                raw_qty = entry.get("docQty")
+            if raw_qty is None:
+                raw_qty = item.current_qty if mode == "replace" else 0
+            doc_qty = int(raw_qty)
+            if doc_qty < 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{'Quoted' if doc_type == 'quote' else 'Sales Order'} quantity cannot be negative",
+                )
+
+            raw_price = entry.get("unitPrice")
+            doc_unit_price = round(float(raw_price), 2) if raw_price is not None and raw_price != "" else None
+            raw_total = entry.get("lineTotal")
+            doc_line_total = (
+                round(float(raw_total), 2)
+                if raw_total is not None and raw_total != ""
+                else (round(doc_qty * doc_unit_price, 2) if doc_unit_price is not None else None)
+            )
+            pending_doc_lines.append(
+                {
+                    "ticket_item_id": item.id,
+                    "raw_sku": item.sku,
+                    "description": item.description,
+                    "qty": doc_qty,
+                    "unit_price": doc_unit_price,
+                    "line_total": doc_line_total,
+                    "is_unexpected": False,
+                    "match_method": str(entry.get("matchMethod") or "exact"),
+                    "parse_confidence": entry.get("parseConfidence"),
+                    "source_filename": entry.get("sourceFilename"),
+                }
+            )
+
+            if doc_type == "quote":
+                if mode == "replace":
+                    if doc_qty < item.current_qty:
+                        diff = item.current_qty - doc_qty
+                        reason = str(entry.get("reason") or "Lower quantity on supplier quote").strip()
+                        item.quoted_qty = doc_qty
+                        item.current_qty = doc_qty
+                        item.qty_lowered_by_quote = True
+                        item.shortfall_qty = (item.shortfall_qty or 0) + diff
+                        item.shortfall_reason = reason
+                        shortfall_entries.append((item, diff, reason))
+                    else:
+                        item.quoted_qty = doc_qty
+                    if doc_unit_price is not None:
+                        item.quoted_unit_price = doc_unit_price
                 else:
-                    item.quoted_qty = quoted_qty
+                    prior = 0 if is_revision else (item.quoted_qty or 0)
+                    new_total = prior + doc_qty
+                    item.quoted_qty = new_total
+                    if doc_unit_price is not None:
+                        item.quoted_unit_price = doc_unit_price
+                    if mode == "finalize" and new_total < item.current_qty:
+                        diff = item.current_qty - new_total
+                        reason = str(entry.get("reason") or "Lower quantity on supplier quote").strip()
+                        item.current_qty = new_total
+                        item.qty_lowered_by_quote = True
+                        item.shortfall_qty = (item.shortfall_qty or 0) + diff
+                        item.shortfall_reason = reason
+                        shortfall_entries.append((item, diff, reason))
             else:
-                added_qty = int(entry.get("quotedQty", 0))
-                if added_qty < 0:
-                    raise HTTPException(status_code=400, detail="Quoted quantity cannot be negative")
-                new_total = (item.quoted_qty or 0) + added_qty
-                if new_total > item.current_qty:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Combined quoted quantity for {item.sku} ({new_total}) cannot exceed current quantity ({item.current_qty})",
-                    )
-                item.quoted_qty = new_total
-                if mode == "finalize" and new_total < item.current_qty:
-                    diff = item.current_qty - new_total
-                    reason = str(entry.get("reason") or "Lower quantity on supplier quote").strip()
-                    item.current_qty = new_total
-                    item.qty_lowered_by_quote = True
-                    item.shortfall_qty = (item.shortfall_qty or 0) + diff
-                    item.shortfall_reason = reason
-                    shortfall_entries.append((item, diff, reason))
+                # sales_order
+                if mode == "replace":
+                    item.sales_order_qty = doc_qty
+                    if doc_unit_price is not None:
+                        item.sales_order_unit_price = doc_unit_price
+                    if doc_qty < item.current_qty:
+                        diff = item.current_qty - doc_qty
+                        reason = str(entry.get("reason") or "Lower quantity on sales order").strip()
+                        shortfall_entries.append((item, diff, reason))
+                else:
+                    prior = 0 if is_revision else (item.sales_order_qty or 0)
+                    new_total = prior + doc_qty
+                    item.sales_order_qty = new_total
+                    if doc_unit_price is not None:
+                        item.sales_order_unit_price = doc_unit_price
+                    if mode == "finalize" and new_total < item.current_qty:
+                        diff = item.current_qty - new_total
+                        reason = str(entry.get("reason") or "Lower quantity on sales order").strip()
+                        shortfall_entries.append((item, diff, reason))
+
+    if doc_type in ("quote", "sales_order") and unexpected_lines:
+        for uline in unexpected_lines:
+            u_sku = str(uline.get("rawSku") or "").strip()
+            u_desc = str(uline.get("description") or "").strip()
+            if not u_sku and not u_desc:
+                continue
+            u_qty = int(uline.get("qty") or 0)
+            if u_qty < 0:
+                raise HTTPException(status_code=400, detail="Unexpected line quantity cannot be negative")
+            raw_up = uline.get("unitPrice")
+            u_price = round(float(raw_up), 2) if raw_up is not None and raw_up != "" else None
+            raw_lt = uline.get("lineTotal")
+            u_total = (
+                round(float(raw_lt), 2)
+                if raw_lt is not None and raw_lt != ""
+                else (round(u_qty * u_price, 2) if u_price is not None else None)
+            )
+            pending_doc_lines.append(
+                {
+                    "ticket_item_id": None,
+                    "raw_sku": u_sku or "EXTRA",
+                    "description": u_desc,
+                    "qty": u_qty,
+                    "unit_price": u_price,
+                    "line_total": u_total,
+                    "is_unexpected": True,
+                    "match_method": "unmatched",
+                    "parse_confidence": uline.get("parseConfidence"),
+                    "source_filename": uline.get("sourceFilename"),
+                }
+            )
 
     elif doc_type == "grv":
         rec_map = {int(e.get("itemId", 0)): e for e in (reconciliation or [])}
@@ -1376,6 +1974,8 @@ def upload_ticket_documents(
     clean_uploader = uploaded_by.strip() if uploaded_by else None
 
     uploaded_meta: list[tuple[int, int, str | None, str]] = []
+    uploaded_docs_by_name: dict[str, TicketDocument] = {}
+    first_uploaded_doc: TicketDocument | None = None
     for idx, (fname, ctype, raw_bytes, item_label) in enumerate(uploads):
         ver = max_ver + idx + 1
         clean_label = (item_label or "").strip()[:128] or None
@@ -1398,8 +1998,37 @@ def upload_ticket_documents(
         )
         db.add(doc)
         db.flush()
+        ticket.documents.append(doc)
+        if first_uploaded_doc is None:
+            first_uploaded_doc = doc
+        uploaded_docs_by_name[(fname or safe_name).lower()] = doc
         seq_num = existing_non_rev_count + idx + 1
         uploaded_meta.append((ver, seq_num, clean_label, fname or safe_name))
+
+    if pending_doc_lines and first_uploaded_doc is not None:
+        for ln_data in pending_doc_lines:
+            src_name = str(ln_data.get("source_filename") or "").lower()
+            target_doc = uploaded_docs_by_name.get(src_name, first_uploaded_doc)
+            line_row = TicketDocumentLine(
+                ticket_id=ticket.id,
+                document_id=target_doc.id,
+                ticket_item_id=ln_data["ticket_item_id"],
+                doc_type=doc_type,
+                raw_sku=ln_data["raw_sku"],
+                description=ln_data["description"],
+                qty=ln_data["qty"],
+                unit_price=ln_data["unit_price"],
+                line_total=ln_data["line_total"],
+                is_unexpected=ln_data["is_unexpected"],
+                match_method=ln_data["match_method"],
+                parse_confidence=ln_data["parse_confidence"],
+            )
+            db.add(line_row)
+            ticket.document_lines.append(line_row)
+        db.flush()
+
+    if doc_type in ("quote", "sales_order") and (reconciliation or unexpected_lines):
+        _recompute_doc_type_aggregates_and_discrepancies(db, ticket, doc_type, mode)
 
     # Update stage (non-revisions only advance forward; revisions can roll back)
     if doc_type in DOC_TARGET_STATUS:
@@ -1411,13 +2040,21 @@ def upload_ticket_documents(
 
     created_action_ticket_id: int | None = None
     if shortfall_entries:
-        action_reason = "quote_shortfall" if doc_type == "quote" else "grv_shortfall"
+        if doc_type == "quote":
+            action_reason = "quote_shortfall"
+            ar_status = "po_created"
+        elif doc_type == "sales_order":
+            action_reason = "sales_order_shortfall"
+            ar_status = "dispatched"
+        else:
+            action_reason = "grv_shortfall"
+            ar_status = "booked_in"
         ar_number = _next_ticket_number(db, "AR")
         ar_ticket = OrderTicket(
             ticket_number=ar_number,
             supplier_key=ticket.supplier_key,
             supplier_display=ticket.supplier_display,
-            status="po_created" if doc_type == "quote" else "booked_in",
+            status=ar_status,
             ticket_kind="action_required",
             parent_ticket_id=ticket.id,
             action_reason=action_reason,
@@ -1494,8 +2131,9 @@ def upload_ticket_documents(
         summary = f"Uploaded {len(uploaded_meta)} {add_prefix}{plural_map[doc_type]} ({', '.join(parts)})"
     if resolved_po:
         summary += f" — PO #{resolved_po}"
-    if doc_type == "quote" and reconciliation and mode == "accumulate":
-        summary += " — partial quote quantities recorded"
+    if doc_type in ("quote", "sales_order") and reconciliation and mode == "accumulate":
+        doc_word = "quote" if doc_type == "quote" else "sales order"
+        summary += f" — partial {doc_word} quantities recorded"
     if shortfall_entries:
         summary += f" — {len(shortfall_entries)} shortfall item(s) flagged"
 
@@ -1516,6 +2154,338 @@ def upload_ticket_documents(
     if created_action_ticket_id is not None:
         detail["createdActionTicketId"] = created_action_ticket_id
     return detail
+
+
+def acknowledge_ticket_discrepancies(
+    db: Session,
+    ticket_id: int,
+    discrepancy_id: int | None = None,
+    acknowledge_all: bool = False,
+    actor_name: str | None = None,
+    note: str | None = None,
+) -> dict[str, Any]:
+    ticket = db.scalar(
+        select(OrderTicket)
+        .options(selectinload(OrderTicket.discrepancies))
+        .where(OrderTicket.id == ticket_id)
+    )
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Order ticket not found")
+
+    if discrepancy_id is None and not acknowledge_all:
+        raise HTTPException(status_code=400, detail="Provide discrepancyId or set acknowledgeAll=true")
+
+    now = _utcnow()
+    clean_actor = actor_name.strip() if actor_name else None
+    clean_note = note.strip() if note else None
+
+    targets: list[TicketDiscrepancy] = []
+    for d in ticket.discrepancies:
+        if acknowledge_all and not d.acknowledged:
+            targets.append(d)
+        elif discrepancy_id is not None and d.id == discrepancy_id:
+            targets.append(d)
+
+    if not targets:
+        if discrepancy_id is not None:
+            raise HTTPException(status_code=404, detail="Discrepancy not found on this ticket")
+        return get_ticket_detail(db, ticket.id)
+
+    for d in targets:
+        d.acknowledged = True
+        d.acknowledged_by = clean_actor
+        d.acknowledged_note = clean_note
+        d.acknowledged_at = now
+
+    summary = (
+        f"Acknowledged {len(targets)} discrepancy(ies)"
+        if len(targets) > 1 or acknowledge_all
+        else f"Acknowledged {targets[0].discrepancy_type} discrepancy for {targets[0].raw_sku or 'item'}"
+    )
+    if clean_note:
+        summary += f": {clean_note}"
+
+    db.add(
+        TicketEvent(
+            ticket_id=ticket.id,
+            event_type="discrepancy_acknowledged",
+            from_status=ticket.status,
+            to_status=ticket.status,
+            summary=summary,
+            actor_name=clean_actor,
+        )
+    )
+    ticket.updated_at = now
+    db.commit()
+    db.expire_all()
+    return get_ticket_detail(db, ticket.id)
+
+
+def escalate_ticket_discrepancies(
+    db: Session,
+    ticket_id: int,
+    discrepancy_ids: list[int] | None = None,
+    actor_name: str | None = None,
+    note: str | None = None,
+) -> dict[str, Any]:
+    ticket = db.scalar(
+        select(OrderTicket)
+        .options(
+            selectinload(OrderTicket.items),
+            selectinload(OrderTicket.discrepancies),
+        )
+        .where(OrderTicket.id == ticket_id)
+    )
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Order ticket not found")
+
+    if discrepancy_ids:
+        id_set = set(discrepancy_ids)
+        targets = [d for d in ticket.discrepancies if d.id in id_set]
+    else:
+        targets = [d for d in ticket.discrepancies if not d.acknowledged]
+
+    if not targets:
+        raise HTTPException(status_code=400, detail="No discrepancies selected or pending to escalate")
+
+    types_present = {d.discrepancy_type for d in targets}
+    doc_types_present = {d.doc_type for d in targets}
+    if types_present & {"qty_shortfall", "missing_item"}:
+        action_reason = (
+            "sales_order_shortfall"
+            if "sales_order" in doc_types_present
+            else "quote_shortfall"
+        )
+    elif types_present & {"price_increase", "price_decrease"}:
+        action_reason = "price_variance"
+    else:
+        action_reason = "unexpected_item"
+
+    ar_number = _next_ticket_number(db, "AR")
+    ar_ticket = OrderTicket(
+        ticket_number=ar_number,
+        supplier_key=ticket.supplier_key,
+        supplier_display=ticket.supplier_display,
+        status=ticket.status,
+        ticket_kind="action_required",
+        parent_ticket_id=ticket.id,
+        action_reason=action_reason,
+        resolved=False,
+    )
+    db.add(ar_ticket)
+    db.flush()
+
+    items_by_id = {it.id: it for it in ticket.items}
+    clean_note = note.strip() if note else None
+    clean_actor = actor_name.strip() if actor_name else None
+
+    for d in targets:
+        src = items_by_id.get(d.ticket_item_id) if d.ticket_item_id else None
+        short_qty = (
+            max(0, (d.expected_qty or 0) - (d.actual_qty or 0))
+            if d.discrepancy_type in ("qty_shortfall", "missing_item")
+            else (d.actual_qty or 1)
+        )
+        reason_text = clean_note or d.note or f"{d.doc_type}: {d.discrepancy_type}"
+        if src is not None:
+            db.add(
+                OrderTicketItem(
+                    ticket_id=ar_ticket.id,
+                    item_no=src.item_no,
+                    sku=src.sku,
+                    source_item_no=src.source_item_no,
+                    is_alternative=src.is_alternative,
+                    group_id=src.group_id,
+                    description=src.description,
+                    supplier_raw=src.supplier_raw,
+                    cat=src.cat,
+                    unit_price=d.actual_unit_price if d.actual_unit_price is not None else src.unit_price,
+                    in_stock=src.in_stock,
+                    average_sales=src.average_sales,
+                    monthly_sales_json=src.monthly_sales_json,
+                    outlier_indices_json=src.outlier_indices_json,
+                    margin=src.margin,
+                    last_purchased=src.last_purchased,
+                    last_sold=src.last_sold,
+                    image_url=src.image_url,
+                    original_ordered_qty=src.original_ordered_qty,
+                    current_qty=short_qty,
+                    calculated_recommended_qty=src.calculated_recommended_qty,
+                    shortfall_qty=short_qty if d.discrepancy_type in ("qty_shortfall", "missing_item") else 0,
+                    shortfall_reason=reason_text,
+                )
+            )
+        else:
+            db.add(
+                OrderTicketItem(
+                    ticket_id=ar_ticket.id,
+                    item_no=d.raw_sku or "EXTRA",
+                    sku=d.raw_sku or "EXTRA",
+                    description=d.description or "Unexpected supplier line",
+                    supplier_raw=ticket.supplier_display,
+                    cat="—",
+                    unit_price=d.actual_unit_price or 0.0,
+                    original_ordered_qty=0,
+                    current_qty=d.actual_qty or 1,
+                    shortfall_qty=0,
+                    shortfall_reason=reason_text,
+                )
+            )
+
+    db.add(
+        TicketEvent(
+            ticket_id=ar_ticket.id,
+            event_type="action_created",
+            from_status=None,
+            to_status=ar_ticket.status,
+            summary=f"Escalated from {ticket.ticket_number} ({action_reason}): {len(targets)} discrepancy(ies)",
+            actor_name=clean_actor,
+        )
+    )
+    db.add(
+        TicketEvent(
+            ticket_id=ticket.id,
+            event_type="discrepancy_escalated",
+            from_status=ticket.status,
+            to_status=ticket.status,
+            summary=f"Escalated {len(targets)} discrepancy(ies) to Action Required ticket {ar_number}",
+            actor_name=clean_actor,
+        )
+    )
+    db.commit()
+    db.expire_all()
+    detail = get_ticket_detail(db, ticket.id)
+    detail["createdActionTicketId"] = ar_ticket.id
+    return detail
+
+
+def rescan_ticket_documents(db: Session, ticket_id: int) -> dict[str, Any]:
+    ticket = db.scalar(
+        select(OrderTicket)
+        .options(
+            selectinload(OrderTicket.items),
+            selectinload(OrderTicket.documents),
+            selectinload(OrderTicket.document_lines),
+            selectinload(OrderTicket.discrepancies),
+        )
+        .where(OrderTicket.id == ticket_id)
+    )
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Order ticket not found")
+    if ticket.ticket_kind != "standard":
+        raise HTTPException(status_code=400, detail="Only standard order tickets can be re-scanned")
+
+    has_scannable = any(d.doc_type in ("quote", "sales_order", "grv") for d in ticket.documents)
+    if not has_scannable:
+        raise HTTPException(
+            status_code=400,
+            detail="No Quote or Sales Order documents found on this ticket to scan",
+        )
+
+    dict_cfg = load_dictionary()
+    scanned_docs = 0
+    parsed_docs = 0
+
+    for doc_type in ("quote", "sales_order", "grv"):
+        active_docs = _active_docs_for_type(ticket.documents, doc_type)
+        if not active_docs:
+            continue
+        active_doc_ids = {d.id for d in active_docs}
+
+        parsed_results: list[tuple[TicketDocument, dict[str, Any]]] = []
+        for doc in active_docs:
+            file_path = db_module.DOCUMENTS_DIR / str(ticket.id) / doc.stored_filename
+            if not file_path.exists():
+                continue
+            scanned_docs += 1
+            res = parse_document_lines(
+                file_path.read_bytes(),
+                doc.original_filename,
+                doc.content_type,
+            )
+            if res["parseStatus"] == "parsed":
+                parsed_docs += 1
+                if res.get("backorderNote") and not doc.notes:
+                    doc.notes = str(res["backorderNote"])
+            parsed_results.append((doc, res))
+
+        if any(r["parseStatus"] == "parsed" for _d, r in parsed_results):
+            for existing_ln in list(ticket.document_lines or []):
+                if existing_ln.doc_type == doc_type and existing_ln.document_id in active_doc_ids:
+                    ticket.document_lines.remove(existing_ln)
+                    db.delete(existing_ln)
+            db.flush()
+
+            grv_qty_by_item: dict[int, int] = {}
+            for doc, res in parsed_results:
+                if res["parseStatus"] != "parsed":
+                    continue
+                matched_lines, unmatched_lines = match_lines_to_ticket_items(
+                    res["lines"], ticket.items, dict_config=dict_cfg
+                )
+                for ml in matched_lines:
+                    mid = int(ml["matchedItemId"])
+                    mqty = max(0, int(ml.get("qty") or 0))
+                    if doc_type == "grv":
+                        grv_qty_by_item[mid] = grv_qty_by_item.get(mid, 0) + mqty
+                    ln_row = TicketDocumentLine(
+                        ticket_id=ticket.id,
+                        document_id=doc.id,
+                        ticket_item_id=mid,
+                        doc_type=doc_type,
+                        raw_sku=str(ml.get("rawSku") or ""),
+                        description=str(ml.get("description") or ""),
+                        qty=mqty,
+                        unit_price=ml.get("unitPrice"),
+                        line_total=ml.get("lineTotal"),
+                        is_unexpected=False,
+                        match_method=str(ml.get("matchMethod") or "exact"),
+                        parse_confidence=ml.get("parseConfidence"),
+                    )
+                    db.add(ln_row)
+                    ticket.document_lines.append(ln_row)
+                for ul in unmatched_lines:
+                    if ul.get("isFreight"):
+                        continue
+                    ln_row = TicketDocumentLine(
+                        ticket_id=ticket.id,
+                        document_id=doc.id,
+                        ticket_item_id=None,
+                        doc_type=doc_type,
+                        raw_sku=str(ul.get("rawSku") or "EXTRA"),
+                        description=str(ul.get("description") or ""),
+                        qty=max(0, int(ul.get("qty") or 0)),
+                        unit_price=ul.get("unitPrice"),
+                        line_total=ul.get("lineTotal"),
+                        is_unexpected=True,
+                        match_method="unmatched",
+                        parse_confidence=ul.get("parseConfidence"),
+                    )
+                    db.add(ln_row)
+                    ticket.document_lines.append(ln_row)
+
+            db.flush()
+            if doc_type == "grv":
+                for it in ticket.items:
+                    it.received_qty = grv_qty_by_item.get(it.id, 0)
+            else:
+                _recompute_doc_type_aggregates_and_discrepancies(
+                    db, ticket, doc_type, mode="replace"
+                )
+
+    db.add(
+        TicketEvent(
+            ticket_id=ticket.id,
+            event_type="documents_rescanned",
+            from_status=ticket.status,
+            to_status=ticket.status,
+            summary=f"Re-scanned {scanned_docs} Quote/Sales Order document(s) ({parsed_docs} parsed)",
+        )
+    )
+    ticket.updated_at = _utcnow()
+    db.commit()
+    db.expire_all()
+    return get_ticket_detail(db, ticket.id)
 
 
 def get_document_file(db: Session, ticket_id: int, doc_id: int) -> tuple[TicketDocument, Path]:
@@ -1663,6 +2633,8 @@ def get_orders_dashboard(db: Session) -> dict[str, Any]:
             selectinload(OrderTicket.items),
             selectinload(OrderTicket.documents),
             selectinload(OrderTicket.events),
+            selectinload(OrderTicket.document_lines),
+            selectinload(OrderTicket.discrepancies),
         )
         .order_by(OrderTicket.created_at.desc(), OrderTicket.id.desc())
     ).all()
@@ -1750,6 +2722,8 @@ def get_ticket_detail(db: Session, ticket_id: int) -> dict[str, Any]:
             selectinload(OrderTicket.items),
             selectinload(OrderTicket.documents),
             selectinload(OrderTicket.events),
+            selectinload(OrderTicket.document_lines),
+            selectinload(OrderTicket.discrepancies),
         )
         .where(OrderTicket.id == ticket_id)
     )

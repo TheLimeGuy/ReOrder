@@ -172,6 +172,21 @@ export function OrdersPage({
               {ticket.supplierLinkCount} Link SKU(s)
             </Badge>
           )}
+          {(ticket.unacknowledgedDiscrepancyCount ?? 0) > 0 && (
+            <Badge color="failure" size="xs">
+              {ticket.unacknowledgedDiscrepancyCount}{" "}
+              {ticket.unacknowledgedDiscrepancyCount === 1 ? "Discrepancy" : "Discrepancies"}
+            </Badge>
+          )}
+          {(ticket.deliverySummary?.undeliveredItemCount ?? 0) > 0 && (
+            <Badge
+              color="warning"
+              size="xs"
+              title={`${ticket.deliverySummary?.undeliveredUnitCount ?? 0} unit(s) remaining undelivered`}
+            >
+              {ticket.deliverySummary?.undeliveredItemCount} Undelivered
+            </Badge>
+          )}
           {ticket.documents.length > 0 && (
             <Badge color="gray" size="xs">
               {ticket.documents.length} doc(s)
@@ -274,6 +289,12 @@ export function OrdersPage({
                     <Badge color="failure" size="xs">
                       {ar.actionReason === "quote_shortfall"
                         ? "Quote Shortfall"
+                        : ar.actionReason === "sales_order_shortfall"
+                        ? "SO Shortfall"
+                        : ar.actionReason === "price_variance"
+                        ? "Price Variance"
+                        : ar.actionReason === "unexpected_item"
+                        ? "Unexpected Item"
                         : "GRV Shortfall"}
                     </Badge>
                   </div>

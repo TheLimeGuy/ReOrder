@@ -12,6 +12,155 @@ export type TicketDocType = "po" | "quote" | "sales_order" | "grv";
 
 export type QuoteReconciliationMode = "replace" | "accumulate" | "finalize";
 
+export type DiscrepancyType =
+  | "qty_shortfall"
+  | "qty_overage"
+  | "price_increase"
+  | "price_decrease"
+  | "missing_item"
+  | "unexpected_item";
+
+export type DeliveryStatus =
+  | "booked_in"
+  | "on_so_not_booked_in"
+  | "dispatched_awaiting_delivery"
+  | "backordered"
+  | "missing_from_so";
+
+export interface SalesOrderSourceRef {
+  documentId: number;
+  sequenceNumber: number | null;
+  label: string | null;
+  filename: string;
+  qty: number;
+  backorderNote: string | null;
+}
+
+export interface TicketDeliverySummary {
+  bookedInCount: number;
+  onSoNotBookedInCount: number;
+  dispatchedAwaitingCount: number;
+  backorderedCount: number;
+  missingFromSoCount: number;
+  undeliveredItemCount?: number;
+  undeliveredUnitCount?: number;
+}
+
+export interface TicketDiscrepancy {
+  id: number;
+  ticketId: number;
+  ticketItemId: number | null;
+  documentId: number | null;
+  docType: "quote" | "sales_order";
+  discrepancyType: DiscrepancyType;
+  rawSku: string | null;
+  description: string | null;
+  expectedQty: number | null;
+  actualQty: number | null;
+  expectedUnitPrice: number | null;
+  actualUnitPrice: number | null;
+  priceDiff: number | null;
+  priceDiffPct: number | null;
+  note: string | null;
+  acknowledged: boolean;
+  acknowledgedBy: string | null;
+  acknowledgedNote: string | null;
+  acknowledgedAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface TicketDocumentLine {
+  id: number;
+  ticketId: number;
+  documentId: number;
+  ticketItemId: number | null;
+  docType: "quote" | "sales_order";
+  rawSku: string;
+  description: string;
+  qty: number;
+  unitPrice: number | null;
+  lineTotal: number | null;
+  isUnexpected: boolean;
+  matchMethod: string;
+  parseConfidence: number | null;
+  createdAt: string | null;
+}
+
+export interface ParsedFileSummary {
+  filename: string;
+  parseStatus: "parsed" | "unparseable";
+  detectedLayout: string;
+  lineCount: number;
+  warnings: string[];
+}
+
+export interface PreviewDiscrepancyItem {
+  discrepancyType: DiscrepancyType;
+  expectedQty: number | null;
+  actualQty: number | null;
+  expectedUnitPrice: number | null;
+  actualUnitPrice: number | null;
+  priceDiff: number | null;
+  priceDiffPct: number | null;
+}
+
+export interface ParsedMatchedItem {
+  itemId: number;
+  sku: string;
+  description: string;
+  poQty: number;
+  currentQty: number;
+  priorDocQty: number;
+  poUnitPrice: number;
+  parsedQty: number | null;
+  parsedUnitPrice: number | null;
+  sourceFilenames: string[];
+  discrepancies: PreviewDiscrepancyItem[];
+}
+
+export interface ParsedUnmatchedLine {
+  rawSku: string;
+  description: string;
+  qty: number;
+  unitPrice: number | null;
+  lineTotal: number | null;
+  sourceFilename: string;
+  parseConfidence: number | null;
+  isFreight?: boolean;
+  suggestedItemId?: number | null;
+  suggestedSku?: string | null;
+  matchScore?: number | null;
+}
+
+export interface ParsePreviewResponse {
+  ticketId: number;
+  docType: "quote" | "sales_order";
+  reconciliationMode: QuoteReconciliationMode;
+  files: ParsedFileSummary[];
+  matchedItems: ParsedMatchedItem[];
+  unmatchedLines: ParsedUnmatchedLine[];
+  summary: {
+    qtyShortfall: number;
+    qtyOverage: number;
+    priceIncrease: number;
+    priceDecrease: number;
+    missingItem: number;
+    unexpectedItem: number;
+    totalDiscrepancies: number;
+  };
+}
+
+export interface UnexpectedLineInput {
+  rawSku: string;
+  description: string;
+  qty: number;
+  unitPrice?: number | null;
+  lineTotal?: number | null;
+  sourceFilename?: string;
+  parseConfidence?: number | null;
+}
+
 export interface CartStatusLine {
   cartItemId: number;
   sku: string;
@@ -176,8 +325,16 @@ export interface OrderTicketItem {
   originalOrderedQty: number;
   currentQty: number;
   quotedQty: number | null;
+  salesOrderQty?: number | null;
   receivedQty: number | null;
+  quotedUnitPrice?: number | null;
+  salesOrderUnitPrice?: number | null;
   qtyLoweredByQuote: boolean;
+  discrepancies?: TicketDiscrepancy[];
+  salesOrderSources?: SalesOrderSourceRef[];
+  grvQty?: number | null;
+  pendingDeliveryQty?: number;
+  deliveryStatus?: DeliveryStatus | null;
   calculatedRecommendedQty: number;
   isOverRecommended: boolean;
   doubleOrderConfirmed: boolean;
@@ -212,12 +369,17 @@ export interface OrderTicket {
   newItemCount?: number;
   hasNewItems?: boolean;
   supplierLinkCount?: number;
+  hasDiscrepancies?: boolean;
+  unacknowledgedDiscrepancyCount?: number;
+  deliverySummary?: TicketDeliverySummary;
   documents: TicketDocument[];
   createdAt: string | null;
   updatedAt: string | null;
   cancelledAt: string | null;
   items?: OrderTicketItem[];
   events?: TicketEvent[];
+  discrepancies?: TicketDiscrepancy[];
+  unexpectedLines?: TicketDocumentLine[];
   createdActionTicketId?: number;
 }
 

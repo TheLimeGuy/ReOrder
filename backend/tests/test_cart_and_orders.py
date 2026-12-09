@@ -163,14 +163,14 @@ def test_per_supplier_checkout_document_gates_revisions_and_shortfalls() -> None
     assert po_up.json()["poNumber"] == "PO-98765"
     assert po_up.json()["ticketNumber"] == "PO-98765"
 
-    # Upload optional Supplier Quote and lower SYN-1 from 5 -> 3 (rejects raising)
+    # Negative quotedQty is rejected, while lowering SYN-1 from 5 -> 3 succeeds
     syn1_id = ticket["items"][0]["id"]
     bad_quote = client.post(
         f"/api/orders/{ticket['id']}/documents",
         data={
             "doc_type": "quote",
             "is_revision": "false",
-            "reconciliation_json": json.dumps([{"itemId": syn1_id, "quotedQty": 8}]),
+            "reconciliation_json": json.dumps([{"itemId": syn1_id, "quotedQty": -1}]),
         },
         files={"file": ("quote.pdf", b"%PDF-1.4 quote", "application/pdf")},
     )
@@ -481,6 +481,286 @@ def test_multiple_quotes_and_sales_orders_with_labels_and_mixed_branches() -> No
         )
         assert bad.status_code == 400
 
+
+def test_quote_and_sales_order_parse_preview_discrepancies_and_ack_escalate() -> None:
+    client = TestClient(app)
+
+    client.post(
+        "/api/cart/items",
+        json={
+            "items": [
+                _sample_item("SKU-1", "Syntech", qty=4, unit_price=100.0),
+                _sample_item("SKU-2", "Syntech", qty=2, unit_price=200.0),
+                _sample_item("SKU-3", "Syntech", qty=3, unit_price=50.0),
+            ]
+        },
+    )
+    ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
+    tid = ticket["id"]
+    id_1, id_2, id_3 = [it["id"] for it in ticket["items"]]
+
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "po", "po_number": "PO-66001"},
+            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        ).status_code
+        == 200
+    )
+
+    # 1. Preview a CSV quote with overage, price increase, missing item, and unexpected SKU
+    quote_csv = (
+        "SKU,Description,Qty,Unit Price,Line Total\n"
+        "SKU-1,Item SKU-1,6,115.00,690.00\n"
+        "SKU-2,Item SKU-2,2,190.00,380.00\n"
+        "EXTRA-99,Unrequested Bonus Item,1,75.00,75.00\n"
+    ).encode("utf-8")
+
+    preview_res = client.post(
+        f"/api/orders/{tid}/documents/parse-preview",
+        data={"doc_type": "quote", "reconciliation_mode": "replace"},
+        files={"file": ("quote.csv", quote_csv, "text/csv")},
+    )
+    assert preview_res.status_code == 200
+    prev = preview_res.json()
+    assert prev["summary"]["qtyOverage"] == 1
+    assert prev["summary"]["priceIncrease"] == 1
+    assert prev["summary"]["priceDecrease"] == 1
+    assert prev["summary"]["missingItem"] == 1
+    assert prev["summary"]["unexpectedItem"] == 1
+
+    # 2. Split Sales Orders (#65): JHB partial (accumulate) + CPT final (finalize)
+    so_jhb_csv = (
+        "SKU,Description,Qty,Unit Price,Line Total\n"
+        "SKU-1,Item SKU-1,2,100.00,200.00\n"
+        "SKU-2,Item SKU-2,2,220.00,440.00\n"
+    ).encode("utf-8")
+    so1 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "sales_order",
+            "is_revision": "false",
+            "label": "JHB",
+            "reconciliation_mode": "accumulate",
+            "reconciliation_json": json.dumps(
+                [
+                    {"itemId": id_1, "salesOrderQty": 2, "unitPrice": 100.0, "sourceFilename": "so_jhb.csv"},
+                    {"itemId": id_2, "salesOrderQty": 2, "unitPrice": 220.0, "sourceFilename": "so_jhb.csv"},
+                    {"itemId": id_3, "salesOrderQty": 0, "sourceFilename": "so_jhb.csv"},
+                ]
+            ),
+        },
+        files={"file": ("so_jhb.csv", so_jhb_csv, "text/csv")},
+    )
+    assert so1.status_code == 200
+    so1_data = so1.json()
+    # Partial SO must NOT create AR or flag missing_item/qty_shortfall for SKU-1/SKU-3 yet
+    assert "createdActionTicketId" not in so1_data
+    so1_types = {d["discrepancyType"] for d in so1_data["discrepancies"]}
+    assert "price_increase" in so1_types
+    assert "qty_shortfall" not in so1_types
+    assert "missing_item" not in so1_types
+
+    # Finalize with CPT SO: SKU-1 gets remaining 2 (total 4 == PO 4), SKU-3 gets 1 (total 1 < 3), plus EXTRA-99
+    so2 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "sales_order",
+            "is_revision": "false",
+            "label": "CPT",
+            "reconciliation_mode": "finalize",
+            "reconciliation_json": json.dumps(
+                [
+                    {"itemId": id_1, "salesOrderQty": 2, "unitPrice": 100.0},
+                    {"itemId": id_2, "salesOrderQty": 0},
+                    {"itemId": id_3, "salesOrderQty": 1, "reason": "CPT short 2"},
+                ]
+            ),
+            "unexpected_lines_json": json.dumps(
+                [{"rawSku": "EXTRA-99", "description": "Unexpected item", "qty": 1, "unitPrice": 75.0}]
+            ),
+        },
+        files={"file": ("so_cpt.pdf", b"%PDF-1.4 cpt", "application/pdf")},
+    )
+    assert so2.status_code == 200
+    so2_data = so2.json()
+    assert so2_data["hasDiscrepancies"] is True
+    assert so2_data["unacknowledgedDiscrepancyCount"] == 3  # price_increase on SKU-2, qty_shortfall on SKU-3, unexpected_item EXTRA-99
+    assert "createdActionTicketId" in so2_data
+    ar_so = client.get(f"/api/orders/{so2_data['createdActionTicketId']}").json()
+    assert ar_so["actionReason"] == "sales_order_shortfall"
+
+    # Dashboard shows unacknowledgedDiscrepancyCount
+    dash = client.get("/api/orders").json()
+    dispatched = next(t for t in dash["activeByStage"]["dispatched"] if t["id"] == tid)
+    assert dispatched["unacknowledgedDiscrepancyCount"] == 3
+
+    # Acknowledge one discrepancy, then escalate remaining
+    first_disc_id = so2_data["discrepancies"][0]["id"]
+    ack_res = client.post(
+        f"/api/orders/{tid}/discrepancies/acknowledge",
+        json={"discrepancyId": first_disc_id, "actorName": "Alice", "note": "Approved price"},
+    )
+    assert ack_res.status_code == 200
+    ack_data = ack_res.json()
+    assert ack_data["unacknowledgedDiscrepancyCount"] == 2
+    assert any(ev["eventType"] == "discrepancy_acknowledged" for ev in ack_data["events"])
+
+    esc_res = client.post(
+        f"/api/orders/{tid}/discrepancies/escalate",
+        json={"actorName": "Alice", "note": "Follow up with supplier"},
+    )
+    assert esc_res.status_code == 200
+    assert "createdActionTicketId" in esc_res.json()
+
+    # Acknowledge all remaining
+    ack_all = client.post(
+        f"/api/orders/{tid}/discrepancies/acknowledge",
+        json={"acknowledgeAll": True, "actorName": "Alice"},
+    )
+    assert ack_all.status_code == 200
+    assert ack_all.json()["unacknowledgedDiscrepancyCount"] == 0
+
+
+def test_rescan_ticket_documents_on_existing_uploads() -> None:
+    client = TestClient(app)
+
+    client.post(
+        "/api/cart/items",
+        json={
+            "items": [
+                _sample_item("SKU-A", "Syntech", qty=3, unit_price=100.0),
+                _sample_item("SKU-B", "Syntech", qty=2, unit_price=50.0),
+            ]
+        },
+    )
+    ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
+    tid = ticket["id"]
+
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "po", "po_number": "PO-66002"},
+            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        ).status_code
+        == 200
+    )
+
+    # Upload Sales Order CSV without reconciliation_json (simulating pre-#66 upload)
+    so_csv = (
+        "SKU,Description,Qty,Unit Price,Line Total\n"
+        "SKU-A,Item SKU-A,5,120.00,600.00\n"
+        "EXTRA-1,Unexpected Gift,1,10.00,10.00\n"
+    ).encode("utf-8")
+    up = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "sales_order", "is_revision": "false"},
+        files={"file": ("so.csv", so_csv, "text/csv")},
+    )
+    assert up.status_code == 200
+    assert up.json()["hasDiscrepancies"] is False
+
+    # Re-scan detects overage + price_increase on SKU-A, missing_item on SKU-B, and unexpected_item EXTRA-1
+    rescan1 = client.post(f"/api/orders/{tid}/documents/rescan")
+    assert rescan1.status_code == 200
+    d1 = rescan1.json()
+    assert d1["hasDiscrepancies"] is True
+    assert len(d1["discrepancies"]) == 4
+    assert len(d1["unexpectedLines"]) == 1
+    assert any(ev["eventType"] == "documents_rescanned" for ev in d1["events"])
+
+    # Second re-scan is idempotent (no duplicate lines or discrepancies)
+    rescan2 = client.post(f"/api/orders/{tid}/documents/rescan")
+    assert rescan2.status_code == 200
+    d2 = rescan2.json()
+    assert len(d2["discrepancies"]) == 4
+    assert len(d2["unexpectedLines"]) == 1
+
+
+def test_delivery_status_dispatched_backordered_and_partial_grv() -> None:
+    client = TestClient(app)
+
+    client.post(
+        "/api/cart/items",
+        json={
+            "items": [
+                _sample_item("UG-USB3-20256", "Syntech", qty=4, unit_price=191.0),
+                _sample_item("WX-CO101", "Syntech", qty=2, unit_price=287.0),
+                _sample_item("PNA0902217", "Syntech", qty=2, unit_price=314.0),
+            ]
+        },
+    )
+    ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
+    tid = ticket["id"]
+    id_ug, id_wx, id_pn = [it["id"] for it in ticket["items"]]
+
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "po", "po_number": "PO-66003"},
+            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        ).status_code
+        == 200
+    )
+
+    # Upload 2 Sales Orders: SO #1 has WX-CO101, SO #2 has UG-USB3-20256 (with backorder note)
+    so1_csv = "SKU,Description,Qty,Unit Price,Line Total\nWX-CO101,KB MS COMBO,2,287.00,574.00\n".encode("utf-8")
+    so2_csv = "SKU,Description,Qty,Unit Price,Line Total\nUG-USB3-20256,USB ETH,4,191.00,764.00\n".encode("utf-8")
+    up_so = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "sales_order",
+            "is_revision": "false",
+            "labels_json": json.dumps(["SO-1", "SO-2"]),
+            "notes": "BACKORDER 20/12/2026",
+            "reconciliation_mode": "replace",
+            "reconciliation_json": json.dumps(
+                [
+                    {"itemId": id_wx, "salesOrderQty": 2, "unitPrice": 287.0, "sourceFilename": "so1.csv"},
+                    {"itemId": id_ug, "salesOrderQty": 4, "unitPrice": 191.0, "sourceFilename": "so2.csv"},
+                    {"itemId": id_pn, "salesOrderQty": 0},
+                ]
+            ),
+        },
+        files=[
+            ("files", ("so1.csv", so1_csv, "text/csv")),
+            ("files", ("so2.csv", so2_csv, "text/csv")),
+        ],
+    )
+    assert up_so.status_code == 200
+    so_data = up_so.json()
+    by_sku = {it["sku"]: it for it in so_data["items"]}
+    # Before GRV: items on SOs are backordered (since notes has BACKORDER), PNA is missing_from_so
+    assert by_sku["WX-CO101"]["deliveryStatus"] == "backordered"
+    assert by_sku["UG-USB3-20256"]["deliveryStatus"] == "backordered"
+    assert by_sku["PNA0902217"]["deliveryStatus"] == "missing_from_so"
+
+    # Upload partial GRV with only WX-CO101 received (via GRV reconciliation)
+    up_grv = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "grv",
+            "is_revision": "false",
+            "reconciliation_json": json.dumps(
+                [
+                    {"itemId": id_wx, "receivedQty": 2},
+                    {"itemId": id_ug, "receivedQty": 0, "reason": "On SO-2"},
+                    {"itemId": id_pn, "receivedQty": 0, "reason": "Not on SO"},
+                ]
+            ),
+        },
+        files={"file": ("grv.pdf", b"%PDF-1.4 grv", "application/pdf")},
+    )
+    assert up_grv.status_code == 200
+    grv_data = up_grv.json()
+    by_sku_grv = {it["sku"]: it for it in grv_data["items"]}
+    assert by_sku_grv["WX-CO101"]["deliveryStatus"] == "booked_in"
+    assert by_sku_grv["UG-USB3-20256"]["deliveryStatus"] == "backordered"
+    assert by_sku_grv["UG-USB3-20256"]["pendingDeliveryQty"] == 4
+    assert by_sku_grv["UG-USB3-20256"]["salesOrderSources"][0]["label"] == "SO-2"
+    assert grv_data["deliverySummary"]["undeliveredItemCount"] == 2
+    assert grv_data["deliverySummary"]["undeliveredUnitCount"] == 6
+
     # True revision rolls back status and has sequenceNumber=None while preserving #1..#3
     rev = client.post(
         f"/api/orders/{tid}/documents",
@@ -546,7 +826,7 @@ def test_split_quote_reconciliation_accumulate_and_finalize() -> None:
     assert [it["quotedQty"] for it in q1_data["items"]] == [5, 2, 0]
     assert all(not it["qtyLoweredByQuote"] for it in q1_data["items"])
 
-    # Over-ordering across partial quotes is rejected (B already has 2/4, adding 3 -> 5 > 4)
+    # Negative partial quote quantity is rejected
     bad_over = client.post(
         f"/api/orders/{tid}/documents",
         data={
@@ -554,7 +834,7 @@ def test_split_quote_reconciliation_accumulate_and_finalize() -> None:
             "is_revision": "false",
             "label": "ERR",
             "reconciliation_mode": "accumulate",
-            "reconciliation_json": json.dumps([{"itemId": id_b, "quotedQty": 3}]),
+            "reconciliation_json": json.dumps([{"itemId": id_b, "quotedQty": -2}]),
         },
         files={"file": ("q_err.pdf", b"%PDF-1.4 err", "application/pdf")},
     )
@@ -708,3 +988,283 @@ def test_multi_file_batch_upload_for_quotes_and_sales_orders() -> None:
             ],
         )
         assert bad.status_code == 400
+
+
+def test_quote_and_sales_order_parse_preview_discrepancies_and_ack_escalate() -> None:
+    client = TestClient(app)
+
+    client.post(
+        "/api/cart/items",
+        json={
+            "items": [
+                _sample_item("SKU-1", "Syntech", qty=4, unit_price=100.0),
+                _sample_item("SKU-2", "Syntech", qty=2, unit_price=200.0),
+                _sample_item("SKU-3", "Syntech", qty=3, unit_price=50.0),
+            ]
+        },
+    )
+    ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
+    tid = ticket["id"]
+    id_1, id_2, id_3 = [it["id"] for it in ticket["items"]]
+
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "po", "po_number": "PO-66001"},
+            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        ).status_code
+        == 200
+    )
+
+    # 1. Preview a CSV quote with overage, price increase, missing item, and unexpected SKU
+    quote_csv = (
+        "SKU,Description,Qty,Unit Price,Line Total\n"
+        "SKU-1,Item SKU-1,6,115.00,690.00\n"
+        "SKU-2,Item SKU-2,2,190.00,380.00\n"
+        "EXTRA-99,Unrequested Bonus Item,1,75.00,75.00\n"
+    ).encode("utf-8")
+
+    preview_res = client.post(
+        f"/api/orders/{tid}/documents/parse-preview",
+        data={"doc_type": "quote", "reconciliation_mode": "replace"},
+        files={"file": ("quote.csv", quote_csv, "text/csv")},
+    )
+    assert preview_res.status_code == 200
+    prev = preview_res.json()
+    assert prev["summary"]["qtyOverage"] == 1
+    assert prev["summary"]["priceIncrease"] == 1
+    assert prev["summary"]["priceDecrease"] == 1
+    assert prev["summary"]["missingItem"] == 1
+    assert prev["summary"]["unexpectedItem"] == 1
+
+    # 2. Split Sales Orders (#65): JHB partial (accumulate) + CPT final (finalize)
+    so_jhb_csv = (
+        "SKU,Description,Qty,Unit Price,Line Total\n"
+        "SKU-1,Item SKU-1,2,100.00,200.00\n"
+        "SKU-2,Item SKU-2,2,220.00,440.00\n"
+    ).encode("utf-8")
+    so1 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "sales_order",
+            "is_revision": "false",
+            "label": "JHB",
+            "reconciliation_mode": "accumulate",
+            "reconciliation_json": json.dumps(
+                [
+                    {"itemId": id_1, "salesOrderQty": 2, "unitPrice": 100.0, "sourceFilename": "so_jhb.csv"},
+                    {"itemId": id_2, "salesOrderQty": 2, "unitPrice": 220.0, "sourceFilename": "so_jhb.csv"},
+                    {"itemId": id_3, "salesOrderQty": 0, "sourceFilename": "so_jhb.csv"},
+                ]
+            ),
+        },
+        files={"file": ("so_jhb.csv", so_jhb_csv, "text/csv")},
+    )
+    assert so1.status_code == 200
+    so1_data = so1.json()
+    # Partial SO must NOT create AR or flag missing_item/qty_shortfall for SKU-1/SKU-3 yet
+    assert "createdActionTicketId" not in so1_data
+    so1_types = {d["discrepancyType"] for d in so1_data["discrepancies"]}
+    assert "price_increase" in so1_types
+    assert "qty_shortfall" not in so1_types
+    assert "missing_item" not in so1_types
+
+    # Finalize with CPT SO: SKU-1 gets remaining 2 (total 4 == PO 4), SKU-3 gets 1 (total 1 < 3), plus EXTRA-99
+    so2 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "sales_order",
+            "is_revision": "false",
+            "label": "CPT",
+            "reconciliation_mode": "finalize",
+            "reconciliation_json": json.dumps(
+                [
+                    {"itemId": id_1, "salesOrderQty": 2, "unitPrice": 100.0},
+                    {"itemId": id_2, "salesOrderQty": 0},
+                    {"itemId": id_3, "salesOrderQty": 1, "reason": "CPT short 2"},
+                ]
+            ),
+            "unexpected_lines_json": json.dumps(
+                [{"rawSku": "EXTRA-99", "description": "Unexpected item", "qty": 1, "unitPrice": 75.0}]
+            ),
+        },
+        files={"file": ("so_cpt.pdf", b"%PDF-1.4 cpt", "application/pdf")},
+    )
+    assert so2.status_code == 200
+    so2_data = so2.json()
+    assert so2_data["hasDiscrepancies"] is True
+    assert so2_data["unacknowledgedDiscrepancyCount"] == 3  # price_increase on SKU-2, qty_shortfall on SKU-3, unexpected_item EXTRA-99
+    assert "createdActionTicketId" in so2_data
+    ar_so = client.get(f"/api/orders/{so2_data['createdActionTicketId']}").json()
+    assert ar_so["actionReason"] == "sales_order_shortfall"
+
+    # Dashboard shows unacknowledgedDiscrepancyCount
+    dash = client.get("/api/orders").json()
+    dispatched = next(t for t in dash["activeByStage"]["dispatched"] if t["id"] == tid)
+    assert dispatched["unacknowledgedDiscrepancyCount"] == 3
+
+    # Acknowledge one discrepancy, then escalate remaining
+    first_disc_id = so2_data["discrepancies"][0]["id"]
+    ack_res = client.post(
+        f"/api/orders/{tid}/discrepancies/acknowledge",
+        json={"discrepancyId": first_disc_id, "actorName": "Alice", "note": "Approved price"},
+    )
+    assert ack_res.status_code == 200
+    ack_data = ack_res.json()
+    assert ack_data["unacknowledgedDiscrepancyCount"] == 2
+    assert any(ev["eventType"] == "discrepancy_acknowledged" for ev in ack_data["events"])
+
+    esc_res = client.post(
+        f"/api/orders/{tid}/discrepancies/escalate",
+        json={"actorName": "Alice", "note": "Follow up with supplier"},
+    )
+    assert esc_res.status_code == 200
+    assert "createdActionTicketId" in esc_res.json()
+
+    # Acknowledge all remaining
+    ack_all = client.post(
+        f"/api/orders/{tid}/discrepancies/acknowledge",
+        json={"acknowledgeAll": True, "actorName": "Alice"},
+    )
+    assert ack_all.status_code == 200
+    assert ack_all.json()["unacknowledgedDiscrepancyCount"] == 0
+
+
+def test_rescan_ticket_documents_on_existing_uploads() -> None:
+    client = TestClient(app)
+
+    client.post(
+        "/api/cart/items",
+        json={
+            "items": [
+                _sample_item("SKU-A", "Syntech", qty=3, unit_price=100.0),
+                _sample_item("SKU-B", "Syntech", qty=2, unit_price=50.0),
+            ]
+        },
+    )
+    ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
+    tid = ticket["id"]
+
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "po", "po_number": "PO-66002"},
+            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        ).status_code
+        == 200
+    )
+
+    # Upload Sales Order CSV without reconciliation_json (simulating pre-#66 upload)
+    so_csv = (
+        "SKU,Description,Qty,Unit Price,Line Total\n"
+        "SKU-A,Item SKU-A,5,120.00,600.00\n"
+        "EXTRA-1,Unexpected Gift,1,10.00,10.00\n"
+    ).encode("utf-8")
+    up = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "sales_order", "is_revision": "false"},
+        files={"file": ("so.csv", so_csv, "text/csv")},
+    )
+    assert up.status_code == 200
+    assert up.json()["hasDiscrepancies"] is False
+
+    # Re-scan detects overage + price_increase on SKU-A, missing_item on SKU-B, and unexpected_item EXTRA-1
+    rescan1 = client.post(f"/api/orders/{tid}/documents/rescan")
+    assert rescan1.status_code == 200
+    d1 = rescan1.json()
+    assert d1["hasDiscrepancies"] is True
+    assert len(d1["discrepancies"]) == 4
+    assert len(d1["unexpectedLines"]) == 1
+    assert any(ev["eventType"] == "documents_rescanned" for ev in d1["events"])
+
+    # Second re-scan is idempotent (no duplicate lines or discrepancies)
+    rescan2 = client.post(f"/api/orders/{tid}/documents/rescan")
+    assert rescan2.status_code == 200
+    d2 = rescan2.json()
+    assert len(d2["discrepancies"]) == 4
+    assert len(d2["unexpectedLines"]) == 1
+
+
+def test_delivery_status_dispatched_backordered_and_partial_grv() -> None:
+    client = TestClient(app)
+
+    client.post(
+        "/api/cart/items",
+        json={
+            "items": [
+                _sample_item("UG-USB3-20256", "Syntech", qty=4, unit_price=191.0),
+                _sample_item("WX-CO101", "Syntech", qty=2, unit_price=287.0),
+                _sample_item("PNA0902217", "Syntech", qty=2, unit_price=314.0),
+            ]
+        },
+    )
+    ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
+    tid = ticket["id"]
+    id_ug, id_wx, id_pn = [it["id"] for it in ticket["items"]]
+
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "po", "po_number": "PO-66003"},
+            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        ).status_code
+        == 200
+    )
+
+    # Upload 2 Sales Orders: SO #1 has WX-CO101, SO #2 has UG-USB3-20256 (with backorder note)
+    so1_csv = "SKU,Description,Qty,Unit Price,Line Total\nWX-CO101,KB MS COMBO,2,287.00,574.00\n".encode("utf-8")
+    so2_csv = "SKU,Description,Qty,Unit Price,Line Total\nUG-USB3-20256,USB ETH,4,191.00,764.00\n".encode("utf-8")
+    up_so = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "sales_order",
+            "is_revision": "false",
+            "labels_json": json.dumps(["SO-1", "SO-2"]),
+            "notes": "BACKORDER 20/12/2026",
+            "reconciliation_mode": "replace",
+            "reconciliation_json": json.dumps(
+                [
+                    {"itemId": id_wx, "salesOrderQty": 2, "unitPrice": 287.0, "sourceFilename": "so1.csv"},
+                    {"itemId": id_ug, "salesOrderQty": 4, "unitPrice": 191.0, "sourceFilename": "so2.csv"},
+                    {"itemId": id_pn, "salesOrderQty": 0},
+                ]
+            ),
+        },
+        files=[
+            ("files", ("so1.csv", so1_csv, "text/csv")),
+            ("files", ("so2.csv", so2_csv, "text/csv")),
+        ],
+    )
+    assert up_so.status_code == 200
+    so_data = up_so.json()
+    by_sku = {it["sku"]: it for it in so_data["items"]}
+    # Before GRV: items on SOs are backordered (since notes has BACKORDER), PNA is missing_from_so
+    assert by_sku["WX-CO101"]["deliveryStatus"] == "backordered"
+    assert by_sku["UG-USB3-20256"]["deliveryStatus"] == "backordered"
+    assert by_sku["PNA0902217"]["deliveryStatus"] == "missing_from_so"
+
+    # Upload partial GRV with only WX-CO101 received (via GRV reconciliation)
+    up_grv = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "grv",
+            "is_revision": "false",
+            "reconciliation_json": json.dumps(
+                [
+                    {"itemId": id_wx, "receivedQty": 2},
+                    {"itemId": id_ug, "receivedQty": 0, "reason": "On SO-2"},
+                    {"itemId": id_pn, "receivedQty": 0, "reason": "Not on SO"},
+                ]
+            ),
+        },
+        files={"file": ("grv.pdf", b"%PDF-1.4 grv", "application/pdf")},
+    )
+    assert up_grv.status_code == 200
+    grv_data = up_grv.json()
+    by_sku_grv = {it["sku"]: it for it in grv_data["items"]}
+    assert by_sku_grv["WX-CO101"]["deliveryStatus"] == "booked_in"
+    assert by_sku_grv["UG-USB3-20256"]["deliveryStatus"] == "backordered"
+    assert by_sku_grv["UG-USB3-20256"]["pendingDeliveryQty"] == 4
+    assert by_sku_grv["UG-USB3-20256"]["salesOrderSources"][0]["label"] == "SO-2"
+    assert grv_data["deliverySummary"]["undeliveredItemCount"] == 2
+    assert grv_data["deliverySummary"]["undeliveredUnitCount"] == 6
