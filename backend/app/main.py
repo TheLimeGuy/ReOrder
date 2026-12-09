@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import threading
+import xml.etree.ElementTree as ET
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -404,19 +405,27 @@ async def xml_upload(
     files: list[UploadFile] = File(...),
     supplier_name: str | None = Query(default=None),
 ) -> dict[str, Any]:
+    saved_files: list[dict[str, Any]] = []
     for file in files:
         raw = await file.read()
         if not raw:
             raise HTTPException(status_code=400, detail=f"Uploaded file '{file.filename}' is empty")
-        xml_registry.add_bytes(
-            raw,
-            filename=file.filename or "supplier.xml",
-            source="upload",
-            supplier_override=supplier_name,
-        )
+        try:
+            saved = xml_registry.save_local_bytes(
+                raw,
+                filename=file.filename or "supplier.xml",
+                directory=PROJECT_ROOT,
+                supplier_override=supplier_name,
+            )
+        except (ET.ParseError, ValueError) as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid XML file '{file.filename}': {exc}",
+            ) from exc
+        saved_files.append(saved)
     feeds = xml_registry.sync_local_directory(PROJECT_ROOT)
     new_epoch = session_store.bump_dataset_epoch("Supplier XML updated")
-    return {"feeds": feeds, "datasetEpoch": new_epoch}
+    return {"feeds": feeds, "datasetEpoch": new_epoch, "savedFiles": saved_files}
 
 
 @app.post("/api/xml/url")
@@ -424,12 +433,16 @@ async def xml_from_url(payload: XmlUrlRequest) -> dict[str, Any]:
     if not payload.url.strip().startswith(("http://", "https://")):
         raise HTTPException(status_code=400, detail="URL must start with http:// or https://")
     try:
-        await xml_registry.add_url(payload.url.strip(), supplier_override=payload.supplierName)
+        saved = await xml_registry.save_local_url(
+            payload.url.strip(),
+            directory=PROJECT_ROOT,
+            supplier_override=payload.supplierName,
+        )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Failed to fetch XML feed: {exc}") from exc
     feeds = xml_registry.sync_local_directory(PROJECT_ROOT)
     new_epoch = session_store.bump_dataset_epoch("Supplier XML imported from URL")
-    return {"feeds": feeds, "datasetEpoch": new_epoch}
+    return {"feeds": feeds, "datasetEpoch": new_epoch, "savedFiles": [saved]}
 
 
 @app.delete("/api/xml/{feed_id:path}")
