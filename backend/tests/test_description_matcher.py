@@ -1,9 +1,11 @@
 from app.description_matcher import (
+    CatalogMatchContext,
     _FeatureTable,
     assign_similarity_groups,
     load_dictionary,
     normalize_for_grouping,
     normalize_for_search,
+    search_unmatched_supplier_items,
 )
 
 
@@ -292,11 +294,11 @@ def test_high_volume_items_above_4_avg_sales_are_not_grouped() -> None:
 def test_ryzen_tier_normalization_and_grouping_isolation() -> None:
     cfg = load_dictionary()
 
-    assert normalize_for_search("LENOVO R7-7730U 16GB", cfg) == "lenovo r7 7730u 16gb"
-    assert normalize_for_search("LENOVO Ryzen 7 7730U 16GB", cfg) == "lenovo r7 7730u 16gb"
-    assert normalize_for_search("LENOVO Ryzen-7-7730U 16GB", cfg) == "lenovo r7 7730u 16gb"
-    assert normalize_for_search("AMD Ryzen™ 7 7800X3D®", cfg) == "amd r7 7800x3d"
-    assert normalize_for_search("LENOVO IP 1 R5- 8GB", cfg) == "lenovo ip 1 r5 8gb"
+    assert normalize_for_search("LENOVO R7-7730U 16GB", cfg) == "lenovo cpu-tier-7 7730u 16gb"
+    assert normalize_for_search("LENOVO Ryzen 7 7730U 16GB", cfg) == "lenovo cpu-tier-7 7730u 16gb"
+    assert normalize_for_search("LENOVO Ryzen-7-7730U 16GB", cfg) == "lenovo cpu-tier-7 7730u 16gb"
+    assert normalize_for_search("AMD Ryzen™ 7 7800X3D®", cfg) == "amd cpu-tier-7 7800x3d"
+    assert normalize_for_search("LENOVO IP 1 R5- 8GB", cfg) == "lenovo ip 1 cpu-tier-5 8gb"
     assert normalize_for_search("PCB-CUBE-R5-3500", cfg) == "pcb-cube-r5-3500"
 
     items = [
@@ -332,3 +334,68 @@ def test_ryzen_tier_normalization_and_grouping_isolation() -> None:
     assert by_id["TIER-R5"]["groupId"] is None
     assert by_id["TIER-R7"]["groupId"] is None
     assert by_id["TIER-R3-XB"]["groupId"] is None
+
+
+def test_cross_brand_cpu_tier_normalization_all_tiers() -> None:
+    cfg = load_dictionary()
+
+    for tier in (3, 5, 7, 9):
+        expected = f"cpu-tier-{tier}"
+        variants = [
+            f"i{tier}",
+            f"core i{tier}",
+            f"ultra {tier}",
+            f"core ultra {tier}",
+            f"core {tier}",
+            f"ryzen {tier}",
+            f"ryzen-{tier}",
+            f"ryzen ai {tier}",
+            f"r{tier}",
+        ]
+        for variant in variants:
+            assert normalize_for_search(variant, cfg) == expected
+
+        # Hyphenated and spaced model suffixes preserve specific CPU model token
+        assert normalize_for_search(f"LENOVO i{tier}-1335U 16GB", cfg) == f"lenovo {expected} 1335u 16gb"
+        assert normalize_for_search(f"ASUS Core Ultra {tier}-125U 16GB", cfg) == f"asus {expected} 125u 16gb"
+        assert normalize_for_search(f"DELL Core {tier}-120U 16GB", cfg) == f"dell {expected} 120u 16gb"
+        assert normalize_for_search(f"HP Ryzen {tier} 7520U 8GB", cfg) == f"hp {expected} 7520u 8gb"
+        assert normalize_for_search(f"ACER R{tier}-7520U 8GB", cfg) == f"acer {expected} 7520u 8gb"
+        assert normalize_for_search(f"LENOVO Ryzen AI {tier} 340 16GB", cfg) == f"lenovo {expected} 340 16gb"
+
+    # Guardrails: non-CPU SKUs/units must not become cpu-tier-* tokens
+    assert normalize_for_search("SANDISK ULTRA 3.0 64GB", cfg) == "sandisk ultra 3 64gb"
+    assert normalize_for_search("SANDISK ULTRA 5GB", cfg) == "sandisk ultra 5gb"
+    assert normalize_for_search("CORE 500 PSU", cfg) == "core 500 psu"
+
+
+def test_cross_brand_cpu_tier_supplier_xml_search() -> None:
+    cfg = load_dictionary()
+    ctx = CatalogMatchContext([], cfg)
+    supplier_items = [
+        {"sku": "SUP-I5", "brand": "LENOVO", "description": "V15 I5-1335U 16GB 512GB", "supplierName": "DistA", "stockQty": 5},
+        {"sku": "SUP-U5", "brand": "ASUS", "description": "ZENBOOK ULTRA 5-125U 16GB 512GB", "supplierName": "DistA", "stockQty": 3},
+        {"sku": "SUP-C5", "brand": "DELL", "description": "INSPIRON CORE 5 120U 16GB 512GB", "supplierName": "DistA", "stockQty": 4},
+        {"sku": "SUP-R5", "brand": "HP", "description": "255 G10 RYZEN 5 7520U 8GB 512GB", "supplierName": "DistA", "stockQty": 6},
+        {"sku": "SUP-I7", "brand": "LENOVO", "description": "V15 I7-1355U 16GB 512GB", "supplierName": "DistA", "stockQty": 5},
+        {"sku": "SUP-R3", "brand": "HP", "description": "255 G10 R3-7320U 8GB 256GB", "supplierName": "DistA", "stockQty": 2},
+        {"sku": "SUP-U9", "brand": "ASUS", "description": "ROG CORE ULTRA 9 185H 32GB 1TB", "supplierName": "DistA", "stockQty": 1},
+    ]
+
+    # Searching "Ryzen 5", "R5", "i5", or "Ultra 5" returns all Tier 5 laptops and excludes Tier 3/7/9
+    for q in ("Ryzen 5", "R5", "i5", "Ultra 5", "Core Ultra 5"):
+        res = search_unmatched_supplier_items(q, supplier_items, ctx)
+        skus = {it["sku"] for it in res["items"]}
+        assert skus == {"SUP-I5", "SUP-U5", "SUP-C5", "SUP-R5"}
+
+    # Searching Tier 7, 3, 9 isolates each tier accurately
+    assert {it["sku"] for it in search_unmatched_supplier_items("Ryzen 7", supplier_items, ctx)["items"]} == {"SUP-I7"}
+    assert {it["sku"] for it in search_unmatched_supplier_items("i3", supplier_items, ctx)["items"]} == {"SUP-R3"}
+    assert {it["sku"] for it in search_unmatched_supplier_items("r9", supplier_items, ctx)["items"]} == {"SUP-U9"}
+
+    # Specific CPU model searches continue to narrow accurately
+    assert {it["sku"] for it in search_unmatched_supplier_items("125u", supplier_items, ctx)["items"]} == {"SUP-U5"}
+    assert search_unmatched_supplier_items("1335u", supplier_items, ctx)["items"][0]["sku"] == "SUP-I5"
+    assert {it["sku"] for it in search_unmatched_supplier_items("i5-1335u", supplier_items, ctx)["items"]} == {"SUP-I5"}
+    assert search_unmatched_supplier_items("7520u", supplier_items, ctx)["items"][0]["sku"] == "SUP-R5"
+    assert {it["sku"] for it in search_unmatched_supplier_items("r5-7520u", supplier_items, ctx)["items"]} == {"SUP-R5"}

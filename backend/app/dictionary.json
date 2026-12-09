@@ -786,15 +786,19 @@
       "mini-hdmi"
     ],
     [
+      "cpu-tier-3",
       "r3"
     ],
     [
+      "cpu-tier-5",
       "r5"
     ],
     [
+      "cpu-tier-7",
       "r7"
     ],
     [
+      "cpu-tier-9",
       "r9"
     ]
   ],
