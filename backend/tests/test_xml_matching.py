@@ -80,11 +80,93 @@ def test_parse_pinnacle_rct_and_asbis_xml() -> None:
         <ProductDescription>13-inch MacBook Neo A18 Pro 8GB 256GB</ProductDescription>
         <ProductCard>https://content.it4profit.com/item</ProductCard>
       </Product>
+      <Product>
+        <ProductCode>MHFF4ZE/B</ProductCode>
+        <Vendor>APPLE</Vendor>
+        <ProductDescription>13-inch MacBook Neo With Price &amp; Stock</ProductDescription>
+        <MY_PRICE>14500.00</MY_PRICE>
+        <AVAIL>5</AVAIL>
+      </Product>
     </ProductCatalog>"""
     sup_a, items_a = parse_xml_feed(io.BytesIO(asbis_xml), "itemList.xml")
     assert sup_a == "Asbis"
     assert items_a[0]["stockQty"] is None
     assert items_a[0]["price"] is None
+    assert items_a[1]["stockQty"] == 5
+    assert items_a[1]["price"] == 14500.0
+
+
+def test_parse_asbis_price_avail_xml() -> None:
+    price_avail_xml = b"""<CONTENT>
+      <COMP_CODE>739</COMP_CODE>
+      <PRICES>
+        <PRICE>
+          <WIC>ZAFN17V2C4WH128</WIC>
+          <DESCRIPTION>THOMSON laptop Neo N-17</DESCRIPTION>
+          <VENDOR_NAME>THOMSON</VENDOR_NAME>
+          <GROUP_NAME>PC Notebook Consumer</GROUP_NAME>
+          <AVAIL>0</AVAIL>
+          <RETAIL_PRICE>5499.00</RETAIL_PRICE>
+          <MY_PRICE>3999.00</MY_PRICE>
+          <WARRANTYTERM>12</WARRANTYTERM>
+          <SMALL_IMAGE>https://content.it4profit.com/pimg/item1.png</SMALL_IMAGE>
+          <PRODUCT_CARD>https://content.it4profit.com/itshop/itemcard_cs.jsp?ITEM=1&amp;THEME=asbis&amp;LANG=en</PRODUCT_CARD>
+          <EAN>3663792033464</EAN>
+        </PRICE>
+        <PRICE>
+          <WIC>WAVE-MLO5</WIC>
+          <DESCRIPTION>UBIQUITI Wave MLO5</DESCRIPTION>
+          <VENDOR_NAME>UBIQUITI</VENDOR_NAME>
+          <GROUP_NAME>Networking - Accessories</GROUP_NAME>
+          <AVAIL>14</AVAIL>
+          <RETAIL_PRICE>9399.00</RETAIL_PRICE>
+          <MY_PRICE>6895.00</MY_PRICE>
+          <WARRANTYTERM>12</WARRANTYTERM>
+          <EAN>0</EAN>
+        </PRICE>
+        <PRICE>
+          <WIC>UVC-AI-PRO</WIC>
+          <DESCRIPTION>Ubiquiti UVC-AI-Pro Camera</DESCRIPTION>
+          <VENDOR_NAME>UBIQUITI</VENDOR_NAME>
+          <GROUP_NAME>IP Camera</GROUP_NAME>
+          <AVAIL>20+</AVAIL>
+          <RETAIL_PRICE>12099.00</RETAIL_PRICE>
+          <WARRANTYTERM>24</WARRANTYTERM>
+          <EAN></EAN>
+        </PRICE>
+      </PRICES>
+    </CONTENT>"""
+
+    sup, items = parse_xml_feed(io.BytesIO(price_avail_xml), "PriceAvail.xml.xml")
+    assert sup == "Asbis"
+    assert len(items) == 3
+
+    assert items[0]["supplierName"] == "Asbis"
+    assert items[0]["sku"] == "ZAFN17V2C4WH128"
+    assert items[0]["vendorCode"] == "ZAFN17V2C4WH128"
+    assert items[0]["brand"] == "THOMSON"
+    assert items[0]["category"] == "PC Notebook Consumer"
+    assert items[0]["stockQty"] == 0
+    assert items[0]["price"] == 3999.0
+    assert items[0]["barcode"] == "3663792033464"
+    assert items[0]["warranty"] == 12
+    assert items[0]["imageUrl"] == "https://content.it4profit.com/pimg/item1.png"
+    assert items[0]["url"] == "https://content.it4profit.com/itshop/itemcard_cs.jsp?ITEM=1&THEME=asbis&LANG=en"
+
+    assert items[1]["stockQty"] == 14
+    assert items[1]["price"] == 6895.0
+    assert items[1]["barcode"] is None
+
+    assert items[2]["stockQty"] == 20
+    assert items[2]["price"] == 12099.0  # fallback to RETAIL_PRICE
+    assert items[2]["barcode"] is None
+    assert items[2]["warranty"] == 24
+
+    # Also detect as Asbis when filename is generic
+    sup_generic, items_generic = parse_xml_feed(io.BytesIO(price_avail_xml), "feed.xml")
+    assert sup_generic == "Asbis"
+    assert len(items_generic) == 3
+    assert items_generic[2]["supplierName"] == "Asbis"
 
 
 def test_cross_catalog_matching_exact_ugreen_apple_and_fuzzy() -> None:

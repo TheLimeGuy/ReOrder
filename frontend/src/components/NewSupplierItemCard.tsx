@@ -4,7 +4,6 @@ import {
   buildCartItemFromNewSupplierItem,
   getNewItemKey,
   getStockBadgeColor,
-  isAsbisSupplier,
 } from "../lib/stockViewHelpers";
 import { AddToCartItemInput, ItemPendingStatus } from "../types/orders";
 import { NewSupplierItem } from "../types/stock";
@@ -34,7 +33,6 @@ export function NewSupplierItemCard({
 }: NewSupplierItemCardProps) {
   const [hasHeroImage, setHasHeroImage] = useState(false);
   const newItemKey = getNewItemKey(item);
-  const isAsbis = isAsbisSupplier(item.supplierName);
   const isOutOfStock = item.stockQty === 0;
   const pending = getPendingStatus?.(item.sku, item.sku);
   const hasHeroBand = !compactForFeed || hasHeroImage;
@@ -94,7 +92,7 @@ export function NewSupplierItemCard({
               <div className="pointer-events-none absolute right-2 top-2">
                 {item.stockQty === null ? (
                   <Badge color="gray" size="xs" className="shadow-sm">
-                    {isAsbis ? "Check" : "N/A"}
+                    N/A
                   </Badge>
                 ) : (
                   <Badge
@@ -127,7 +125,7 @@ export function NewSupplierItemCard({
               </div>
               {item.stockQty === null ? (
                 <Badge color="gray" size="xs">
-                  {isAsbis ? "Check" : "N/A"}
+                  N/A
                 </Badge>
               ) : (
                 <Badge color={getStockBadgeColor(item.stockQty)} size="xs">
@@ -186,20 +184,12 @@ export function NewSupplierItemCard({
             )}
           </div>
 
-          {(pending?.isPending || isOutOfStock || (isAsbis && item.stockQty === null)) && (
+          {(pending?.isPending || isOutOfStock) && (
             <div className="flex flex-wrap items-center gap-1.5">
               <PendingOrderBadges pending={pending} compact />
               {isOutOfStock && (
                 <span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800 dark:bg-red-950/70 dark:text-red-300">
                   Out of stock at supplier
-                </span>
-              )}
-              {isAsbis && item.stockQty === null && (
-                <span
-                  className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
-                  title="We do not have live stock or prices for Asbis. Please check with Asbis before ordering."
-                >
-                  Check stock &amp; price
                 </span>
               )}
             </div>

@@ -72,7 +72,7 @@ def _parse_float(raw: str) -> float | None:
 def _parse_int(raw: str) -> int | None:
     if not raw:
         return None
-    cleaned = raw.replace(",", "").strip()
+    cleaned = raw.replace(",", "").strip().rstrip("+").strip()
     try:
         return int(float(cleaned))
     except ValueError:
@@ -90,6 +90,8 @@ def _detect_supplier_from_root(root_tag: str, filename: str) -> tuple[str, str]:
         return "rct", "Rectron"
     if lower == "productcatalog":
         return "asbis", "Asbis"
+    if lower == "content" and ("asbis" in filename.lower() or "priceavail" in filename.lower()):
+        return "asbis_priceavail", "Asbis"
     stem = Path(filename).stem.replace("_", " ").replace("-", " ").strip()
     return "generic", stem or "Supplier"
 
@@ -185,6 +187,8 @@ def _parse_asbis_product(elem: ET.Element, supplier_name: str) -> dict[str, Any]
         _parse_image_url(_first_nested_text(elem, "Images", "Image"))
         or _parse_image_url(_text(elem, "Image"))
     )
+    price = _parse_float(_text(elem, "MY_PRICE", "Price", "RETAIL_PRICE", "Cost"))
+    stock_qty = _parse_int(_text(elem, "AVAIL", "Stock", "StockQty", "Qty", "Available"))
     return {
         "supplierName": supplier_name,
         "sku": sku,
@@ -192,14 +196,39 @@ def _parse_asbis_product(elem: ET.Element, supplier_name: str) -> dict[str, Any]
         "brand": _text(elem, "Vendor") or None,
         "barcode": _text(elem, "EAN", "UPC", "Barcode") or None,
         "description": desc or sku,
-        "price": None,
-        "stockQty": None,
+        "price": price,
+        "stockQty": stock_qty,
         "stockBreakdown": None,
         "eta": None,
         "url": _text(elem, "ProductCard") or None,
         "imageUrl": image_url,
         "category": _text(elem, "ProductType", "Category") or None,
         "weight": _parse_float(_text(elem, "Weight")),
+    }
+
+
+def _parse_asbis_price_product(elem: ET.Element, supplier_name: str) -> dict[str, Any] | None:
+    sku = _text(elem, "WIC")
+    desc = _text(elem, "DESCRIPTION")
+    if not sku and not desc:
+        return None
+    raw_ean = _text(elem, "EAN")
+    barcode = raw_ean if raw_ean and raw_ean != "0" else None
+    return {
+        "supplierName": supplier_name,
+        "sku": sku,
+        "vendorCode": sku or None,
+        "brand": _text(elem, "VENDOR_NAME") or None,
+        "barcode": barcode,
+        "description": desc or sku,
+        "price": _parse_float(_text(elem, "MY_PRICE", "RETAIL_PRICE")),
+        "stockQty": _parse_int(_text(elem, "AVAIL")),
+        "stockBreakdown": None,
+        "eta": None,
+        "url": _text(elem, "PRODUCT_CARD") or None,
+        "imageUrl": _parse_image_url(_text(elem, "SMALL_IMAGE")),
+        "category": _text(elem, "GROUP_NAME") or None,
+        "warranty": _parse_int(_text(elem, "WARRANTYTERM")),
     }
 
 
@@ -251,6 +280,7 @@ _RECORD_PARSERS = {
     "pinnacle": ("PTH_XaltPL_Feed_SPMRH001", _parse_pinnacle_product),
     "rct": ("ProductDto", _parse_rct_product),
     "asbis": ("Product", _parse_asbis_product),
+    "asbis_priceavail": ("PRICE", _parse_asbis_price_product),
 }
 
 
@@ -273,12 +303,23 @@ def parse_xml_feed(
     context = ET.iterparse(stream, events=("start", "end"))
     for event, elem in context:
         tag = _strip_ns(elem.tag)
-        if event == "start" and feed_kind is None:
-            root_elem = elem
-            feed_kind, detected_name = _detect_supplier_from_root(tag, filename)
-            if not supplier_name:
-                supplier_name = detected_name
-            if feed_kind in _RECORD_PARSERS:
+        if event == "start":
+            if feed_kind is None:
+                root_elem = elem
+                feed_kind, detected_name = _detect_supplier_from_root(tag, filename)
+                if not supplier_name:
+                    supplier_name = detected_name
+                if feed_kind in _RECORD_PARSERS:
+                    record_tag, parser_fn = _RECORD_PARSERS[feed_kind]
+            elif (
+                feed_kind == "generic"
+                and tag.lower() == "prices"
+                and root_elem is not None
+                and _strip_ns(root_elem.tag).lower() == "content"
+            ):
+                feed_kind = "asbis_priceavail"
+                if not supplier_override:
+                    supplier_name = "Asbis"
                 record_tag, parser_fn = _RECORD_PARSERS[feed_kind]
             continue
 

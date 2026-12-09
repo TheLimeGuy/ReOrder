@@ -4,7 +4,6 @@ import {
   DeckSlide,
   formatNumber,
   getStockBadgeColor,
-  isAsbisMatch,
 } from "../lib/stockViewHelpers";
 
 interface OosAlternativesGridProps {
@@ -121,7 +120,6 @@ export function OosAlternativesGrid({
           const qty = parentState.getEffectiveAltQty(match);
           const diff =
             match.price !== null && ourCost > 0 ? match.price - ourCost : null;
-          const isAsbis = isAsbisMatch(match);
 
           return (
             <button
@@ -152,7 +150,7 @@ export function OosAlternativesGrid({
                     size="xs"
                     className="inline-flex px-1 py-0 text-[10px]"
                   >
-                    {isAsbis ? "Check" : "N/A"}
+                    N/A
                   </Badge>
                 ) : (
                   <Badge

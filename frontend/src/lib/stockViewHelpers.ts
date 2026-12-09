@@ -92,10 +92,6 @@ export function getNewItemKey(item: NewSupplierItem): string {
   return `${item.supplierName}::${item.sku}`;
 }
 
-export function isAsbisSupplier(supplierName: string): boolean {
-  return supplierName.trim().toLowerCase() === "asbis";
-}
-
 export function buildNewSupplierEntries(
   newItems?: NewSupplierItem[]
 ): TableEntry[] {
@@ -377,10 +373,6 @@ export function getAltOverrideKey(
   return `${itemNo}::${match.supplierName}::${match.sku}`;
 }
 
-export function isAsbisMatch(match: SupplierMatch): boolean {
-  return match.supplierName.trim().toLowerCase() === "asbis";
-}
-
 export function buildSupplierTags(
   matches: SupplierMatch[] | undefined,
   ourCost: number
@@ -488,7 +480,6 @@ export interface ItemOrderState {
   getEffectiveAltQty: (m: SupplierMatch) => number;
   orderedAlternatives: { match: SupplierMatch; qty: number }[];
   hasOrderedAlternative: boolean;
-  showMainAsbisNotice: boolean;
 }
 
 export function computeItemOrderState(
@@ -503,14 +494,13 @@ export function computeItemOrderState(
   const bestAlternative =
     isOutOfStockAtSupplier && sortedAlternatives.length > 0
       ? sortedAlternatives.find((m) => m.stockQty !== null && m.stockQty > 0) ??
-        sortedAlternatives.find((m) => isAsbisMatch(m)) ??
         null
       : null;
   const hasAutoAlternativeOrder = Boolean(
     bestAlternative && item.recommendedQty > 0
   );
   const getAutoAltQty = (m: SupplierMatch): number => {
-    const canOrder = (m.stockQty !== null && m.stockQty > 0) || isAsbisMatch(m);
+    const canOrder = m.stockQty !== null && m.stockQty > 0;
     if (!canOrder) return 0;
     const isBest = Boolean(
       hasAutoAlternativeOrder &&
@@ -521,7 +511,7 @@ export function computeItemOrderState(
     return isBest ? item.recommendedQty : 0;
   };
   const getEffectiveAltQty = (m: SupplierMatch): number => {
-    const canOrder = (m.stockQty !== null && m.stockQty > 0) || isAsbisMatch(m);
+    const canOrder = m.stockQty !== null && m.stockQty > 0;
     if (!canOrder) return 0;
     const autoQty = getAutoAltQty(m);
     return altQtyOverrides[getAltOverrideKey(item.itemNo, m)] ?? autoQty;
@@ -530,20 +520,6 @@ export function computeItemOrderState(
     .map((m) => ({ match: m, qty: getEffectiveAltQty(m) }))
     .filter((entry) => entry.qty > 0);
   const hasOrderedAlternative = orderedAlternatives.length > 0;
-  const hasAsbisExactOrFuzzy = supplierMatches.some(
-    (m) =>
-      isAsbisMatch(m) &&
-      (m.matchType === "exact" || m.matchType === "fuzzy") &&
-      m.stockQty === null
-  );
-  const hasNonAsbisInStockExact = supplierMatches.some(
-    (m) =>
-      (m.matchType === "exact" || m.isPrimarySupplier) &&
-      m.stockQty !== null &&
-      m.stockQty > 0
-  );
-  const showMainAsbisNotice =
-    !isOutOfStockAtSupplier && hasAsbisExactOrFuzzy && !hasNonAsbisInStockExact;
 
   return {
     tags,
@@ -555,7 +531,6 @@ export function computeItemOrderState(
     getEffectiveAltQty,
     orderedAlternatives,
     hasOrderedAlternative,
-    showMainAsbisNotice,
   };
 }
 

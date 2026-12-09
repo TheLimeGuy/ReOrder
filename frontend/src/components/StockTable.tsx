@@ -14,8 +14,6 @@ import {
   getDaysSinceDate,
   getNewItemKey,
   getStockBadgeColor,
-  isAsbisMatch,
-  isAsbisSupplier,
   STALE_SOLD_DAYS,
   StockRowItem,
   StockViewProps,
@@ -31,7 +29,7 @@ import { SalesComparisonChart } from "./SalesComparisonChart";
 import { SupplierAutocompleteInput } from "./SupplierAutocompleteInput";
 
 export type { StockRowItem };
-export { buildSupplierTags, getAltOverrideKey, isAsbisMatch };
+export { buildSupplierTags, getAltOverrideKey };
 
 const HEADERS: { label: string; key?: SortKey; align?: "right" | "left" }[] = [
   { label: "Itemno", key: "itemNo" },
@@ -187,7 +185,6 @@ export function StockTable({
       getEffectiveAltQty,
       orderedAlternatives,
       hasOrderedAlternative,
-      showMainAsbisNotice,
     } = computeItemOrderState(item, altQtyOverrides);
     const calcQty = item.calculatedRecommendedQty ?? item.recommendedQty;
     const effectiveRowClassName = hasOrderedAlternative
@@ -324,14 +321,6 @@ export function StockTable({
                   &nbsp;
                 </div>
               ) : null}
-              {showMainAsbisNotice && (
-                <div
-                  className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400"
-                  title="We do not have live stock or prices for Asbis. Please check with Asbis before ordering."
-                >
-                  Check Asbis stock &amp; price
-                </div>
-              )}
             </div>
           )}
         </Table.Cell>
@@ -497,8 +486,7 @@ export function StockTable({
                       const altKey = getAltOverrideKey(item.itemNo, m);
                       const isAltInStock =
                         m.stockQty !== null && m.stockQty > 0;
-                      const isAltAsbis = isAsbisMatch(m);
-                      const canOrderAlt = isAltInStock || isAltAsbis;
+                      const canOrderAlt = isAltInStock;
                       const autoAltQty = showAltQtyCol ? getAutoAltQty(m) : 0;
                       const altQty = showAltQtyCol ? getEffectiveAltQty(m) : 0;
                       return (
@@ -589,14 +577,6 @@ export function StockTable({
                                       calculated={autoAltQty}
                                     />
                                   </div>
-                                  {isAltAsbis && !isAltInStock && (
-                                    <span
-                                      className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400"
-                                      title="We do not have live stock or prices for Asbis. Please check with Asbis before ordering."
-                                    >
-                                      Check stock &amp; price
-                                    </span>
-                                  )}
                                 </div>
                               ) : (
                                 <span
@@ -716,7 +696,6 @@ export function StockTable({
   const renderNewItemRow = (item: NewSupplierItem, key: string) => {
     const newItemKey = getNewItemKey(item);
     const qty = newItemQtyOverrides[newItemKey] ?? 0;
-    const isAsbis = isAsbisSupplier(item.supplierName);
     const isOutOfStock = item.stockQty === 0;
     const pending = getPendingStatus?.(item.sku, item.sku);
 
@@ -784,14 +763,6 @@ export function StockTable({
                 ariaLabel={`Clear order quantity for new item ${item.sku} to 0`}
               />
             </div>
-            {isAsbis && item.stockQty === null && (
-              <div
-                className="mt-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400"
-                title="We do not have live stock or prices for Asbis. Please check with Asbis before ordering."
-              >
-                Check Asbis stock &amp; price
-              </div>
-            )}
           </div>
         </Table.Cell>
         <Table.Cell
