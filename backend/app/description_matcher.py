@@ -17,6 +17,13 @@ _COLOR_SUFFIX_RE = re.compile(
     r"^([a-z0-9]*(?:[a-z]\d|\d[a-z])[a-z0-9]*)-(?:bk|blk|wh|wht|c|m|y)$",
     re.IGNORECASE,
 )
+_CPU_TIER_RE = re.compile(
+    r"(?<![a-z0-9-])"
+    r"(?:(?:core[\s-]+)?ultra[\s-]+|core[\s-]+(?:i)?|ryzen(?:\s+ai)?[\s-]+|[ir])"
+    r"([3579])"
+    r"(?:(-)(?=[a-z0-9])|-(?=$|[^a-z0-9])|(?=$|[^a-z0-9.]))",
+    re.IGNORECASE,
+)
 _SPEC_ALNUM_RE = re.compile(r"^\d+(?:\.\d+)?(?:ghz|mhz|k)$|^\d+-in-\d+$", re.IGNORECASE)
 _OMITTABLE_GROUPING_WORDS = frozenset(
     {"ink", "cartridge", "toner", "cable", "mouse", "headset", "ergonomic", "w", "sling", "memory", "ram", "poly"}
@@ -70,8 +77,10 @@ def normalize_for_search(text: str, config: dict[str, Any]) -> str:
     pre_fixed = pre_fixed.replace("™", "").replace("®", "")
 
     replaced = _apply_phrase_replacements(pre_fixed, phrases)
-    replaced = re.sub(r"(?<![a-z0-9-])(r[3579])-(?=\d)", r"\1 ", replaced)
-    replaced = re.sub(r"(?<![a-z0-9-])(r[3579])-(?=\s|$)", r"\1", replaced)
+    replaced = _CPU_TIER_RE.sub(
+        lambda m: f"cpu-tier-{m.group(1)}{' ' if m.group(2) else ''}",
+        replaced,
+    )
     # Keep alphanumeric, dots, hyphens, quotes, plus
     raw_tokens = re.findall(r"[a-z0-9\.\-\+\"]+", replaced)
 
@@ -1317,7 +1326,8 @@ def search_unmatched_supplier_items(
         elif raw_q in brand_desc_lower:
             score = 92
         elif token_alias_pairs:
-            haystack = f"{brand_desc_lower} {sku_lower} {vcode_lower}".strip()
+            norm_brand_desc = normalize_for_search(brand_desc_lower, ctx.config)
+            haystack = f"{brand_desc_lower} {norm_brand_desc} {sku_lower} {vcode_lower}".strip()
             haystack_tokens: list[str] | None = None
             total_token_score = 0
             all_matched = True
@@ -1326,7 +1336,7 @@ def search_unmatched_supplier_items(
                 if any(alias in haystack for alias in aliases):
                     total_token_score += 90
                     continue
-                if len(qt) >= 4:
+                if len(qt) >= 4 and not qt.startswith("cpu-tier-"):
                     if haystack_tokens is None:
                         haystack_tokens = _HAYSTACK_TOKEN_RE.findall(haystack)
                     max_dist = 2 if len(qt) >= 7 else 1

@@ -19,11 +19,14 @@ function levenshtein(a: string, b: string): number {
   return prev[b.length];
 }
 
+const CPU_TIER_RE =
+  /(?<![a-z0-9-])(?:(?:core[\s-]+)?ultra[\s-]+|core[\s-]+(?:i)?|ryzen(?:\s+ai)?[\s-]+|[ir])([3579])(?:(-)(?=[a-z0-9])|-(?=$|[^a-z0-9])|(?=$|[^a-z0-9.]))/gi;
+
 export function normalizeQuery(
   query: string,
   dictionary?: DictionaryConfig
 ): string {
-  let text = query.toLowerCase().trim();
+  let text = query.toLowerCase().replace(/[™®]/g, "").trim();
   if (!text) return "";
 
   if (dictionary?.phraseReplacements) {
@@ -38,6 +41,11 @@ export function normalizeQuery(
       );
     }
   }
+
+  text = text.replace(
+    CPU_TIER_RE,
+    (_m, tier: string, sep?: string) => `cpu-tier-${tier}${sep ? " " : ""}`
+  );
 
   const tokens = text.match(/[a-z0-9.\-+"]+/g) ?? [];
   return tokens
@@ -87,7 +95,11 @@ export function fuzzyMatchScore(
         bestTokenScore = Math.max(bestTokenScore, 90);
         continue;
       }
-      if (maxDist > 0 && Math.abs(dt.length - qt.length) <= maxDist) {
+      if (
+        !qt.startsWith("cpu-tier-") &&
+        maxDist > 0 &&
+        Math.abs(dt.length - qt.length) <= maxDist
+      ) {
         const dist = levenshtein(qt, dt);
         if (dist <= maxDist) {
           const score = Math.round(((qt.length - dist) / qt.length) * 85);
