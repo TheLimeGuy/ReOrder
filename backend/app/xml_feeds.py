@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
+import re
+import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, BinaryIO
+from urllib.parse import urlparse
 
 import httpx
 
@@ -330,6 +334,44 @@ class LoadedXmlFeed:
         }
 
 
+def _sanitize_xml_filename(filename: str | None, fallback: str = "supplier.xml") -> str:
+    """Sanitize a user-supplied or URL-derived filename to a safe basename ending in .xml."""
+    raw_name = (filename or "").strip().replace("\\", "/")
+    base = Path(raw_name).name
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._")
+    if cleaned.lower().endswith(".xml"):
+        stem = cleaned[:-4].strip("._")
+    else:
+        stem = cleaned
+    if not stem:
+        fallback_base = Path(fallback.strip().replace("\\", "/")).name
+        fallback_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", fallback_base).strip("._")
+        if fallback_stem.lower().endswith(".xml"):
+            fallback_stem = fallback_stem[:-4].strip("._")
+        stem = fallback_stem or "supplier"
+    return f"{stem}.xml"
+
+
+def _atomic_write_bytes(target_path: Path, raw: bytes) -> None:
+    """Atomically write bytes to target_path using a temp file in the same directory."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path_str = tempfile.mkstemp(
+        prefix=f".{target_path.name}.",
+        suffix=".tmp",
+        dir=str(target_path.parent),
+    )
+    tmp_path = Path(tmp_path_str)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, target_path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
 class XmlFeedRegistry:
     """In-memory registry for local, uploaded, and URL-fetched supplier XML feeds."""
 
@@ -405,10 +447,105 @@ class XmlFeedRegistry:
             resp = await client.get(url)
             resp.raise_for_status()
             raw = resp.content
-        filename = url.rstrip("/").split("/")[-1] or "remote-feed.xml"
-        if not filename.lower().endswith(".xml"):
-            filename = f"{filename}.xml"
+        parsed_path = urlparse(url).path.rstrip("/")
+        filename = Path(parsed_path).name or "remote-feed.xml"
+        filename = _sanitize_xml_filename(filename, fallback="remote-feed.xml")
         return self.add_bytes(raw, filename=filename, source="url", supplier_override=supplier_override)
+
+    def _resolve_local_target_filename(
+        self, directory: Path, sanitized_filename: str, supplier_name: str
+    ) -> str:
+        """Match an existing local XML file by filename (case-insensitive) or supplier name."""
+        if (directory / sanitized_filename).exists():
+            return sanitized_filename
+
+        want_name = sanitized_filename.lower()
+        want_supplier = supplier_name.strip().lower()
+        local_feeds = [
+            feed for fid, feed in self._feeds.items() if fid.startswith("local:")
+        ]
+        for feed in local_feeds:
+            if feed.name.lower() == want_name:
+                return feed.name
+        if want_supplier:
+            for feed in local_feeds:
+                if feed.supplier_name.strip().lower() == want_supplier:
+                    return feed.name
+        return sanitized_filename
+
+    def _remove_stale_nonlocal_feeds(
+        self, target_filename: str, sanitized_filename: str, supplier_name: str
+    ) -> None:
+        """Remove any in-memory upload:/url: feeds superseded by a saved local XML file."""
+        want_names = {target_filename.lower(), sanitized_filename.lower()}
+        want_supplier = supplier_name.strip().lower()
+        for fid in list(self._feeds.keys()):
+            if fid.startswith("local:"):
+                continue
+            feed = self._feeds[fid]
+            if feed.name.lower() in want_names or (
+                want_supplier and feed.supplier_name.strip().lower() == want_supplier
+            ):
+                del self._feeds[fid]
+
+    def save_local_bytes(
+        self,
+        raw: bytes,
+        filename: str | None,
+        directory: Path,
+        supplier_override: str | None = None,
+    ) -> dict[str, Any]:
+        """Validate/parse XML bytes, atomically write to directory, and sync local registry."""
+        sanitized_filename = _sanitize_xml_filename(filename)
+        supplier_name, _items = parse_xml_feed(
+            io.BytesIO(raw),
+            filename=sanitized_filename,
+            supplier_override=supplier_override,
+        )
+
+        self.sync_local_directory(directory)
+        target_filename = self._resolve_local_target_filename(
+            directory, sanitized_filename, supplier_name
+        )
+        target_path = directory / target_filename
+        overwritten = target_path.exists()
+
+        _atomic_write_bytes(target_path, raw)
+
+        # Force sync_local_directory to reload the newly written file even if size/mtime match
+        self._feeds.pop(f"local:{target_filename}", None)
+        self._remove_stale_nonlocal_feeds(target_filename, sanitized_filename, supplier_name)
+        self.sync_local_directory(directory)
+
+        return {
+            "filename": target_filename,
+            "overwritten": overwritten,
+            "supplierName": supplier_name,
+            "feedId": f"local:{target_filename}",
+        }
+
+    async def save_local_url(
+        self,
+        url: str,
+        directory: Path,
+        supplier_override: str | None = None,
+    ) -> dict[str, Any]:
+        """Fetch an XML feed from url, validate, atomically write to directory, and sync."""
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            resp = await client.get(url)
+            resp.raise_for_status()
+            raw = resp.content
+        if not raw:
+            raise ValueError("Fetched XML feed is empty")
+        parsed_path = urlparse(url).path.rstrip("/")
+        raw_filename = Path(parsed_path).name or "remote-feed.xml"
+        filename = _sanitize_xml_filename(raw_filename, fallback="remote-feed.xml")
+        return self.save_local_bytes(
+            raw,
+            filename=filename,
+            directory=directory,
+            supplier_override=supplier_override,
+        )
 
     def remove_feed(self, feed_id: str) -> bool:
         return self._feeds.pop(feed_id, None) is not None

@@ -25,6 +25,26 @@ type PendingXmlAction =
   | { type: "url"; url: string }
   | { type: "remove"; feedId: string; feedName: string };
 
+interface SavedXmlFileInfo {
+  filename: string;
+  overwritten: boolean;
+  supplierName: string;
+  feedId: string;
+}
+
+function formatSavedFilesNotice(savedFiles: SavedXmlFileInfo[]): string {
+  if (savedFiles.length === 1) {
+    const f = savedFiles[0];
+    return `Saved local XML "${f.filename}" (${
+      f.overwritten ? "overwrote existing local file" : "created new local file"
+    } for ${f.supplierName}).`;
+  }
+  const summary = savedFiles
+    .map((f) => `${f.filename} (${f.overwritten ? "overwritten" : "new"})`)
+    .join(", ");
+  return `Saved ${savedFiles.length} local XML files: ${summary}.`;
+}
+
 export function ImportSupplierProductsModal({
   open,
   onClose,
@@ -37,6 +57,7 @@ export function ImportSupplierProductsModal({
   const [supplierName, setSupplierName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingXmlAction | null>(
     null
   );
@@ -60,8 +81,9 @@ export function ImportSupplierProductsModal({
     if (!pendingAction) return;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      let json: { datasetEpoch?: number } = {};
+      let json: { datasetEpoch?: number; savedFiles?: SavedXmlFileInfo[] } = {};
       let reason = "Supplier XML updated";
 
       if (pendingAction.type === "upload") {
@@ -81,6 +103,9 @@ export function ImportSupplierProductsModal({
         }
         json = await res.json();
         reason = "Supplier XML uploaded";
+        if (json.savedFiles && json.savedFiles.length > 0) {
+          setNotice(formatSavedFilesNotice(json.savedFiles));
+        }
       } else if (pendingAction.type === "url") {
         const res = await fetch("/api/xml/url", {
           method: "POST",
@@ -97,6 +122,9 @@ export function ImportSupplierProductsModal({
         json = await res.json();
         setUrl("");
         reason = "Supplier XML imported from URL";
+        if (json.savedFiles && json.savedFiles.length > 0) {
+          setNotice(formatSavedFilesNotice(json.savedFiles));
+        }
       } else if (pendingAction.type === "remove") {
         const res = await fetch(
           `/api/xml/${encodeURIComponent(pendingAction.feedId)}`,
@@ -129,13 +157,18 @@ export function ImportSupplierProductsModal({
             {error}
           </Alert>
         )}
+        {notice && (
+          <Alert color="success" onDismiss={() => setNotice(null)}>
+            {notice}
+          </Alert>
+        )}
 
         <div>
           <h3 className="mb-2 text-sm font-semibold text-gray-800 dark:text-neutral-200">
             Active XML Feeds ({feeds.length})
           </h3>
           <p className="mb-2 text-xs text-gray-500 dark:text-neutral-400">
-            XML files in the project root are loaded automatically. You can also upload additional .xml files or import a feed URL below.
+            XML files in the project root are loaded automatically. Uploading .xml files or importing a URL saves them locally and overwrites any matching existing local feed.
           </p>
           {feeds.length === 0 ? (
             <div className="rounded-lg border border-dashed border-gray-300 p-4 text-center text-sm text-gray-500 dark:border-neutral-800 dark:text-neutral-400">
