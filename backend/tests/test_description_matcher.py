@@ -287,3 +287,48 @@ def test_high_volume_items_above_4_avg_sales_are_not_grouped() -> None:
     # FD-A (avg 5 > 4) stays standalone, leaving FD-B alone
     assert by_id["FD-A"]["groupId"] is None
     assert by_id["FD-B"]["groupId"] is None
+
+
+def test_ryzen_tier_normalization_and_grouping_isolation() -> None:
+    cfg = load_dictionary()
+
+    assert normalize_for_search("LENOVO R7-7730U 16GB", cfg) == "lenovo r7 7730u 16gb"
+    assert normalize_for_search("LENOVO Ryzen 7 7730U 16GB", cfg) == "lenovo r7 7730u 16gb"
+    assert normalize_for_search("LENOVO Ryzen-7-7730U 16GB", cfg) == "lenovo r7 7730u 16gb"
+    assert normalize_for_search("AMD Ryzen™ 7 7800X3D®", cfg) == "amd r7 7800x3d"
+    assert normalize_for_search("LENOVO IP 1 R5- 8GB", cfg) == "lenovo ip 1 r5 8gb"
+    assert normalize_for_search("PCB-CUBE-R5-3500", cfg) == "pcb-cube-r5-3500"
+
+    items = [
+        {"itemNo": "LAP-R7-A", "description": "LENOVO V15 R7-7730U 16GB 512GB W11H"},
+        {"itemNo": "LAP-R7-B", "description": "LENOVO V15 RYZEN 7 7730U 16GB 512GB W11H"},
+        {"itemNo": "LAP-R5-A", "description": "LENOVO V15 R5-7520U 8GB 512GB W11H"},
+        {"itemNo": "LAP-R5-B", "description": "LENOVO V15 RYZEN 5 7520U 8GB 512GB W11H"},
+        {"itemNo": "CPU-R3-A", "description": "AMD R3 4100 4C/8T 4.0GHZ"},
+        {"itemNo": "CPU-R3-B", "description": "AMD RYZEN 3 4100 4C/8T 4.0GHZ"},
+        {"itemNo": "CPU-R9-A", "description": "AMD R9 9950X 16C/32T AM5"},
+        {"itemNo": "CPU-R9-B", "description": "AMD RYZEN 9 9950X 16C/32T AM5"},
+        # Same specs except Ryzen tier (and even cross-brand) must never merge across tiers
+        {"itemNo": "TIER-R5", "description": "HP 255 R5 16GB 512GB 15.6\" W11H"},
+        {"itemNo": "TIER-R7", "description": "HP 255 RYZEN 7 16GB 512GB 15.6\" W11H"},
+        {"itemNo": "TIER-R3-XB", "description": "ASUS 255 RYZEN 3 16GB 512GB 15.6\" W11H"},
+    ]
+    grouped = assign_similarity_groups(items, cfg)
+    by_id = {it["itemNo"]: it for it in grouped}
+
+    assert by_id["LAP-R7-A"]["groupId"] is not None
+    assert by_id["LAP-R7-A"]["groupId"] == by_id["LAP-R7-B"]["groupId"]
+
+    assert by_id["LAP-R5-A"]["groupId"] is not None
+    assert by_id["LAP-R5-A"]["groupId"] == by_id["LAP-R5-B"]["groupId"]
+
+    assert by_id["CPU-R3-A"]["groupId"] is not None
+    assert by_id["CPU-R3-A"]["groupId"] == by_id["CPU-R3-B"]["groupId"]
+
+    assert by_id["CPU-R9-A"]["groupId"] is not None
+    assert by_id["CPU-R9-A"]["groupId"] == by_id["CPU-R9-B"]["groupId"]
+
+    assert by_id["LAP-R7-A"]["groupId"] != by_id["LAP-R5-A"]["groupId"]
+    assert by_id["TIER-R5"]["groupId"] is None
+    assert by_id["TIER-R7"]["groupId"] is None
+    assert by_id["TIER-R3-XB"]["groupId"] is None
