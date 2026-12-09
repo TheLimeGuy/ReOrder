@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 interface SupplierAutocompleteInputProps {
   itemNo: string;
@@ -26,7 +27,15 @@ export function SupplierAutocompleteInput({
   const [draft, setDraft] = useState(value);
   const [isFocused, setIsFocused] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [dropdownStyle, setDropdownStyle] = useState<{
+    top?: number;
+    bottom?: number;
+    left: number;
+    width: number;
+  } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Prevent synchronous blur() after Enter/Escape/click selection from committing stale draft
+  const skipNextBlurCommitRef = useRef(false);
 
   useEffect(() => {
     setDraft(value);
@@ -64,6 +73,37 @@ export function SupplierAutocompleteInput({
     setActiveIndex(0);
   }, [draft]);
 
+  useLayoutEffect(() => {
+    if (!showSuggestions) return;
+
+    const updatePosition = () => {
+      if (!inputRef.current) return;
+      const rect = inputRef.current.getBoundingClientRect();
+      const width = fullWidth ? rect.width : 208;
+      const left = Math.min(
+        Math.max(8, rect.left),
+        Math.max(8, window.innerWidth - width - 8)
+      );
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const spaceAbove = rect.top;
+      const flipAbove = spaceBelow < 204 && spaceAbove > spaceBelow;
+
+      setDropdownStyle(
+        flipAbove
+          ? { bottom: window.innerHeight - rect.top + 4, left, width }
+          : { top: rect.bottom + 4, left, width }
+      );
+    };
+
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [showSuggestions, fullWidth]);
+
   const commit = (nextValue: string) => {
     const trimmed = nextValue.trim();
     if (!trimmed) {
@@ -91,11 +131,16 @@ export function SupplierAutocompleteInput({
         }
         value={draft}
         onFocus={(e) => {
+          skipNextBlurCommitRef.current = false;
           setIsFocused(true);
           e.currentTarget.select();
         }}
         onBlur={() => {
           setIsFocused(false);
+          if (skipNextBlurCommitRef.current) {
+            skipNextBlurCommitRef.current = false;
+            return;
+          }
           commit(draft);
         }}
         onChange={(e) => {
@@ -117,11 +162,13 @@ export function SupplierAutocompleteInput({
               showSuggestions && suggestions[activeIndex]
                 ? suggestions[activeIndex]
                 : draft;
+            skipNextBlurCommitRef.current = true;
             commit(chosen);
             setIsFocused(false);
             inputRef.current?.blur();
           } else if (e.key === "Escape") {
             e.preventDefault();
+            skipNextBlurCommitRef.current = true;
             setDraft(value);
             setIsFocused(false);
             inputRef.current?.blur();
@@ -146,39 +193,44 @@ export function SupplierAutocompleteInput({
           ↺
         </button>
       )}
-      {showSuggestions && (
-        <ul
-          role="listbox"
-          aria-label={`Supplier suggestions for ${itemNo}`}
-          className={`absolute left-0 top-full z-30 mt-1 max-h-48 ${
-            fullWidth ? "w-full" : "w-52"
-          } overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-neutral-800 dark:bg-neutral-950`}
-        >
-          {suggestions.map((sup, idx) => (
-            <li key={sup} role="option" aria-selected={idx === activeIndex}>
-              <button
-                type="button"
-                onMouseDown={(e) => {
-                  // Prevent input blur before selection commits
-                  e.preventDefault();
-                  commit(sup);
-                  setIsFocused(false);
-                  inputRef.current?.blur();
-                }}
-                onMouseEnter={() => setActiveIndex(idx)}
-                className={`block w-full truncate px-2.5 py-1.5 text-left text-xs ${
-                  idx === activeIndex
-                    ? "bg-blue-50 font-medium text-blue-900 dark:bg-blue-950/60 dark:text-blue-200"
-                    : "text-gray-800 hover:bg-gray-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
-                }`}
-                title={sup}
-              >
-                {sup}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {showSuggestions &&
+        dropdownStyle &&
+        createPortal(
+          <ul
+            role="listbox"
+            aria-label={`Supplier suggestions for ${itemNo}`}
+            style={dropdownStyle}
+            className="fixed z-50 max-h-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
+          >
+            {suggestions.map((sup, idx) => (
+              <li key={sup} role="option" aria-selected={idx === activeIndex}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    // Prevent input blur before selection commits
+                    e.preventDefault();
+                    if (document.activeElement === inputRef.current) {
+                      skipNextBlurCommitRef.current = true;
+                    }
+                    commit(sup);
+                    setIsFocused(false);
+                    inputRef.current?.blur();
+                  }}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  className={`block w-full truncate px-2.5 py-1.5 text-left text-xs ${
+                    idx === activeIndex
+                      ? "bg-blue-50 font-medium text-blue-900 dark:bg-blue-950/60 dark:text-blue-200"
+                      : "text-gray-800 hover:bg-gray-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
+                  }`}
+                  title={sup}
+                >
+                  {sup}
+                </button>
+              </li>
+            ))}
+          </ul>,
+          document.body
+        )}
     </div>
   );
 }
