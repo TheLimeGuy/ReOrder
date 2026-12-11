@@ -416,15 +416,16 @@ async def xml_upload(
                 filename=file.filename or "supplier.xml",
                 directory=PROJECT_ROOT,
                 supplier_override=supplier_name,
+                content_type=file.content_type,
             )
         except (ET.ParseError, ValueError) as exc:
             raise HTTPException(
                 status_code=400,
-                detail=f"Invalid XML file '{file.filename}': {exc}",
+                detail=f"Invalid feed file '{file.filename}': {exc}",
             ) from exc
         saved_files.append(saved)
     feeds = xml_registry.sync_local_directory(PROJECT_ROOT)
-    new_epoch = session_store.bump_dataset_epoch("Supplier XML updated")
+    new_epoch = session_store.bump_dataset_epoch("Supplier feed updated")
     return {"feeds": feeds, "datasetEpoch": new_epoch, "savedFiles": saved_files}
 
 
@@ -439,18 +440,18 @@ async def xml_from_url(payload: XmlUrlRequest) -> dict[str, Any]:
             supplier_override=payload.supplierName,
         )
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Failed to fetch XML feed: {exc}") from exc
+        raise HTTPException(status_code=400, detail=f"Failed to fetch supplier feed: {exc}") from exc
     feeds = xml_registry.sync_local_directory(PROJECT_ROOT)
-    new_epoch = session_store.bump_dataset_epoch("Supplier XML imported from URL")
+    new_epoch = session_store.bump_dataset_epoch("Supplier feed imported from URL")
     return {"feeds": feeds, "datasetEpoch": new_epoch, "savedFiles": [saved]}
 
 
 @app.delete("/api/xml/{feed_id:path}")
 def xml_delete(feed_id: str) -> dict[str, Any]:
     if not xml_registry.remove_feed(feed_id):
-        raise HTTPException(status_code=404, detail="XML feed not found")
+        raise HTTPException(status_code=404, detail="Supplier feed not found")
     feeds = xml_registry.summaries()
-    new_epoch = session_store.bump_dataset_epoch("Supplier XML removed")
+    new_epoch = session_store.bump_dataset_epoch("Supplier feed removed")
     return {"feeds": feeds, "datasetEpoch": new_epoch}
 
 
