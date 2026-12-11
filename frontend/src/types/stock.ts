@@ -42,6 +42,8 @@ export interface XmlFeedSummary {
   name: string;
   supplierName: string;
   source: "local" | "upload" | "url";
+  format?: "xml" | "csv";
+  detectedColumns?: Record<string, string>;
   itemCount: number;
   hasStock: boolean;
   hasPrice: boolean;
@@ -76,6 +78,7 @@ export interface DictionaryConfig {
   phraseReplacements: Record<string, string>;
   ignoredForGrouping: string[];
   sizePattern: string;
+  brandTokens?: string[];
   exclusiveTypes: string[][];
   neverGroup: string[][];
   alwaysGroup: string[][];

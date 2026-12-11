@@ -260,7 +260,7 @@ def extract_attribute_key(
         wm = re.search(r"\b(\d{2,3})w\b", norm_search)
         if wm:
             watts = f"{wm.group(1)}w"
-            laptop_brands = toks & {"hp", "dell", "acer", "lenovo", "asus", "toshiba"}
+            laptop_brands = toks & {"hp", "dell", "acer", "lenovo", "asus", "toshiba", "mecer", "dynabook"}
             if "usb-c" in toks or ("gan" in toks and watts in ("20w", "30w", "45w", "65w")) or (watts == "20w" and "wall" in raw_l):
                 return ("charger", "usb-c", watts)
             if laptop_brands and len(laptop_brands) == 1:

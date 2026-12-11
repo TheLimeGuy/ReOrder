@@ -1,7 +1,7 @@
 # ReOrder
-A tool that uses the history of sold items to calculate how many items should be ordered to meet demand, group catalog variants, and match against supplier XML feeds for stock availability and cross-brand alternatives.
+A tool that uses the history of sold items to calculate how many items should be ordered to meet demand, group catalog variants, and match against supplier XML feeds and CSV stocklists for stock availability and cross-brand alternatives.
 
-> **XML File Policy:** All `.xml` files are gitignored by default except test fixtures inside `backend/tests/`.
+> **Supplier Feed File Policy:** All `.xml` and `.csv` files are gitignored by default except test fixtures inside `backend/tests/`.
 
 ---
 
@@ -22,7 +22,7 @@ A tool that uses the history of sold items to calculate how many items should be
    ```
 3. **Data & Database:**
    - The SQLite database (`backend/data/reorder.db`, overridable via `DATABASE_URL`) is created automatically on startup.
-   - `STOCKLEVELINFO.TXT` and supplier `*.xml` feeds are gitignored; place them in the repository root or upload them through the UI.
+   - `STOCKLEVELINFO.TXT`, supplier `*.xml` feeds, and distributor `*.csv` stocklists are gitignored; place them in the repository root or upload them through the UI.
 
 ### Starting the app
 
@@ -104,7 +104,9 @@ For items without structured attribute keys (and as pre-processing for all items
 
 ---
 
-## Supplier XML Matching & Alternatives (`backend/app/xml_feeds.py`, `backend/app/description_matcher.py`, `frontend/src/components/StockTable.tsx`)
+## Supplier Feed Matching (XML & CSV) & Alternatives (`backend/app/xml_feeds.py`, `backend/app/csv_feeds.py`, `backend/app/description_matcher.py`, `frontend/src/components/StockTable.tsx`)
+
+- **Supported Formats:** Both supplier `.xml` feeds and distributor `.csv` stocklists (with adaptive header/content column inference for arbitrary CSV layouts) are normalized into a unified supplier item schema.
 
 - **Match Types:**
   - `exact`: Matches supplier `sku` or `vendorCode`.

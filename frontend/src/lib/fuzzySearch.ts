@@ -81,6 +81,10 @@ export function fuzzyMatchScore(
   const descTokens = normalizedDescription.split(/\s+/).filter(Boolean);
   if (descTokens.length === 0) return 0;
 
+  const brandSet = new Set(
+    (dictionary?.brandTokens ?? []).map((b) => b.toLowerCase())
+  );
+
   let totalScore = 0;
   for (const qt of queryTokens) {
     let bestTokenScore = 0;
@@ -97,6 +101,7 @@ export function fuzzyMatchScore(
       }
       if (
         !qt.startsWith("cpu-tier-") &&
+        !brandSet.has(qt) &&
         maxDist > 0 &&
         Math.abs(dt.length - qt.length) <= maxDist
       ) {

@@ -364,7 +364,7 @@ export function OptionsDrawer({
               onClose();
             }}
           >
-            Supplier XML{feedCount > 0 ? ` (${feedCount})` : ""}
+            Supplier Feeds{feedCount > 0 ? ` (${feedCount})` : ""}
           </Button>
 
           <Button

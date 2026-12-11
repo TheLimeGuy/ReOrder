@@ -644,7 +644,7 @@ _CONNECTOR_TOKENS = frozenset(
         "ps2",
     }
 )
-_LAPTOP_ADAPTER_BRANDS = frozenset({"hp", "dell", "lenovo", "asus", "acer", "toshiba", "apple"})
+_LAPTOP_ADAPTER_BRANDS = frozenset({"hp", "dell", "lenovo", "asus", "acer", "toshiba", "apple", "mecer", "dynabook"})
 
 
 def _norm_conn(tok: str) -> str:
@@ -1336,7 +1336,7 @@ def search_unmatched_supplier_items(
                 if any(alias in haystack for alias in aliases):
                     total_token_score += 90
                     continue
-                if len(qt) >= 4 and not qt.startswith("cpu-tier-"):
+                if len(qt) >= 4 and not qt.startswith("cpu-tier-") and qt not in ctx.brand_vocab:
                     if haystack_tokens is None:
                         haystack_tokens = _HAYSTACK_TOKEN_RE.findall(haystack)
                     max_dist = 2 if len(qt) >= 7 else 1

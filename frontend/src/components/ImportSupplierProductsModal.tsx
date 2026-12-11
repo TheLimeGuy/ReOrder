@@ -35,14 +35,40 @@ interface SavedXmlFileInfo {
 function formatSavedFilesNotice(savedFiles: SavedXmlFileInfo[]): string {
   if (savedFiles.length === 1) {
     const f = savedFiles[0];
-    return `Saved local XML "${f.filename}" (${
+    return `Saved local feed "${f.filename}" (${
       f.overwritten ? "overwrote existing local file" : "created new local file"
     } for ${f.supplierName}).`;
   }
   const summary = savedFiles
     .map((f) => `${f.filename} (${f.overwritten ? "overwritten" : "new"})`)
     .join(", ");
-  return `Saved ${savedFiles.length} local XML files: ${summary}.`;
+  return `Saved ${savedFiles.length} local feed files: ${summary}.`;
+}
+
+const DETECTED_COLUMN_LABELS: Array<[string, string]> = [
+  ["sku", "SKU"],
+  ["vendorCode", "Vendor Code"],
+  ["description", "Description"],
+  ["stockQty", "Qty"],
+  ["price", "Price"],
+  ["brand", "Brand"],
+  ["category", "Category"],
+  ["barcode", "Barcode"],
+  ["imageUrl", "Image"],
+  ["url", "URL"],
+  ["eta", "ETA"],
+  ["status", "Status"],
+];
+
+function formatDetectedColumns(cols?: Record<string, string>): string | null {
+  if (!cols) return null;
+  const parts: string[] = [];
+  for (const [key, label] of DETECTED_COLUMN_LABELS) {
+    if (cols[key]) {
+      parts.push(`${label} ← ${cols[key]}`);
+    }
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 export function ImportSupplierProductsModal({
@@ -84,7 +110,7 @@ export function ImportSupplierProductsModal({
     setNotice(null);
     try {
       let json: { datasetEpoch?: number; savedFiles?: SavedXmlFileInfo[] } = {};
-      let reason = "Supplier XML updated";
+      let reason = "Supplier feeds updated";
 
       if (pendingAction.type === "upload") {
         const formData = new FormData();
@@ -102,7 +128,7 @@ export function ImportSupplierProductsModal({
           throw new Error(detail || `Upload failed (${res.status})`);
         }
         json = await res.json();
-        reason = "Supplier XML uploaded";
+        reason = "Supplier feed uploaded";
         if (json.savedFiles && json.savedFiles.length > 0) {
           setNotice(formatSavedFilesNotice(json.savedFiles));
         }
@@ -121,7 +147,7 @@ export function ImportSupplierProductsModal({
         }
         json = await res.json();
         setUrl("");
-        reason = "Supplier XML imported from URL";
+        reason = "Supplier feed imported from URL";
         if (json.savedFiles && json.savedFiles.length > 0) {
           setNotice(formatSavedFilesNotice(json.savedFiles));
         }
@@ -134,7 +160,7 @@ export function ImportSupplierProductsModal({
           throw new Error(`Failed to remove feed (${res.status})`);
         }
         json = await res.json();
-        reason = "Supplier XML removed";
+        reason = "Supplier feed removed";
       }
 
       setPendingAction(null);
@@ -142,7 +168,7 @@ export function ImportSupplierProductsModal({
       onFeedsUpdated();
     } catch (err) {
       setPendingAction(null);
-      setError(err instanceof Error ? err.message : "XML operation failed");
+      setError(err instanceof Error ? err.message : "Feed operation failed");
     } finally {
       setBusy(false);
     }
@@ -165,58 +191,77 @@ export function ImportSupplierProductsModal({
 
         <div>
           <h3 className="mb-2 text-sm font-semibold text-gray-800 dark:text-neutral-200">
-            Active XML Feeds ({feeds.length})
+            Active Supplier Feeds ({feeds.length})
           </h3>
           <p className="mb-2 text-xs text-gray-500 dark:text-neutral-400">
-            XML files in the project root are loaded automatically. Uploading .xml files or importing a URL saves them locally and overwrites any matching existing local feed.
+            XML and CSV files in the project root are loaded automatically. Uploading .xml or .csv files or importing a URL saves them locally and overwrites any matching existing local feed.
           </p>
           {feeds.length === 0 ? (
             <div className="rounded-lg border border-dashed border-gray-300 p-4 text-center text-sm text-gray-500 dark:border-neutral-800 dark:text-neutral-400">
-              No supplier XML feeds loaded yet.
+              No supplier XML or CSV feeds loaded yet.
             </div>
           ) : (
             <div className="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-gray-50 dark:divide-neutral-800 dark:border-neutral-800 dark:bg-black">
-              {feeds.map((feed) => (
-                <div
-                  key={feed.feedId}
-                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-gray-900 dark:text-neutral-100">
-                      {feed.supplierName}
-                    </span>
-                    <span className="font-mono text-xs text-gray-500 dark:text-neutral-400">
-                      {feed.name}
-                    </span>
-                    <Badge color="gray" size="xs">
-                      {feed.itemCount.toLocaleString()} items
-                    </Badge>
-                    <Badge color={feed.source === "local" ? "info" : "purple"} size="xs">
-                      {feed.source}
-                    </Badge>
-                    {feed.hasImages && (
-                      <Badge color="indigo" size="xs">
-                        Images
-                      </Badge>
-                    )}
-                    {!feed.hasStock && !feed.hasPrice && (
-                      <Badge color="warning" size="xs">
-                        Catalog only
-                      </Badge>
+              {feeds.map((feed) => {
+                const detectedSummary = formatDetectedColumns(
+                  feed.detectedColumns
+                );
+                const feedFormat = (feed.format ?? "xml").toUpperCase();
+                return (
+                  <div
+                    key={feed.feedId}
+                    className="space-y-1 px-3 py-2 text-sm"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-gray-900 dark:text-neutral-100">
+                          {feed.supplierName}
+                        </span>
+                        <span className="font-mono text-xs text-gray-500 dark:text-neutral-400">
+                          {feed.name}
+                        </span>
+                        <Badge
+                          color={feedFormat === "CSV" ? "success" : "gray"}
+                          size="xs"
+                        >
+                          {feedFormat}
+                        </Badge>
+                        <Badge color="gray" size="xs">
+                          {feed.itemCount.toLocaleString()} items
+                        </Badge>
+                        <Badge color={feed.source === "local" ? "info" : "purple"} size="xs">
+                          {feed.source}
+                        </Badge>
+                        {feed.hasImages && (
+                          <Badge color="indigo" size="xs">
+                            Images
+                          </Badge>
+                        )}
+                        {!feed.hasStock && !feed.hasPrice && (
+                          <Badge color="warning" size="xs">
+                            Catalog only
+                          </Badge>
+                        )}
+                      </div>
+                      {feed.source !== "local" && (
+                        <Button
+                          size="xs"
+                          color="light"
+                          disabled={busy}
+                          onClick={() => handleRemoveFeed(feed.feedId, feed.name)}
+                        >
+                          Remove
+                        </Button>
+                      )}
+                    </div>
+                    {detectedSummary && (
+                      <div className="text-[11px] text-gray-500 dark:text-neutral-400">
+                        Columns: {detectedSummary}
+                      </div>
                     )}
                   </div>
-                  {feed.source !== "local" && (
-                    <Button
-                      size="xs"
-                      color="light"
-                      disabled={busy}
-                      onClick={() => handleRemoveFeed(feed.feedId, feed.name)}
-                    >
-                      Remove
-                    </Button>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -240,12 +285,12 @@ export function ImportSupplierProductsModal({
           <div>
             <Label
               htmlFor="xml-file-upload"
-              value="Upload supplier .xml file(s)"
+              value="Upload supplier .xml or .csv file(s)"
               className="mb-1 block"
             />
             <FileInput
               id="xml-file-upload"
-              accept=".xml"
+              accept=".xml,.csv,text/csv,application/xml,text/xml"
               multiple
               disabled={busy}
               onChange={(e) => {
@@ -257,19 +302,19 @@ export function ImportSupplierProductsModal({
         </div>
 
         <form onSubmit={handleUrlImport} className="space-y-2 border-t border-gray-200 pt-4 dark:border-neutral-800">
-          <Label htmlFor="xml-url-input" value="Import from XML URL" />
+          <Label htmlFor="xml-url-input" value="Import from Feed URL (XML or CSV)" />
           <div className="flex gap-2">
             <TextInput
               id="xml-url-input"
               type="url"
-              placeholder="https://supplier.example.com/feed.xml"
+              placeholder="https://supplier.example.com/feed.xml or stocklist.csv"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               disabled={busy}
               className="flex-1"
             />
             <Button type="submit" color="blue" disabled={busy || !url.trim()}>
-              {busy ? "Importing..." : "Fetch XML"}
+              {busy ? "Importing..." : "Fetch Feed"}
             </Button>
           </div>
         </form>
@@ -288,14 +333,14 @@ export function ImportSupplierProductsModal({
         totalOverrideCount={totalOverrideCount}
         actionTitle={
           pendingAction?.type === "remove"
-            ? "Remove Supplier XML & Reset"
-            : "Update Supplier XML & Reset"
+            ? "Remove Supplier Feed & Reset"
+            : "Update Supplier Feed & Reset"
         }
         actionDetail={
           pendingAction?.type === "upload"
-            ? `Uploading ${pendingAction.files.length} XML file(s) will update supplier matches.`
+            ? `Uploading ${pendingAction.files.length} feed file(s) will update supplier matches.`
             : pendingAction?.type === "url"
-            ? "Importing this supplier XML URL will update supplier matches."
+            ? "Importing this supplier feed URL will update supplier matches."
             : pendingAction?.type === "remove"
             ? `Removing "${pendingAction.feedName}" will update supplier matches.`
             : ""
@@ -303,7 +348,7 @@ export function ImportSupplierProductsModal({
         confirmButtonLabel={
           pendingAction?.type === "remove"
             ? "Remove & Reset All"
-            : "Apply XML & Reset All"
+            : "Apply Feed & Reset All"
         }
       />
     </Modal>

@@ -1299,7 +1299,7 @@ export default function App() {
         totalOverrideCount={totalOverrideCount}
         onDatasetResetConfirmed={(epoch, reason) => {
           resetAllQuantitiesAndView(true);
-          acknowledgeLocalReset(epoch, reason ?? "Supplier XML updated");
+          acknowledgeLocalReset(epoch, reason ?? "Supplier feeds updated");
         }}
         onFeedsUpdated={() =>
           void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse)

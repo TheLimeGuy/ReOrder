@@ -13,6 +13,8 @@ from urllib.parse import urlparse
 
 import httpx
 
+from app.csv_feeds import parse_csv_feed
+
 
 def _strip_ns(tag: str) -> str:
     if "}" in tag:
@@ -349,6 +351,51 @@ def parse_xml_feed(
     return supplier_name or "Supplier", items
 
 
+def detect_feed_format(
+    raw: bytes,
+    filename: str | None = None,
+    content_type: str | None = None,
+) -> str:
+    """Detect whether a supplier feed is 'xml' or 'csv'."""
+    ext = Path((filename or "").strip()).suffix.lower()
+    if ext in {".csv", ".tsv"}:
+        return "csv"
+    if ext == ".xml":
+        return "xml"
+    ctype = (content_type or "").lower()
+    if "csv" in ctype or "tab-separated" in ctype:
+        return "csv"
+    if "xml" in ctype:
+        return "xml"
+    stripped = raw.lstrip(b"\xef\xbb\xbf \t\r\n")
+    if stripped.startswith(b"<"):
+        return "xml"
+    return "csv"
+
+
+def parse_supplier_feed(
+    raw: bytes,
+    filename: str = "feed.xml",
+    supplier_override: str | None = None,
+    content_type: str | None = None,
+) -> tuple[str, list[dict[str, Any]], str, dict[str, str] | None]:
+    """Parse an XML or CSV supplier feed into (supplier_name, items, feed_format, detected_columns)."""
+    feed_format = detect_feed_format(raw, filename=filename, content_type=content_type)
+    if feed_format == "csv":
+        supplier_name, items, detected_columns = parse_csv_feed(
+            io.BytesIO(raw),
+            filename=filename,
+            supplier_override=supplier_override,
+        )
+        return supplier_name, items, "csv", detected_columns
+    supplier_name, items = parse_xml_feed(
+        io.BytesIO(raw),
+        filename=filename,
+        supplier_override=supplier_override,
+    )
+    return supplier_name, items, "xml", None
+
+
 @dataclass
 class LoadedXmlFeed:
     feed_id: str
@@ -358,39 +405,57 @@ class LoadedXmlFeed:
     items: list[dict[str, Any]] = field(default_factory=list)
     mtime_ns: int | None = None
     size: int | None = None
+    feed_format: str = "xml"
+    detected_columns: dict[str, str] | None = None
 
     def to_summary(self) -> dict[str, Any]:
         has_stock = any(it.get("stockQty") is not None for it in self.items[:50])
         has_price = any(it.get("price") is not None for it in self.items[:50])
         has_images = any(bool(it.get("imageUrl")) for it in self.items[:50])
-        return {
+        summary: dict[str, Any] = {
             "feedId": self.feed_id,
             "name": self.name,
             "supplierName": self.supplier_name,
             "source": self.source,
+            "format": self.feed_format,
             "itemCount": len(self.items),
             "hasStock": has_stock,
             "hasPrice": has_price,
             "hasImages": has_images,
         }
+        if self.detected_columns:
+            summary["detectedColumns"] = self.detected_columns
+        return summary
+
+
+def _sanitize_feed_filename(
+    filename: str | None,
+    feed_format: str = "xml",
+    fallback: str | None = None,
+) -> str:
+    """Sanitize a user-supplied or URL-derived filename to a safe basename with the right extension."""
+    ext = ".csv" if feed_format == "csv" else ".xml"
+    default_fallback = fallback or (f"supplier{ext}")
+    raw_name = (filename or "").strip().replace("\\", "/")
+    base = Path(raw_name).name
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._")
+    lower = cleaned.lower()
+    if lower.endswith((".xml", ".csv", ".tsv")):
+        stem = cleaned.rsplit(".", 1)[0].strip("._")
+    else:
+        stem = cleaned
+    if not stem:
+        fallback_base = Path(default_fallback.strip().replace("\\", "/")).name
+        fallback_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", fallback_base).strip("._")
+        if fallback_stem.lower().endswith((".xml", ".csv", ".tsv")):
+            fallback_stem = fallback_stem.rsplit(".", 1)[0].strip("._")
+        stem = fallback_stem or "supplier"
+    return f"{stem}{ext}"
 
 
 def _sanitize_xml_filename(filename: str | None, fallback: str = "supplier.xml") -> str:
     """Sanitize a user-supplied or URL-derived filename to a safe basename ending in .xml."""
-    raw_name = (filename or "").strip().replace("\\", "/")
-    base = Path(raw_name).name
-    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._")
-    if cleaned.lower().endswith(".xml"):
-        stem = cleaned[:-4].strip("._")
-    else:
-        stem = cleaned
-    if not stem:
-        fallback_base = Path(fallback.strip().replace("\\", "/")).name
-        fallback_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", fallback_base).strip("._")
-        if fallback_stem.lower().endswith(".xml"):
-            fallback_stem = fallback_stem[:-4].strip("._")
-        stem = fallback_stem or "supplier"
-    return f"{stem}.xml"
+    return _sanitize_feed_filename(filename, feed_format="xml", fallback=fallback)
 
 
 def _atomic_write_bytes(target_path: Path, raw: bytes) -> None:
@@ -420,29 +485,44 @@ class XmlFeedRegistry:
         self._feeds: dict[str, LoadedXmlFeed] = {}
 
     def sync_local_directory(self, directory: Path) -> list[dict[str, Any]]:
-        """Load or refresh all *.xml files in the project root, caching by mtime & size."""
+        """Load or refresh all *.xml and *.csv supplier files in the project root, caching by mtime & size."""
         if not directory.exists():
             return self.summaries()
 
-        xml_files = sorted(directory.glob("*.xml"))
+        feed_files = sorted(
+            [*directory.glob("*.xml"), *directory.glob("*.csv")],
+            key=lambda p: p.name,
+        )
         active_local_ids: set[str] = set()
 
-        for path in xml_files:
+        for path in feed_files:
             try:
                 stat = path.stat()
             except OSError:
                 continue
             feed_id = f"local:{path.name}"
-            active_local_ids.add(feed_id)
             existing = self._feeds.get(feed_id)
             if (
                 existing is not None
                 and existing.mtime_ns == stat.st_mtime_ns
                 and existing.size == stat.st_size
             ):
+                active_local_ids.add(feed_id)
                 continue
-            with path.open("rb") as f:
-                supplier_name, items = parse_xml_feed(f, filename=path.name)
+            if path.suffix.lower() == ".csv":
+                try:
+                    with path.open("rb") as f:
+                        supplier_name, items, detected_columns = parse_csv_feed(f, filename=path.name)
+                except ValueError:
+                    # Skip unrelated non-product CSV files in the project root
+                    continue
+                feed_format = "csv"
+            else:
+                with path.open("rb") as f:
+                    supplier_name, items = parse_xml_feed(f, filename=path.name)
+                feed_format = "xml"
+                detected_columns = None
+            active_local_ids.add(feed_id)
             self._feeds[feed_id] = LoadedXmlFeed(
                 feed_id=feed_id,
                 name=path.name,
@@ -451,6 +531,8 @@ class XmlFeedRegistry:
                 items=items,
                 mtime_ns=stat.st_mtime_ns,
                 size=stat.st_size,
+                feed_format=feed_format,
+                detected_columns=detected_columns,
             )
 
         # Remove local feeds whose files were deleted
@@ -466,11 +548,15 @@ class XmlFeedRegistry:
         filename: str,
         source: str = "upload",
         supplier_override: str | None = None,
+        content_type: str | None = None,
     ) -> dict[str, Any]:
         digest = hashlib.sha1(f"{source}:{filename}".encode("utf-8")).hexdigest()[:10]
         feed_id = f"{source}:{digest}"
-        supplier_name, items = parse_xml_feed(
-            io.BytesIO(raw), filename=filename, supplier_override=supplier_override
+        supplier_name, items, feed_format, detected_columns = parse_supplier_feed(
+            raw,
+            filename=filename,
+            supplier_override=supplier_override,
+            content_type=content_type,
         )
         feed = LoadedXmlFeed(
             feed_id=feed_id,
@@ -479,6 +565,8 @@ class XmlFeedRegistry:
             source=source,
             items=items,
             size=len(raw),
+            feed_format=feed_format,
+            detected_columns=detected_columns,
         )
         self._feeds[feed_id] = feed
         return feed.to_summary()
@@ -488,15 +576,30 @@ class XmlFeedRegistry:
             resp = await client.get(url)
             resp.raise_for_status()
             raw = resp.content
+            content_type = resp.headers.get("content-type")
         parsed_path = urlparse(url).path.rstrip("/")
-        filename = Path(parsed_path).name or "remote-feed.xml"
-        filename = _sanitize_xml_filename(filename, fallback="remote-feed.xml")
-        return self.add_bytes(raw, filename=filename, source="url", supplier_override=supplier_override)
+        raw_name = Path(parsed_path).name
+        feed_format = detect_feed_format(raw, filename=raw_name, content_type=content_type)
+        fallback = "remote-feed.csv" if feed_format == "csv" else "remote-feed.xml"
+        filename = _sanitize_feed_filename(
+            raw_name or fallback, feed_format=feed_format, fallback=fallback
+        )
+        return self.add_bytes(
+            raw,
+            filename=filename,
+            source="url",
+            supplier_override=supplier_override,
+            content_type=content_type,
+        )
 
     def _resolve_local_target_filename(
-        self, directory: Path, sanitized_filename: str, supplier_name: str
+        self,
+        directory: Path,
+        sanitized_filename: str,
+        supplier_name: str,
+        feed_format: str = "xml",
     ) -> str:
-        """Match an existing local XML file by filename (case-insensitive) or supplier name."""
+        """Match an existing local feed file by filename (case-insensitive) or supplier name + format."""
         if (directory / sanitized_filename).exists():
             return sanitized_filename
 
@@ -510,7 +613,10 @@ class XmlFeedRegistry:
                 return feed.name
         if want_supplier:
             for feed in local_feeds:
-                if feed.supplier_name.strip().lower() == want_supplier:
+                if (
+                    feed.feed_format == feed_format
+                    and feed.supplier_name.strip().lower() == want_supplier
+                ):
                     return feed.name
         return sanitized_filename
 
@@ -535,18 +641,21 @@ class XmlFeedRegistry:
         filename: str | None,
         directory: Path,
         supplier_override: str | None = None,
+        content_type: str | None = None,
     ) -> dict[str, Any]:
-        """Validate/parse XML bytes, atomically write to directory, and sync local registry."""
-        sanitized_filename = _sanitize_xml_filename(filename)
-        supplier_name, _items = parse_xml_feed(
-            io.BytesIO(raw),
+        """Validate/parse XML or CSV bytes, atomically write to directory, and sync local registry."""
+        feed_format = detect_feed_format(raw, filename=filename, content_type=content_type)
+        sanitized_filename = _sanitize_feed_filename(filename, feed_format=feed_format)
+        supplier_name, _items, feed_format, _detected_cols = parse_supplier_feed(
+            raw,
             filename=sanitized_filename,
             supplier_override=supplier_override,
+            content_type=content_type,
         )
 
         self.sync_local_directory(directory)
         target_filename = self._resolve_local_target_filename(
-            directory, sanitized_filename, supplier_name
+            directory, sanitized_filename, supplier_name, feed_format=feed_format
         )
         target_path = directory / target_filename
         overwritten = target_path.exists()
@@ -571,21 +680,27 @@ class XmlFeedRegistry:
         directory: Path,
         supplier_override: str | None = None,
     ) -> dict[str, Any]:
-        """Fetch an XML feed from url, validate, atomically write to directory, and sync."""
+        """Fetch an XML or CSV feed from url, validate, atomically write to directory, and sync."""
         async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
             resp = await client.get(url)
             resp.raise_for_status()
             raw = resp.content
+            content_type = resp.headers.get("content-type")
         if not raw:
-            raise ValueError("Fetched XML feed is empty")
+            raise ValueError("Fetched supplier feed is empty")
         parsed_path = urlparse(url).path.rstrip("/")
-        raw_filename = Path(parsed_path).name or "remote-feed.xml"
-        filename = _sanitize_xml_filename(raw_filename, fallback="remote-feed.xml")
+        raw_filename = Path(parsed_path).name
+        feed_format = detect_feed_format(raw, filename=raw_filename, content_type=content_type)
+        fallback = "remote-feed.csv" if feed_format == "csv" else "remote-feed.xml"
+        filename = _sanitize_feed_filename(
+            raw_filename or fallback, feed_format=feed_format, fallback=fallback
+        )
         return self.save_local_bytes(
             raw,
             filename=filename,
             directory=directory,
             supplier_override=supplier_override,
+            content_type=content_type,
         )
 
     def remove_feed(self, feed_id: str) -> bool:
