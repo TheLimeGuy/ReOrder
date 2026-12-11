@@ -249,6 +249,7 @@ export default function App() {
     removeCartItem,
     clearCart,
     checkoutSupplier,
+    addCartToOrder,
     uploadTicketDocument,
     cancelTicket,
     deleteTicket,
@@ -1202,12 +1203,14 @@ export default function App() {
           element={
             <CheckoutPage
               cart={cart}
+              orders={orders}
               stockItems={data?.items ?? []}
               getPendingStatus={getPendingStatus}
               onUpdateQty={updateCartQty}
               onRemoveItem={removeCartItem}
               onClearCart={clearCart}
               onCheckoutSupplier={checkoutSupplier}
+              onAddToExistingOrder={addCartToOrder}
               onOpenImportDefaults={() => setStockImportDefaultsOpen(true)}
               busy={cartBusy}
             />

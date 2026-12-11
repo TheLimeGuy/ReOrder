@@ -670,6 +670,18 @@ def checkout_supplier(
     return {"ticket": ticket, "cart": order_service.get_cart_response(db)}
 
 
+@app.post("/api/cart/add-to-order/{supplier_key}/{ticket_id}")
+def add_cart_to_existing_order(
+    supplier_key: str,
+    ticket_id: int,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    result = order_service.add_cart_to_ticket(db, supplier_key, ticket_id)
+    session_store.broadcast({"type": "cart_updated"})
+    session_store.broadcast({"type": "orders_updated"})
+    return {**result, "cart": order_service.get_cart_response(db)}
+
+
 @app.get("/api/orders")
 def list_orders(db: Session = Depends(get_db)) -> dict[str, Any]:
     return order_service.get_orders_dashboard(db)

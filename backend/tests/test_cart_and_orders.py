@@ -1268,3 +1268,126 @@ def test_delivery_status_dispatched_backordered_and_partial_grv() -> None:
     assert by_sku_grv["UG-USB3-20256"]["salesOrderSources"][0]["label"] == "SO-2"
     assert grv_data["deliverySummary"]["undeliveredItemCount"] == 2
     assert grv_data["deliverySummary"]["undeliveredUnitCount"] == 6
+
+
+
+def test_add_cart_to_pending_po_ticket_merges_and_appends() -> None:
+    client = TestClient(app)
+
+    client.post(
+        "/api/cart/items",
+        json={
+            "items": [
+                _sample_item("SYN-1", "Syntech", qty=5, rec_qty=5, unit_price=100.0),
+                _sample_item("PIN-1", "Pinnacle", qty=2, rec_qty=2, unit_price=200.0),
+            ]
+        },
+    )
+
+    co = client.post("/api/cart/checkout/syntech")
+    assert co.status_code == 200
+    ticket = co.json()["ticket"]
+    assert ticket["ticketNumber"] == "DRAFT-0001"
+    assert ticket["status"] == "pending_po"
+
+    # Add duplicate SKU (with confirmation) + a new SKU for Syntech
+    client.post(
+        "/api/cart/items",
+        json={
+            "items": [_sample_item("SYN-1", "Syntech", qty=2, rec_qty=5, unit_price=100.0)],
+            "confirmation": {"confirmedBy": "Bob", "isSpecialOrder": True},
+        },
+    )
+    client.post(
+        "/api/cart/items",
+        json={"items": [_sample_item("SYN-3", "Syntech", qty=4, rec_qty=4, unit_price=75.0)]},
+    )
+
+    add_res = client.post(f"/api/cart/add-to-order/syntech/{ticket['id']}")
+    assert add_res.status_code == 200
+    body = add_res.json()
+    assert body["addedLineCount"] == 2
+    assert body["mergedLineCount"] == 1
+    assert body["addedUnits"] == 6
+
+    updated = body["ticket"]
+    assert updated["id"] == ticket["id"]
+    assert updated["ticketNumber"] == "DRAFT-0001"
+    assert updated["status"] == "pending_po"
+    assert len(updated["items"]) == 2
+
+    by_sku = {it["sku"]: it for it in updated["items"]}
+    assert by_sku["SYN-1"]["originalOrderedQty"] == 7
+    assert by_sku["SYN-1"]["currentQty"] == 7
+    assert by_sku["SYN-1"]["doubleOrderConfirmed"] is True
+    assert by_sku["SYN-1"]["confirmedBy"] == "Bob"
+    assert by_sku["SYN-1"]["isSpecialOrder"] is True
+    assert by_sku["SYN-3"]["originalOrderedQty"] == 4
+    assert by_sku["SYN-3"]["currentQty"] == 4
+
+    assert any(ev["eventType"] == "items_added" for ev in updated["events"])
+
+    # Syntech cart is cleared while Pinnacle remains in cart
+    cart_after = body["cart"]
+    assert cart_after["totalItems"] == 1
+    assert cart_after["suppliers"][0]["supplierKey"] == "pinnacle"
+
+    # Full PO CSV reflects merged and appended quantities
+    po_csv = client.get(f"/api/orders/{ticket['id']}/export-po")
+    assert po_csv.status_code == 200
+    assert "SYN-1,7,100.0" in po_csv.text
+    assert "SYN-3,4,75.0" in po_csv.text
+
+
+def test_add_cart_rejected_after_po_upload_and_invalid_targets() -> None:
+    client = TestClient(app)
+
+    client.post(
+        "/api/cart/items",
+        json={"items": [_sample_item("SYN-1", "Syntech", qty=3, rec_qty=3, unit_price=100.0)]},
+    )
+    ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
+
+    # Upload PO PDF -> ticket moves to po_created
+    po_up = client.post(
+        f"/api/orders/{ticket['id']}/documents",
+        data={"doc_type": "po", "is_revision": "false", "po_number": "PO-55555"},
+        files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+    )
+    assert po_up.status_code == 200
+    assert po_up.json()["status"] == "po_created"
+
+    # Add new cart items for Syntech and Pinnacle
+    client.post(
+        "/api/cart/items",
+        json={
+            "items": [
+                _sample_item("SYN-2", "Syntech", qty=3, rec_qty=3, unit_price=50.0),
+                _sample_item("PIN-1", "Pinnacle", qty=1, rec_qty=1, unit_price=200.0),
+            ]
+        },
+    )
+
+    # Rejected because PO PDF is already uploaded
+    rejected = client.post(f"/api/cart/add-to-order/syntech/{ticket['id']}")
+    assert rejected.status_code == 400
+    assert "po has already been uploaded" in rejected.json()["detail"].lower()
+
+    # Cart is unchanged
+    assert client.get("/api/cart").json()["totalItems"] == 2
+
+    # Checkout Pinnacle -> DRAFT-0002 (pending_po)
+    pin_ticket = client.post("/api/cart/checkout/pinnacle").json()["ticket"]
+
+    # Wrong supplier rejected (syntech -> pinnacle ticket)
+    wrong_sup = client.post(f"/api/cart/add-to-order/syntech/{pin_ticket['id']}")
+    assert wrong_sup.status_code == 400
+    assert "different supplier" in wrong_sup.json()["detail"].lower()
+
+    # Empty cart for supplier -> 404
+    empty_cart = client.post(f"/api/cart/add-to-order/pinnacle/{pin_ticket['id']}")
+    assert empty_cart.status_code == 404
+
+    # Missing ticket -> 404
+    missing_ticket = client.post("/api/cart/add-to-order/syntech/999999")
+    assert missing_ticket.status_code == 404
