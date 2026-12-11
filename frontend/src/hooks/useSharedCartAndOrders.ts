@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AddToCartItemInput,
+  AddToOrderResponse,
   CartResponse,
   DoubleOrderConfirmPayload,
   ItemPendingStatus,
@@ -336,6 +337,45 @@ export function useSharedCartAndOrders() {
     [refreshOrders]
   );
 
+  const addCartToOrder = useCallback(
+    async (supplierKey: string, ticketId: number): Promise<AddToOrderResponse> => {
+      setBusy(true);
+      try {
+        const res = await fetch(
+          `/api/cart/add-to-order/${encodeURIComponent(supplierKey)}/${ticketId}`,
+          {
+            method: "POST",
+            credentials: "same-origin",
+          }
+        );
+        if (!res.ok) {
+          let message = "Failed to add items to existing order";
+          const raw = await res.text();
+          if (raw) {
+            try {
+              const parsed = JSON.parse(raw) as { detail?: string };
+              message = parsed.detail || raw;
+            } catch {
+              message = raw;
+            }
+          }
+          throw new Error(message);
+        }
+        const json: AddToOrderResponse = await res.json();
+        setCart(json.cart);
+        await refreshOrders();
+        triggerFileDownload(
+          `/api/orders/${json.ticket.id}/export-po`,
+          `${json.ticket.supplierDisplay}-${json.ticket.ticketNumber}.csv`
+        );
+        return json;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshOrders]
+  );
+
   const uploadTicketDocument = useCallback(
     async (
       ticketId: number,
@@ -579,6 +619,7 @@ export function useSharedCartAndOrders() {
     removeCartItem,
     clearCart,
     checkoutSupplier,
+    addCartToOrder,
     uploadTicketDocument,
     cancelTicket,
     deleteTicket,

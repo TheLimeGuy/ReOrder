@@ -423,6 +423,14 @@ export interface AggregateOrderDetailResponse {
   items: OrderTicketItem[];
 }
 
+export interface AddToOrderResponse {
+  ticket: OrderTicket;
+  cart: CartResponse;
+  addedLineCount: number;
+  mergedLineCount: number;
+  addedUnits: number;
+}
+
 export interface ItemPendingStatus {
   inCartQty: number;
   onOrderQty: number;

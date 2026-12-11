@@ -932,6 +932,46 @@ def clear_cart(db: Session) -> dict[str, Any]:
     return get_cart_response(db)
 
 
+def _ticket_accepts_additions(ticket: OrderTicket) -> tuple[bool, str | None]:
+    """Return (True, None) if a ticket can receive additional cart items."""
+    if ticket.ticket_kind != "standard":
+        return False, "Only standard order tickets can receive added items"
+    if ticket.status != "pending_po" or len(ticket.documents or []) > 0:
+        return False, "Cannot add items: a PO has already been uploaded for this ticket"
+    return True, None
+
+
+def _cart_row_to_ticket_item(row: CartItem, ticket_id: int) -> OrderTicketItem:
+    return OrderTicketItem(
+        ticket_id=ticket_id,
+        item_no=row.item_no,
+        sku=row.sku,
+        source_item_no=row.source_item_no,
+        is_alternative=row.is_alternative,
+        is_new_item=row.is_new_item,
+        group_id=row.group_id,
+        description=row.description,
+        supplier_raw=row.supplier_raw,
+        cat=row.cat,
+        unit_price=row.unit_price,
+        in_stock=row.in_stock,
+        average_sales=row.average_sales,
+        monthly_sales_json=row.monthly_sales_json,
+        outlier_indices_json=row.outlier_indices_json,
+        margin=row.margin,
+        last_purchased=row.last_purchased,
+        last_sold=row.last_sold,
+        image_url=row.image_url,
+        original_ordered_qty=row.ordered_qty,
+        current_qty=row.ordered_qty,
+        calculated_recommended_qty=row.calculated_recommended_qty,
+        double_order_confirmed=row.double_order_confirmed,
+        confirmed_by=row.confirmed_by,
+        is_special_order=row.is_special_order,
+        confirmed_at=row.confirmed_at,
+    )
+
+
 def checkout_supplier(db: Session, supplier_key: str) -> dict[str, Any]:
     rows = db.scalars(
         select(CartItem)
@@ -956,35 +996,7 @@ def checkout_supplier(db: Session, supplier_key: str) -> dict[str, Any]:
     db.flush()
 
     for row in rows:
-        ticket_item = OrderTicketItem(
-            ticket_id=ticket.id,
-            item_no=row.item_no,
-            sku=row.sku,
-            source_item_no=row.source_item_no,
-            is_alternative=row.is_alternative,
-            is_new_item=row.is_new_item,
-            group_id=row.group_id,
-            description=row.description,
-            supplier_raw=row.supplier_raw,
-            cat=row.cat,
-            unit_price=row.unit_price,
-            in_stock=row.in_stock,
-            average_sales=row.average_sales,
-            monthly_sales_json=row.monthly_sales_json,
-            outlier_indices_json=row.outlier_indices_json,
-            margin=row.margin,
-            last_purchased=row.last_purchased,
-            last_sold=row.last_sold,
-            image_url=row.image_url,
-            original_ordered_qty=row.ordered_qty,
-            current_qty=row.ordered_qty,
-            calculated_recommended_qty=row.calculated_recommended_qty,
-            double_order_confirmed=row.double_order_confirmed,
-            confirmed_by=row.confirmed_by,
-            is_special_order=row.is_special_order,
-            confirmed_at=row.confirmed_at,
-        )
-        db.add(ticket_item)
+        db.add(_cart_row_to_ticket_item(row, ticket.id))
         db.delete(row)
 
     total_units = sum(r.ordered_qty for r in rows)
@@ -1000,6 +1012,99 @@ def checkout_supplier(db: Session, supplier_key: str) -> dict[str, Any]:
     db.commit()
 
     return get_ticket_detail(db, ticket.id)
+
+
+def add_cart_to_ticket(db: Session, supplier_key: str, ticket_id: int) -> dict[str, Any]:
+    """Merge a supplier's cart lines into an existing pending_po order ticket."""
+    ticket = db.scalar(
+        select(OrderTicket)
+        .options(selectinload(OrderTicket.items), selectinload(OrderTicket.documents))
+        .where(OrderTicket.id == ticket_id)
+    )
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Order ticket not found")
+
+    if ticket.supplier_key != supplier_key:
+        raise HTTPException(status_code=400, detail="Ticket belongs to a different supplier")
+
+    ok, reason = _ticket_accepts_additions(ticket)
+    if not ok:
+        raise HTTPException(status_code=400, detail=reason)
+
+    rows = db.scalars(
+        select(CartItem)
+        .where(CartItem.supplier_key == supplier_key)
+        .order_by(CartItem.id)
+    ).all()
+    if not rows:
+        raise HTTPException(status_code=404, detail="No cart items found for this supplier")
+
+    existing_by_key: dict[tuple[str, bool], OrderTicketItem] = {
+        (it.sku.strip().upper(), bool(it.is_alternative)): it for it in ticket.items
+    }
+
+    added_line_count = 0
+    merged_line_count = 0
+    added_units = 0
+
+    for row in rows:
+        key = (row.sku.strip().upper(), bool(row.is_alternative))
+        added_line_count += 1
+        added_units += row.ordered_qty
+
+        if key in existing_by_key:
+            existing = existing_by_key[key]
+            merged_line_count += 1
+            existing.original_ordered_qty += row.ordered_qty
+            existing.current_qty += row.ordered_qty
+            existing.calculated_recommended_qty = max(
+                existing.calculated_recommended_qty, row.calculated_recommended_qty
+            )
+            existing.is_new_item = existing.is_new_item or row.is_new_item
+            existing.double_order_confirmed = (
+                existing.double_order_confirmed or row.double_order_confirmed
+            )
+            existing.is_special_order = existing.is_special_order or row.is_special_order
+            existing.confirmed_by = existing.confirmed_by or row.confirmed_by
+            existing.confirmed_at = existing.confirmed_at or row.confirmed_at
+            existing.in_stock = row.in_stock
+            existing.average_sales = row.average_sales
+            existing.monthly_sales_json = row.monthly_sales_json
+            existing.outlier_indices_json = row.outlier_indices_json
+            existing.margin = row.margin
+            existing.last_purchased = row.last_purchased
+            existing.last_sold = row.last_sold
+            existing.image_url = existing.image_url or row.image_url
+            if existing.unit_price == 0 and row.unit_price > 0:
+                existing.unit_price = row.unit_price
+        else:
+            new_item = _cart_row_to_ticket_item(row, ticket.id)
+            ticket.items.append(new_item)
+            existing_by_key[key] = new_item
+
+        db.delete(row)
+
+    ticket.updated_at = _utcnow()
+    db.add(
+        TicketEvent(
+            ticket_id=ticket.id,
+            event_type="items_added",
+            from_status="pending_po",
+            to_status="pending_po",
+            summary=(
+                f"Added {added_line_count} line(s), {added_units} unit(s) from cart "
+                f"({merged_line_count} merged into existing lines)"
+            ),
+        )
+    )
+    db.commit()
+
+    return {
+        "ticket": get_ticket_detail(db, ticket.id),
+        "addedLineCount": added_line_count,
+        "mergedLineCount": merged_line_count,
+        "addedUnits": added_units,
+    }
 
 
 def _resolve_item_export_routing(

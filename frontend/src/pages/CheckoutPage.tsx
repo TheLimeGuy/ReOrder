@@ -6,43 +6,66 @@ import { PendingOrderBadges } from "../components/PendingOrderBadges";
 import { QtyStepper } from "../components/QtyStepper";
 import { downloadBlobEndpoint } from "../hooks/useSharedCartAndOrders";
 import {
+  AddToOrderResponse,
   CartItem,
   CartResponse,
   ItemPendingStatus,
+  OrdersDashboardResponse,
   OrderTicket,
 } from "../types/orders";
 import { StockItem } from "../types/stock";
 
 interface CheckoutPageProps {
   cart: CartResponse;
+  orders: OrdersDashboardResponse;
   stockItems: StockItem[];
   getPendingStatus: (itemNo: string, sku?: string) => ItemPendingStatus;
   onUpdateQty: (itemId: number, qty: number) => Promise<unknown>;
   onRemoveItem: (itemId: number) => Promise<unknown>;
   onClearCart: () => Promise<unknown>;
   onCheckoutSupplier: (supplierKey: string) => Promise<OrderTicket>;
+  onAddToExistingOrder: (supplierKey: string, ticketId: number) => Promise<AddToOrderResponse>;
   onOpenImportDefaults?: () => void;
   busy?: boolean;
 }
 
 export function CheckoutPage({
   cart,
+  orders,
   stockItems,
   getPendingStatus,
   onUpdateQty,
   onRemoveItem,
   onClearCart,
   onCheckoutSupplier,
+  onAddToExistingOrder,
   onOpenImportDefaults,
   busy = false,
 }: CheckoutPageProps) {
   const [clearModalOpen, setClearModalOpen] = useState(false);
   const [checkingOutKey, setCheckingOutKey] = useState<string | null>(null);
+  const [addingToOrderKey, setAddingToOrderKey] = useState<string | null>(null);
+  const [selectedTicketBySupplier, setSelectedTicketBySupplier] = useState<Record<string, number>>({});
   const [exportingAllZip, setExportingAllZip] = useState(false);
   const [exportingImportKey, setExportingImportKey] = useState<string | null>(null);
   const [recentTicket, setRecentTicket] = useState<OrderTicket | null>(null);
+  const [recentAdd, setRecentAdd] = useState<AddToOrderResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showOmittedList, setShowOmittedList] = useState(false);
+
+  const eligibleTicketsBySupplier = useMemo(() => {
+    const map = new Map<string, OrderTicket[]>();
+    for (const t of orders.activeByStage.pending_po) {
+      if (t.ticketKind !== "standard" || t.documents.length > 0) continue;
+      const list = map.get(t.supplierKey);
+      if (list) {
+        list.push(t);
+      } else {
+        map.set(t.supplierKey, [t]);
+      }
+    }
+    return map;
+  }, [orders.activeByStage.pending_po]);
 
   const discrepancies = useMemo(() => {
     const omitted: Array<{
@@ -91,6 +114,7 @@ export function CheckoutPage({
   const handleCheckout = async (supplierKey: string) => {
     setCheckingOutKey(supplierKey);
     setError(null);
+    setRecentAdd(null);
     try {
       const ticket = await onCheckoutSupplier(supplierKey);
       setRecentTicket(ticket);
@@ -98,6 +122,22 @@ export function CheckoutPage({
       setError(err instanceof Error ? err.message : "Checkout failed");
     } finally {
       setCheckingOutKey(null);
+    }
+  };
+
+  const handleAddToExistingOrder = async (supplierKey: string, ticketId: number) => {
+    setAddingToOrderKey(supplierKey);
+    setError(null);
+    setRecentTicket(null);
+    try {
+      const res = await onAddToExistingOrder(supplierKey, ticketId);
+      setRecentAdd(res);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to add items to existing order"
+      );
+    } finally {
+      setAddingToOrderKey(null);
     }
   };
 
@@ -186,6 +226,47 @@ export function CheckoutPage({
               )}
               <Link
                 to={`/orders/${recentTicket.id}`}
+                className="font-semibold underline"
+              >
+                View Ticket &amp; Upload PO PDF →
+              </Link>
+            </div>
+          </div>
+        </Alert>
+      )}
+
+      {recentAdd && (
+        <Alert color="success" onDismiss={() => setRecentAdd(null)}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Added {recentAdd.addedLineCount} line(s) ({recentAdd.addedUnits} unit(s)
+              {recentAdd.mergedLineCount > 0 ? `, ${recentAdd.mergedLineCount} merged` : ""}) to{" "}
+              <strong>{recentAdd.ticket.ticketNumber}</strong> for{" "}
+              <strong>{recentAdd.ticket.supplierDisplay}</strong> and re-downloaded the full PO CSV.
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {(recentAdd.ticket.newItemCount ?? 0) > 0 && (
+                <Button
+                  size="xs"
+                  color="warning"
+                  onClick={() =>
+                    void downloadBlobEndpoint(
+                      `/api/orders/${recentAdd.ticket.id}/export-stock-import`,
+                      `StockImport-${recentAdd.ticket.supplierDisplay}-${recentAdd.ticket.ticketNumber}.csv`
+                    ).catch((err) =>
+                      setError(
+                        err instanceof Error
+                          ? err.message
+                          : "Stock Import download failed"
+                      )
+                    )
+                  }
+                >
+                  Download Stock Import CSV
+                </Button>
+              )}
+              <Link
+                to={`/orders/${recentAdd.ticket.id}`}
                 className="font-semibold underline"
               >
                 View Ticket &amp; Upload PO PDF →
@@ -463,10 +544,66 @@ export function CheckoutPage({
                         : "Download Stock Import"}
                     </Button>
                   )}
+                  {(() => {
+                    const eligibleTickets =
+                      eligibleTicketsBySupplier.get(group.supplierKey) ?? [];
+                    if (eligibleTickets.length === 0) return null;
+                    const storedId = selectedTicketBySupplier[group.supplierKey];
+                    const selectedId = eligibleTickets.some((t) => t.id === storedId)
+                      ? storedId
+                      : eligibleTickets[0].id;
+                    const supplierBusy =
+                      busy ||
+                      checkingOutKey === group.supplierKey ||
+                      addingToOrderKey === group.supplierKey;
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <select
+                          aria-label={`Existing pending PO ticket for ${group.supplierDisplay}`}
+                          value={selectedId}
+                          disabled={supplierBusy}
+                          onChange={(e) =>
+                            setSelectedTicketBySupplier((prev) => ({
+                              ...prev,
+                              [group.supplierKey]: Number(e.target.value),
+                            }))
+                          }
+                          className="rounded-lg border border-gray-300 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-900 focus:border-blue-500 focus:ring-blue-500 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+                        >
+                          {eligibleTickets.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.ticketNumber} ({t.itemCount} line
+                              {t.itemCount === 1 ? "" : "s"}, {t.totalUnits} u
+                              {t.createdAt
+                                ? `, ${new Date(t.createdAt).toLocaleDateString()}`
+                                : ""}
+                              )
+                            </option>
+                          ))}
+                        </select>
+                        <Button
+                          size="sm"
+                          color="light"
+                          disabled={supplierBusy}
+                          onClick={() =>
+                            void handleAddToExistingOrder(group.supplierKey, selectedId)
+                          }
+                        >
+                          {addingToOrderKey === group.supplierKey
+                            ? "Adding..."
+                            : "Add to Existing Order"}
+                        </Button>
+                      </div>
+                    );
+                  })()}
                   <Button
                     size="sm"
                     color="blue"
-                    disabled={checkingOutKey === group.supplierKey || busy}
+                    disabled={
+                      checkingOutKey === group.supplierKey ||
+                      addingToOrderKey === group.supplierKey ||
+                      busy
+                    }
                     onClick={() => void handleCheckout(group.supplierKey)}
                   >
                     {checkingOutKey === group.supplierKey
