@@ -703,8 +703,18 @@ class XmlFeedRegistry:
             content_type=content_type,
         )
 
-    def remove_feed(self, feed_id: str) -> bool:
-        return self._feeds.pop(feed_id, None) is not None
+    def remove_feed(self, feed_id: str, directory: Path | None = None) -> bool:
+        removed = self._feeds.pop(feed_id, None) is not None
+        if removed and directory is not None and feed_id.startswith("local:"):
+            filename = Path(feed_id.removeprefix("local:")).name
+            if filename:
+                target = directory / filename
+                try:
+                    if target.is_file():
+                        target.unlink()
+                except OSError:
+                    pass
+        return removed
 
     def clear_uploaded(self) -> None:
         for fid in list(self._feeds.keys()):

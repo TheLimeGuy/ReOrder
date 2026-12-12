@@ -1,0 +1,11 @@
+# Override for lightweight single-host SQLite LAN deployments (no PostgreSQL container).
+# Usage: docker compose -f docker-compose.yml -f docker-compose.sqlite.yml up -d --build
+services:
+  db:
+    profiles:
+      - disabled
+
+  backend:
+    depends_on: !reset []
+    environment:
+      DATABASE_URL: sqlite:////app/backend/data/reorder.db

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import threading
 import xml.etree.ElementTree as ET
 from contextlib import asynccontextmanager
@@ -16,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app import order_service, stock_import
-from app.db import get_db, init_db
+from app.db import FEEDS_DIR as DEFAULT_FEEDS_DIR, get_db, init_db
 from app.description_matcher import (
     DICTIONARY_OVERRIDES_PATH,
     DICTIONARY_PATH,
@@ -44,17 +45,28 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+_DEFAULT_CORS_ORIGINS = (
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080"
+)
+_cors_origins = [
+    origin.strip()
+    for origin in os.environ.get("CORS_ORIGINS", _DEFAULT_CORS_ORIGINS).split(",")
+    if origin.strip()
+]
+_cookie_secure = os.environ.get("COOKIE_SECURE", "false").strip().lower() in ("1", "true", "yes")
+
 app = FastAPI(title="ReOrder API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+FEEDS_DIR = DEFAULT_FEEDS_DIR
 DEFAULT_STOCK_FILE = PROJECT_ROOT / "STOCKLEVELINFO.TXT"
 
 _catalog_ctx_lock = threading.RLock()
@@ -141,7 +153,7 @@ def _get_catalog_match_context() -> CatalogMatchContext:
 
 
 def _attach_xml_matches(result: dict[str, Any], include_xml: bool = True) -> dict[str, Any]:
-    feeds = xml_registry.sync_local_directory(PROJECT_ROOT)
+    feeds = xml_registry.sync_local_directory(FEEDS_DIR)
     if include_xml:
         supplier_items = xml_registry.all_items()
         match_catalog_to_supplier_items(
@@ -277,6 +289,7 @@ def _set_device_cookie(response: Response, device_id: str) -> None:
         path="/",
         samesite="lax",
         httponly=False,
+        secure=_cookie_secure,
     )
 
 
@@ -407,7 +420,7 @@ async def stream_events(request: Request) -> StreamingResponse:
 
 @app.get("/api/xml/status")
 def xml_status() -> dict[str, Any]:
-    return {"feeds": xml_registry.sync_local_directory(PROJECT_ROOT)}
+    return {"feeds": xml_registry.sync_local_directory(FEEDS_DIR)}
 
 
 @app.get("/api/xml/search")
@@ -419,7 +432,7 @@ def xml_search(
     sort_dir: str = Query(default="desc"),
     in_stock_only: bool = Query(default=False),
 ) -> dict[str, Any]:
-    xml_registry.sync_local_directory(PROJECT_ROOT)
+    xml_registry.sync_local_directory(FEEDS_DIR)
     if len(q.strip()) < 2:
         return {"items": [], "totalMatches": 0, "truncated": False}
 
@@ -460,7 +473,7 @@ async def xml_upload(
             saved = xml_registry.save_local_bytes(
                 raw,
                 filename=file.filename or "supplier.xml",
-                directory=PROJECT_ROOT,
+                directory=FEEDS_DIR,
                 supplier_override=supplier_name,
                 content_type=file.content_type,
             )
@@ -470,7 +483,7 @@ async def xml_upload(
                 detail=f"Invalid feed file '{file.filename}': {exc}",
             ) from exc
         saved_files.append(saved)
-    feeds = xml_registry.sync_local_directory(PROJECT_ROOT)
+    feeds = xml_registry.sync_local_directory(FEEDS_DIR)
     new_epoch = session_store.bump_dataset_epoch("Supplier feed updated")
     return {"feeds": feeds, "datasetEpoch": new_epoch, "savedFiles": saved_files}
 
@@ -482,19 +495,19 @@ async def xml_from_url(payload: XmlUrlRequest) -> dict[str, Any]:
     try:
         saved = await xml_registry.save_local_url(
             payload.url.strip(),
-            directory=PROJECT_ROOT,
+            directory=FEEDS_DIR,
             supplier_override=payload.supplierName,
         )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Failed to fetch supplier feed: {exc}") from exc
-    feeds = xml_registry.sync_local_directory(PROJECT_ROOT)
+    feeds = xml_registry.sync_local_directory(FEEDS_DIR)
     new_epoch = session_store.bump_dataset_epoch("Supplier feed imported from URL")
     return {"feeds": feeds, "datasetEpoch": new_epoch, "savedFiles": [saved]}
 
 
 @app.delete("/api/xml/{feed_id:path}")
 def xml_delete(feed_id: str) -> dict[str, Any]:
-    if not xml_registry.remove_feed(feed_id):
+    if not xml_registry.remove_feed(feed_id, directory=FEEDS_DIR):
         raise HTTPException(status_code=404, detail="Supplier feed not found")
     feeds = xml_registry.summaries()
     new_epoch = session_store.bump_dataset_epoch("Supplier feed removed")
@@ -517,7 +530,7 @@ def analyze_default(
     if raw is None and not DEFAULT_STOCK_FILE.exists():
         raise HTTPException(status_code=404, detail="STOCKLEVELINFO.TXT not found in project root")
 
-    feeds = xml_registry.sync_local_directory(PROJECT_ROOT)
+    feeds = xml_registry.sync_local_directory(FEEDS_DIR)
     xml_sig = xml_registry.version_key() if include_xml else ()
     cache_key = (stock_sig, dict_sig, xml_sig, needs_order_only, cover_months, include_xml)
 
@@ -639,7 +652,7 @@ def clear_cart(db: Session = Depends(get_db)) -> dict[str, Any]:
 
 @app.get("/api/stock-import/defaults")
 def get_stock_import_defaults() -> dict[str, Any]:
-    xml_registry.sync_local_directory(PROJECT_ROOT)
+    xml_registry.sync_local_directory(FEEDS_DIR)
     defaults = stock_import.load_stock_import_defaults()
     cat_idx = stock_import.get_active_catalog_index()
 
