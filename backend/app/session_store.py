@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
+import tempfile
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -10,8 +12,30 @@ from pathlib import Path
 from typing import Any
 
 DEVICE_COOKIE_NAME = "reorder_device_id"
-DEFAULT_STATE_PATH = Path(__file__).resolve().parent / "device_state.json"
+DEFAULT_STATE_PATH = Path(__file__).resolve().parents[1] / "data" / "device_state.json"
 _DEVICE_ID_RE = re.compile(r"^[a-f0-9]{32}$")
+
+
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    """Atomically write bytes to path using a temp file in the same directory."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=path.parent,
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+    )
+    try:
+        with os.fdopen(fd, "wb") as tmp_file:
+            tmp_file.write(data)
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 class DeviceSessionStore:
@@ -32,6 +56,10 @@ class DeviceSessionStore:
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
         self._load()
 
+    @property
+    def active_stock_path(self) -> Path:
+        return self.state_path.parent / "active_stock.bin"
+
     def _load(self) -> None:
         if not self.state_path.exists():
             return
@@ -47,6 +75,15 @@ class DeviceSessionStore:
         reason = raw.get("lastResetReason")
         if isinstance(reason, str) or reason is None:
             self.last_reset_reason = reason
+        stock_name = raw.get("activeStockName")
+        if isinstance(stock_name, str) and stock_name.strip() and self.active_stock_path.exists():
+            try:
+                stock_bytes = self.active_stock_path.read_bytes()
+            except OSError:
+                stock_bytes = b""
+            if stock_bytes:
+                self.active_stock_bytes = stock_bytes
+                self.active_stock_filename = stock_name.strip()
         devices = raw.get("devices")
         if isinstance(devices, dict):
             cleaned: dict[str, dict[str, Any]] = {}
@@ -64,12 +101,13 @@ class DeviceSessionStore:
         payload = {
             "datasetEpoch": self.dataset_epoch,
             "lastResetReason": self.last_reset_reason,
+            "activeStockName": self.active_stock_filename,
             "devices": self.devices,
         }
         try:
-            self.state_path.parent.mkdir(parents=True, exist_ok=True)
-            self.state_path.write_text(
-                json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+            _atomic_write_bytes(
+                self.state_path,
+                (json.dumps(payload, indent=2) + "\n").encode("utf-8"),
             )
         except OSError:
             pass
@@ -105,11 +143,23 @@ class DeviceSessionStore:
         with self._lock:
             self.active_stock_bytes = raw
             self.active_stock_filename = filename
+            try:
+                _atomic_write_bytes(self.active_stock_path, raw)
+            except OSError:
+                pass
+            self._persist()
 
     def clear_active_stock(self) -> None:
         with self._lock:
             self.active_stock_bytes = None
             self.active_stock_filename = None
+            try:
+                if self.active_stock_path.exists():
+                    self.active_stock_path.unlink()
+            except OSError:
+                pass
+            if self.state_path.exists():
+                self._persist()
 
     def bump_dataset_epoch(self, reason: str) -> int:
         with self._lock:

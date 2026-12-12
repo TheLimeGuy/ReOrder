@@ -22,7 +22,7 @@ A tool that uses the history of sold items to calculate how many items should be
    ```
 3. **Data & Database:**
    - The SQLite database (`backend/data/reorder.db`, overridable via `DATABASE_URL`) is created automatically on startup.
-   - `STOCKLEVELINFO.TXT`, supplier `*.xml` feeds, and distributor `*.csv` stocklists are gitignored; place them in the repository root or upload them through the UI.
+   - `STOCKLEVELINFO.TXT`, supplier `*.xml` feeds, and distributor `*.csv` stocklists are gitignored; place supplier feeds in `backend/data/feeds/` (and `STOCKLEVELINFO.TXT` in the repository root) or upload them through the UI.
 
 ### Starting the app
 
@@ -105,7 +105,7 @@ docker compose -f docker-compose.yml -f docker-compose.sqlite.yml up -d --build
 
 All persistent runtime state is stored in two named Docker volumes:
 - `postgres_data` (`/var/lib/postgresql/data`): PostgreSQL database.
-- `backend_data` (`/app/backend/data`): uploaded `documents/`, `feeds/`, `dictionary_overrides.json` (if present), and `reorder.db` (in SQLite mode).
+- `backend_data` (`/app/backend/data`): uploaded `documents/`, `feeds/`, `dictionary_overrides.json` (if present), `device_state.json`, uploaded `STOCKLEVELINFO.TXT` (`active_stock.bin`), and `reorder.db` (in SQLite mode).
 
 - **Backup PostgreSQL:**
   ```bash

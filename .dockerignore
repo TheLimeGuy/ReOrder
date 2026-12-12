@@ -13,21 +13,19 @@ backend/app/device_state.json
 *.sqlite3
 
 # Python artifacts
-.venv/
-venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
+**/.venv/
+**/venv/
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
 
 # Node / Frontend artifacts
-frontend/node_modules/
-node_modules/
-frontend/dist/
-dist/
-*.tsbuildinfo
-coverage/
+**/node_modules/
+**/dist/
+**/*.tsbuildinfo
+**/coverage/
 
 # VCS & OS
 .git/
 .gitignore
-.DS_Store
+**/.DS_Store

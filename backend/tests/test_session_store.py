@@ -14,6 +14,7 @@ from app.xml_feeds import xml_registry
 @pytest.fixture(autouse=True)
 def _isolated_session_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(main_module, "FEEDS_DIR", tmp_path)
     orig_path = session_store.state_path
     orig_epoch = session_store.dataset_epoch
     orig_reason = session_store.last_reset_reason

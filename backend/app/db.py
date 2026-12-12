@@ -11,6 +11,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA_DIR = PROJECT_ROOT / "backend" / "data"
 DEFAULT_DB_PATH = DEFAULT_DATA_DIR / "reorder.db"
 DOCUMENTS_DIR = DEFAULT_DATA_DIR / "documents"
+FEEDS_DIR = DEFAULT_DATA_DIR / "feeds"
 STOCK_IMPORT_DEFAULTS_PATH = DEFAULT_DATA_DIR / "stock_import_defaults.json"
 
 
@@ -54,7 +55,7 @@ _initialized = False
 
 def configure_database(database_url: str, documents_dir: Path | None = None) -> None:
     """Rebind the global SQLAlchemy engine/sessionmaker (used by isolated tests)."""
-    global engine, SessionLocal, DOCUMENTS_DIR, STOCK_IMPORT_DEFAULTS_PATH, _initialized
+    global engine, SessionLocal, DOCUMENTS_DIR, FEEDS_DIR, STOCK_IMPORT_DEFAULTS_PATH, _initialized
     engine.dispose()
     engine = _build_engine(database_url)
     SessionLocal = sessionmaker(
@@ -62,8 +63,10 @@ def configure_database(database_url: str, documents_dir: Path | None = None) -> 
     )
     if documents_dir is not None:
         DOCUMENTS_DIR = documents_dir
+        FEEDS_DIR = documents_dir.parent / "feeds"
         STOCK_IMPORT_DEFAULTS_PATH = documents_dir.parent / "stock_import_defaults.json"
     DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
+    FEEDS_DIR.mkdir(parents=True, exist_ok=True)
     _initialized = False
     init_db()
 
@@ -74,6 +77,7 @@ def init_db() -> None:
     import app.models  # noqa: F401
 
     DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
+    FEEDS_DIR.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(bind=engine)
     inspector = inspect(engine)
     if inspector.has_table("order_tickets"):
