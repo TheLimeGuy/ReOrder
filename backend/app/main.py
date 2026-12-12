@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import threading
 import xml.etree.ElementTree as ET
 from contextlib import asynccontextmanager
@@ -957,3 +958,44 @@ def readd_action_shortfall(
     session_store.broadcast({"type": "cart_updated"})
     session_store.broadcast({"type": "orders_updated"})
     return res
+
+
+def _is_truthy_env(name: str, default: str = "false") -> bool:
+    return os.environ.get(name, default).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _get_frontend_dist_dir() -> Path:
+    override = os.environ.get("FRONTEND_DIST_DIR", "").strip()
+    if override:
+        return Path(override).resolve()
+    return (PROJECT_ROOT / "frontend" / "dist").resolve()
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def serve_frontend_spa(full_path: str) -> Response:
+    """Serve prebuilt frontend/dist assets and SPA fallback when SERVE_FRONTEND=true."""
+    if not _is_truthy_env("SERVE_FRONTEND"):
+        raise HTTPException(status_code=404, detail="Not Found")
+
+    normalized = full_path.lstrip("/")
+    if normalized == "api" or normalized.startswith("api/"):
+        raise HTTPException(status_code=404, detail="Not Found")
+
+    dist_dir = _get_frontend_dist_dir()
+    index_file = dist_dir / "index.html"
+    if not index_file.is_file():
+        raise HTTPException(
+            status_code=503,
+            detail="Frontend build not found; build frontend/dist or disable SERVE_FRONTEND.",
+        )
+
+    if normalized:
+        candidate = (dist_dir / normalized).resolve()
+        try:
+            candidate.relative_to(dist_dir)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail="Not Found") from exc
+        if candidate.is_file():
+            return FileResponse(path=candidate)
+
+    return FileResponse(path=index_file, media_type="text/html")
