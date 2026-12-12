@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import threading
 import xml.etree.ElementTree as ET
 from contextlib import asynccontextmanager
@@ -41,11 +42,21 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+_DEFAULT_CORS_ORIGINS = (
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080"
+)
+_cors_origins = [
+    origin.strip()
+    for origin in os.environ.get("CORS_ORIGINS", _DEFAULT_CORS_ORIGINS).split(",")
+    if origin.strip()
+]
+_cookie_secure = os.environ.get("COOKIE_SECURE", "false").strip().lower() in ("1", "true", "yes")
+
 app = FastAPI(title="ReOrder API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -242,6 +253,7 @@ def _set_device_cookie(response: Response, device_id: str) -> None:
         path="/",
         samesite="lax",
         httponly=False,
+        secure=_cookie_secure,
     )
 
 

@@ -87,7 +87,7 @@ def init_db() -> None:
             if "is_new_item" not in cols:
                 with engine.begin() as conn:
                     conn.execute(
-                        text(f"ALTER TABLE {tbl} ADD COLUMN is_new_item BOOLEAN NOT NULL DEFAULT 0")
+                        text(f"ALTER TABLE {tbl} ADD COLUMN is_new_item BOOLEAN NOT NULL DEFAULT FALSE")
                     )
     if inspector.has_table("order_ticket_items"):
         cols = {c["name"] for c in inspector.get_columns("order_ticket_items")}

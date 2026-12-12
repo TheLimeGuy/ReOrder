@@ -1,0 +1,33 @@
+# Local data, feeds, and secrets
+*.xml
+*.csv
+STOCKLEVELINFO.TXT
+Products
+Products/
+backend/data/
+backend/app/device_state.json
+.env
+.env.*
+*.db
+*.sqlite
+*.sqlite3
+
+# Python artifacts
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node / Frontend artifacts
+frontend/node_modules/
+node_modules/
+frontend/dist/
+dist/
+*.tsbuildinfo
+coverage/
+
+# VCS & OS
+.git/
+.gitignore
+.DS_Store
