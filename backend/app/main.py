@@ -7,19 +7,22 @@ import threading
 import xml.etree.ElementTree as ET
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import Cookie, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app import order_service, stock_import
 from app.db import get_db, init_db
 from app.description_matcher import (
+    DICTIONARY_OVERRIDES_PATH,
     DICTIONARY_PATH,
+    LOCKED_SIZE_PATTERN,
     CatalogMatchContext,
+    dictionary_lock,
     load_dictionary,
     match_catalog_to_supplier_items,
     save_dictionary,
@@ -60,6 +63,16 @@ _default_analyze_lock = threading.RLock()
 _default_analyze_cache: dict[tuple[Any, ...], dict[str, Any]] = {}
 
 
+def _dictionary_signature() -> str:
+    h = hashlib.sha1()
+    for p in (DICTIONARY_PATH, DICTIONARY_OVERRIDES_PATH):
+        if p.exists():
+            h.update(p.read_bytes())
+        else:
+            h.update(b"none")
+    return h.hexdigest()
+
+
 def _current_stock_and_dict_sig() -> tuple[Any, str, bytes | None]:
     raw = session_store.active_stock_bytes
     if raw is not None:
@@ -75,11 +88,7 @@ def _current_stock_and_dict_sig() -> tuple[Any, str, bytes | None]:
     else:
         stock_sig = ("missing",)
 
-    dict_sig = (
-        hashlib.sha1(DICTIONARY_PATH.read_bytes()).hexdigest()
-        if DICTIONARY_PATH.exists()
-        else "none"
-    )
+    dict_sig = _dictionary_signature()
     return stock_sig, dict_sig, raw
 
 
@@ -99,11 +108,7 @@ def _get_catalog_match_context() -> CatalogMatchContext:
     else:
         stock_sig = ("missing",)
 
-    dict_sig = (
-        hashlib.sha1(DICTIONARY_PATH.read_bytes()).hexdigest()
-        if DICTIONARY_PATH.exists()
-        else "none"
-    )
+    dict_sig = _dictionary_signature()
     cache_key = (stock_sig, dict_sig)
 
     with _catalog_ctx_lock:
@@ -153,6 +158,36 @@ class XmlUrlRequest(BaseModel):
 
 class ExportRequest(BaseModel):
     items: list[dict[str, Any]]
+
+
+_DictToken = Annotated[str, Field(max_length=200)]
+_DictGroup = Annotated[list[_DictToken], Field(max_length=100)]
+
+
+class DictionaryUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    synonyms: dict[_DictToken, _DictToken] = Field(default_factory=dict, max_length=2000)
+    typos: dict[_DictToken, _DictToken] = Field(default_factory=dict, max_length=2000)
+    phraseReplacements: dict[_DictToken, _DictToken] = Field(default_factory=dict, max_length=2000)
+    ignoredForGrouping: list[_DictToken] = Field(default_factory=list, max_length=1000)
+    sizePattern: str | None = Field(default=None, max_length=500)
+    categoryTypes: dict[_DictToken, _DictToken] = Field(default_factory=dict, max_length=500)
+    supplierCategoryTypes: dict[_DictToken, _DictToken] = Field(default_factory=dict, max_length=500)
+    exclusiveTypes: list[_DictGroup] = Field(default_factory=list, max_length=500)
+    strictTypes: list[_DictGroup] = Field(default_factory=list, max_length=500)
+    brandTokens: list[_DictToken] = Field(default_factory=list, max_length=1000)
+    neverGroup: list[_DictGroup] = Field(default_factory=list, max_length=2000)
+    alwaysGroup: list[_DictGroup] = Field(default_factory=list, max_length=2000)
+    descriptionTemplates: dict[_DictToken, _DictToken] = Field(default_factory=dict, max_length=500)
+    descriptionAbbreviations: dict[_DictToken, _DictToken] = Field(default_factory=dict, max_length=500)
+
+    @field_validator("sizePattern")
+    @classmethod
+    def validate_size_pattern(cls, value: str | None) -> str | None:
+        if value is not None and value != LOCKED_SIZE_PATTERN:
+            raise ValueError("sizePattern is server-managed and cannot be modified")
+        return value
 
 
 class NeverGroupRequest(BaseModel):
@@ -251,54 +286,65 @@ def get_dictionary() -> dict[str, Any]:
 
 
 @app.put("/api/dictionary")
-def update_dictionary(config: dict[str, Any]) -> dict[str, Any]:
-    return save_dictionary(config)
+def update_dictionary(payload: DictionaryUpdateRequest) -> dict[str, Any]:
+    updates = payload.model_dump(exclude_unset=True, exclude={"sizePattern"})
+    with dictionary_lock:
+        config = load_dictionary()
+        config.update(updates)
+        return save_dictionary(config)
 
 
 @app.post("/api/grouping/never-group")
 def add_never_group(payload: NeverGroupRequest) -> dict[str, Any]:
-    config = load_dictionary()
-    existing = {
-        (min(str(p[0]), str(p[1])), max(str(p[0]), str(p[1])))
-        for p in config.get("neverGroup", [])
-        if len(p) == 2
-    }
-    for other in payload.otherItemNos:
-        if other and other != payload.itemNo:
-            existing.add((min(payload.itemNo, other), max(payload.itemNo, other)))
-    config["neverGroup"] = [list(pair) for pair in sorted(existing)]
+    item_no = payload.itemNo.strip()
+    if not item_no:
+        raise HTTPException(status_code=400, detail="itemNo must not be empty")
 
-    # Remove itemNo from any alwaysGroup entry
-    updated_always = []
-    for grp in config.get("alwaysGroup", []):
-        filtered = [ino for ino in grp if ino != payload.itemNo]
-        if len(filtered) >= 2:
-            updated_always.append(filtered)
-    config["alwaysGroup"] = updated_always
+    with dictionary_lock:
+        config = load_dictionary()
+        existing = {
+            (min(str(p[0]), str(p[1])), max(str(p[0]), str(p[1])))
+            for p in config.get("neverGroup", [])
+            if len(p) == 2
+        }
+        for raw_other in payload.otherItemNos:
+            other = raw_other.strip()
+            if other and other != item_no:
+                existing.add((min(item_no, other), max(item_no, other)))
+        config["neverGroup"] = [list(pair) for pair in sorted(existing)]
 
-    return save_dictionary(config)
+        # Remove itemNo from any alwaysGroup entry
+        updated_always = []
+        for grp in config.get("alwaysGroup", []):
+            filtered = [ino for ino in grp if ino != item_no]
+            if len(filtered) >= 2:
+                updated_always.append(filtered)
+        config["alwaysGroup"] = updated_always
+
+        return save_dictionary(config)
 
 
 @app.post("/api/grouping/always-group")
 def add_always_group(payload: AlwaysGroupRequest) -> dict[str, Any]:
-    unique_items = list(dict.fromkeys(ino for ino in payload.itemNos if ino))
+    unique_items = list(dict.fromkeys(ino.strip() for ino in payload.itemNos if ino and ino.strip()))
     if len(unique_items) < 2:
         raise HTTPException(status_code=400, detail="Select at least 2 items to group")
 
-    config = load_dictionary()
-    selected_set = set(unique_items)
+    with dictionary_lock:
+        config = load_dictionary()
+        selected_set = set(unique_items)
 
-    # Remove any conflicting neverGroup pairs among the selected items
-    config["neverGroup"] = [
-        p
-        for p in config.get("neverGroup", [])
-        if not (len(p) == 2 and p[0] in selected_set and p[1] in selected_set)
-    ]
+        # Remove any conflicting neverGroup pairs among the selected items
+        config["neverGroup"] = [
+            p
+            for p in config.get("neverGroup", [])
+            if not (len(p) == 2 and p[0] in selected_set and p[1] in selected_set)
+        ]
 
-    always_groups: list[list[str]] = config.get("alwaysGroup", [])
-    always_groups.append(unique_items)
-    config["alwaysGroup"] = always_groups
-    return save_dictionary(config)
+        always_groups: list[list[str]] = config.get("alwaysGroup", [])
+        always_groups.append(unique_items)
+        config["alwaysGroup"] = always_groups
+        return save_dictionary(config)
 
 
 @app.get("/api/health")

@@ -598,7 +598,7 @@ def _apply_abbreviations(text: str, abbrevs: dict[str, str]) -> str:
     out = text.upper()
     for src in sorted(abbrevs.keys(), key=len, reverse=True):
         dst = abbrevs[src].upper()
-        out = re.sub(rf"\b{re.escape(src.upper())}\b", dst, out)
+        out = re.sub(rf"\b{re.escape(src.upper())}\b", lambda _, rep=dst: rep, out)
     return re.sub(r"\s+", " ", out).strip()
 
 
