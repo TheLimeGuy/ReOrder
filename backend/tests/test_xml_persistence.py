@@ -33,6 +33,7 @@ def _pinnacle_xml(sku: str, name: str) -> bytes:
 @pytest.fixture(autouse=True)
 def _isolated_xml_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(main_module, "FEEDS_DIR", tmp_path)
     orig_feeds = dict(xml_registry._feeds)
     orig_path = session_store.state_path
     orig_epoch = session_store.dataset_epoch

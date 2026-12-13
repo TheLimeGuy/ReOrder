@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 import re
+import tempfile
+import threading
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -11,7 +15,13 @@ from rapidfuzz.distance import Levenshtein
 
 from app.attribute_extractor import extract_attribute_key
 
+logger = logging.getLogger(__name__)
+
 DICTIONARY_PATH = Path(__file__).resolve().parent / "dictionary.json"
+DICTIONARY_OVERRIDES_PATH = Path(__file__).resolve().parents[1] / "data" / "dictionary_overrides.json"
+LOCKED_SIZE_PATTERN = r'^\.?\d+(?:\.\d+)?(?:[-x]\d+(?:\.\d+)?)?(?:mb|gb|tb|m|cm|mm|w|v|mah|")$'
+_SIZE_RE = re.compile(LOCKED_SIZE_PATTERN, re.IGNORECASE)
+dictionary_lock = threading.RLock()
 
 _COLOR_SUFFIX_RE = re.compile(
     r"^([a-z0-9]*(?:[a-z]\d|\d[a-z])[a-z0-9]*)-(?:bk|blk|wh|wht|c|m|y)$",
@@ -33,24 +43,85 @@ _GENERIC_DESCRIPTOR_WORDS = frozenset(
 )
 
 
-def load_dictionary(path: Path = DICTIONARY_PATH) -> dict[str, Any]:
-    with path.open("r", encoding="utf-8") as f:
-        return json.load(f)
+def _read_overrides_file(overrides_path: Path) -> dict[str, Any]:
+    if not overrides_path.exists():
+        return {}
+    try:
+        raw = overrides_path.read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("Ignoring corrupt dictionary overrides at %s: %s", overrides_path, exc)
+        return {}
+    if not isinstance(data, dict):
+        logger.warning(
+            "Ignoring non-object dictionary overrides at %s (got %s)",
+            overrides_path,
+            type(data).__name__,
+        )
+        return {}
+    return data
 
 
-def save_dictionary(config: dict[str, Any], path: Path = DICTIONARY_PATH) -> dict[str, Any]:
-    with path.open("w", encoding="utf-8") as f:
-        json.dump(config, f, indent=2)
-        f.write("\n")
-    return config
+def load_dictionary(
+    path: Path | None = None,
+    overrides_path: Path | None = None,
+) -> dict[str, Any]:
+    base_file = path or DICTIONARY_PATH
+    overrides_file = overrides_path or DICTIONARY_OVERRIDES_PATH
+    with dictionary_lock:
+        with base_file.open("r", encoding="utf-8") as f:
+            base = json.load(f)
+        overrides = _read_overrides_file(overrides_file)
+        overrides.pop("sizePattern", None)
+        merged = {**base, **overrides}
+        merged["sizePattern"] = LOCKED_SIZE_PATTERN
+        merged.setdefault("neverGroup", [])
+        merged.setdefault("alwaysGroup", [])
+        return merged
+
+
+def save_dictionary(
+    config: dict[str, Any],
+    path: Path | None = None,
+    base_path: Path | None = None,
+) -> dict[str, Any]:
+    target_path = path or DICTIONARY_OVERRIDES_PATH
+    base_file = base_path or DICTIONARY_PATH
+    to_save = dict(config)
+    to_save.pop("sizePattern", None)
+    with dictionary_lock:
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(
+            dir=target_path.parent,
+            prefix=f".{target_path.name}.",
+            suffix=".tmp",
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as tmp_file:
+                json.dump(to_save, tmp_file, indent=2)
+                tmp_file.write("\n")
+                tmp_file.flush()
+                os.fsync(tmp_file.fileno())
+            os.replace(tmp_name, target_path)
+        except BaseException:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+        return load_dictionary(path=base_file, overrides_path=target_path)
 
 
 def _apply_phrase_replacements(text: str, phrases: dict[str, str]) -> str:
     lowered = text.lower()
     # Replace longer phrases first to avoid partial overlap
     for src in sorted(phrases.keys(), key=len, reverse=True):
-        dst = phrases[src]
-        lowered = re.sub(rf"\b{re.escape(src.lower())}\b", dst.lower(), lowered)
+        replacement = phrases[src].lower()
+        lowered = re.sub(
+            rf"\b{re.escape(src.lower())}\b",
+            lambda _, rep=replacement: rep,
+            lowered,
+        )
     return lowered
 
 
@@ -113,13 +184,7 @@ def normalize_for_grouping(
     """
     ignored = set(w.lower() for w in config.get("ignoredForGrouping", []))
     brand_vocab = set(w.lower() for w in config.get("brandTokens", []))
-    size_re = re.compile(
-        config.get(
-            "sizePattern",
-            r'^\d+(?:\.\d+)?(?:[-x]\d+(?:\.\d+)?)?(?:mb|gb|tb|m|cm|mm|w|v|mah|")$',
-        ),
-        re.IGNORECASE,
-    )
+    size_re = _SIZE_RE
     num_re = re.compile(r"^\d+(?:\.\d+)?$")
     alnum_re = re.compile(r"^(?=.*[a-z])(?=.*\d).+$", re.IGNORECASE)
     exclusive_types: list[list[str]] = config.get("exclusiveTypes", [])

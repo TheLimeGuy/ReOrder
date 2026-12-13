@@ -22,7 +22,7 @@ A tool that uses the history of sold items to calculate how many items should be
    ```
 3. **Data & Database:**
    - The SQLite database (`backend/data/reorder.db`, overridable via `DATABASE_URL`) is created automatically on startup.
-   - `STOCKLEVELINFO.TXT`, supplier `*.xml` feeds, and distributor `*.csv` stocklists are gitignored; place them in the repository root or upload them through the UI.
+   - `STOCKLEVELINFO.TXT`, supplier `*.xml` feeds, and distributor `*.csv` stocklists are gitignored; place supplier feeds in `backend/data/feeds/` (and `STOCKLEVELINFO.TXT` in the repository root) or upload them through the UI.
 
 ### Starting the app
 
@@ -70,6 +70,62 @@ The backend can remain bound to `127.0.0.1:8000` because Vite proxies `/api` req
 
 ---
 
+## Running with Docker Compose (Recommended for Production / LAN)
+
+ReOrder ships with hardened, non-root multi-stage images for the FastAPI backend (`backend/Dockerfile`) and Nginx SPA frontend (`frontend/Dockerfile`), backed by PostgreSQL 16 (`docker-compose.yml`).
+
+### Quick Start (PostgreSQL)
+
+1. Copy the example environment file and set strong credentials:
+   ```bash
+   cp .env.example .env
+   ```
+   Update `POSTGRES_PASSWORD`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `CORS_ORIGINS` (plus `COOKIE_SECURE=true` if serving behind HTTPS).
+
+2. Build and start all services:
+   ```bash
+   docker compose up -d --build
+   ```
+
+3. Verify service health and open the app:
+   ```bash
+   docker compose ps
+   curl -f http://localhost:8080/api/health
+   ```
+   Open `http://localhost:8080/` (or `http://<LAN-IP>:8080/` from other devices on your network).
+
+### Lightweight SQLite Mode (Single-Host LAN)
+
+To run without the PostgreSQL container and store the SQLite database inside the `backend_data` volume (`/app/backend/data/reorder.db`):
+```bash
+docker compose -f docker-compose.yml -f docker-compose.sqlite.yml up -d --build
+```
+
+### Persistent Data, Backup & Restore
+
+All persistent runtime state is stored in two named Docker volumes:
+- `postgres_data` (`/var/lib/postgresql/data`): PostgreSQL database.
+- `backend_data` (`/app/backend/data`): uploaded `documents/`, `feeds/`, `dictionary_overrides.json` (if present), `device_state.json`, uploaded `STOCKLEVELINFO.TXT` (`active_stock.bin`), and `reorder.db` (in SQLite mode).
+
+- **Backup PostgreSQL:**
+  ```bash
+  docker compose exec -T db pg_dump -U "${POSTGRES_USER:-reorder}" "${POSTGRES_DB:-reorder}" > reorder_backup_$(date +%Y%m%d_%H%M%S).sql
+  ```
+- **Restore PostgreSQL:**
+  ```bash
+  docker compose exec -T db psql -U "${POSTGRES_USER:-reorder}" -d "${POSTGRES_DB:-reorder}" < reorder_backup_YYYYMMDD_HHMMSS.sql
+  ```
+- **Backup `/app/backend/data` (documents & feeds):**
+  ```bash
+  docker run --rm -v reorder_backend_data:/data -v "$PWD":/backup alpine tar czf /backup/backend_data_$(date +%Y%m%d_%H%M%S).tar.gz -C /data .
+  ```
+- **Restore `/app/backend/data`:**
+  ```bash
+  docker run --rm -v reorder_backend_data:/data -v "$PWD":/backup alpine tar xzf /backup/backend_data_YYYYMMDD_HHMMSS.tar.gz -C /data
+  ```
+
+---
+
 ## Releases & Standalone Packaging
 
 Prebuilt release archives (`reorder-vX.Y.Z.tar.gz` / `.zip`), checksums (`SHA256SUMS.txt`), and multi-arch container images (`ghcr.io/thelimeguy/reorder-backend`, `ghcr.io/thelimeguy/reorder-frontend`) are published on version tags (`v*.*.*`), with `main` images updated automatically on merge.
@@ -96,7 +152,7 @@ Prebuilt release archives (`reorder-vX.Y.Z.tar.gz` / `.zip`), checksums (`SHA256
 
 ### Updating Container Deployments
 
-For Docker Compose deployments pulling from GHCR:
+`docker-compose.yml` builds images from source by default (`docker compose up -d --build`). If you configure `image: ghcr.io/thelimeguy/reorder-backend:latest` and `image: ghcr.io/thelimeguy/reorder-frontend:latest` in a Compose override, update with:
 ```bash
 docker compose pull && docker compose up -d
 ```
