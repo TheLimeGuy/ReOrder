@@ -126,6 +126,39 @@ All persistent runtime state is stored in two named Docker volumes:
 
 ---
 
+## Releases & Standalone Packaging
+
+Prebuilt release archives (`reorder-vX.Y.Z.tar.gz` / `.zip`), checksums (`SHA256SUMS.txt`), and multi-arch container images (`ghcr.io/thelimeguy/reorder-backend`, `ghcr.io/thelimeguy/reorder-frontend`) are published on version tags (`v*.*.*`), with `main` images updated automatically on merge.
+
+### Running a Standalone Release Archive (No Docker / No Vite)
+
+1. Download `reorder-vX.Y.Z.tar.gz` (or `.zip`) and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/TheLimeGuy/ReOrder/releases) and verify the checksum:
+   ```bash
+   sha256sum -c SHA256SUMS.txt --ignore-missing
+   ```
+2. Extract the archive and install backend dependencies:
+   ```bash
+   tar -xzf reorder-vX.Y.Z.tar.gz
+   cd reorder-vX.Y.Z
+   python3 -m venv backend/.venv
+   backend/.venv/bin/pip install -r backend/requirements.txt
+   ```
+3. Start the combined backend + prebuilt frontend server on a single port:
+   ```bash
+   cd backend
+   SERVE_FRONTEND=true .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+   ```
+   Open `http://127.0.0.1:8000/` (or `http://<LAN-IP>:8000/` from another device on the LAN). FastAPI serves `/api/*` first and falls back to `frontend/dist/index.html` for client routes. Set `FRONTEND_DIST_DIR` if `frontend/dist` is located elsewhere.
+
+### Updating Container Deployments
+
+`docker-compose.yml` builds images from source by default (`docker compose up -d --build`). If you configure `image: ghcr.io/thelimeguy/reorder-backend:latest` and `image: ghcr.io/thelimeguy/reorder-frontend:latest` in a Compose override, update with:
+```bash
+docker compose pull && docker compose up -d
+```
+
+---
+
 ## Reorder Calculation (`backend/app/reorder.py`)
 - Computes an outlier-adjusted monthly sales average using `1.5× IQR` so one-off spikes or zero-stock dips don't skew demand.
 - Items need ordering when `inStock < averageSales * cover_months`.
