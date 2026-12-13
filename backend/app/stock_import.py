@@ -87,7 +87,7 @@ def get_active_catalog_index() -> CatalogIndex:
             "active",
             session_store.dataset_epoch,
             session_store.active_stock_filename,
-            hashlib.sha1(raw).hexdigest(),
+            hashlib.sha1(raw, usedforsecurity=False).hexdigest(),
         )
     elif _DEFAULT_STOCK_FILE.exists():
         st = _DEFAULT_STOCK_FILE.stat()

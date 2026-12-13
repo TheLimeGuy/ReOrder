@@ -5,15 +5,18 @@ import io
 import os
 import re
 import tempfile
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO
 from urllib.parse import urlparse
 
+import defusedxml.ElementTree as SafeET
 import httpx
 
 from app.csv_feeds import parse_csv_feed
+
+if TYPE_CHECKING:
+    from xml.etree.ElementTree import Element as XmlElement
 
 
 def _strip_ns(tag: str) -> str:
@@ -22,7 +25,7 @@ def _strip_ns(tag: str) -> str:
     return tag
 
 
-def _text(elem: ET.Element, *names: str) -> str:
+def _text(elem: XmlElement, *names: str) -> str:
     for name in names:
         child = elem.find(name)
         if child is not None and child.text:
@@ -51,7 +54,7 @@ def _parse_image_url(raw: str) -> str | None:
     return cleaned
 
 
-def _first_nested_text(elem: ET.Element, parent_name: str, child_name: str) -> str:
+def _first_nested_text(elem: XmlElement, parent_name: str, child_name: str) -> str:
     want_parent = parent_name.lower()
     want_child = child_name.lower()
     for child in elem:
@@ -102,7 +105,7 @@ def _detect_supplier_from_root(root_tag: str, filename: str) -> tuple[str, str]:
     return "generic", stem or "Supplier"
 
 
-def _parse_syntech_product(elem: ET.Element, supplier_name: str) -> dict[str, Any] | None:
+def _parse_syntech_product(elem: XmlElement, supplier_name: str) -> dict[str, Any] | None:
     sku = _text(elem, "sku")
     desc = _text(elem, "name")
     if not sku and not desc:
@@ -139,7 +142,7 @@ def _parse_syntech_product(elem: ET.Element, supplier_name: str) -> dict[str, An
     }
 
 
-def _parse_pinnacle_product(elem: ET.Element, supplier_name: str) -> dict[str, Any] | None:
+def _parse_pinnacle_product(elem: XmlElement, supplier_name: str) -> dict[str, Any] | None:
     sku = _text(elem, "StockCode")
     desc = _text(elem, "ProdName")
     if not sku and not desc:
@@ -161,7 +164,7 @@ def _parse_pinnacle_product(elem: ET.Element, supplier_name: str) -> dict[str, A
     }
 
 
-def _parse_rct_product(elem: ET.Element, supplier_name: str) -> dict[str, Any] | None:
+def _parse_rct_product(elem: XmlElement, supplier_name: str) -> dict[str, Any] | None:
     sku = _text(elem, "Code")
     desc = _text(elem, "Title", "Description")
     if not sku and not desc:
@@ -184,7 +187,7 @@ def _parse_rct_product(elem: ET.Element, supplier_name: str) -> dict[str, Any] |
     }
 
 
-def _parse_asbis_product(elem: ET.Element, supplier_name: str) -> dict[str, Any] | None:
+def _parse_asbis_product(elem: XmlElement, supplier_name: str) -> dict[str, Any] | None:
     sku = _text(elem, "ProductCode")
     desc = _text(elem, "ProductDescription")
     if not sku and not desc:
@@ -213,7 +216,7 @@ def _parse_asbis_product(elem: ET.Element, supplier_name: str) -> dict[str, Any]
     }
 
 
-def _parse_asbis_price_product(elem: ET.Element, supplier_name: str) -> dict[str, Any] | None:
+def _parse_asbis_price_product(elem: XmlElement, supplier_name: str) -> dict[str, Any] | None:
     sku = _text(elem, "WIC")
     desc = _text(elem, "DESCRIPTION")
     if not sku and not desc:
@@ -238,7 +241,7 @@ def _parse_asbis_price_product(elem: ET.Element, supplier_name: str) -> dict[str
     }
 
 
-def _parse_generic_product(elem: ET.Element, supplier_name: str) -> dict[str, Any] | None:
+def _parse_generic_product(elem: XmlElement, supplier_name: str) -> dict[str, Any] | None:
     sku = _text(elem, "sku", "code", "stockcode", "productcode", "partnumber", "itemno")
     desc = _text(elem, "name", "title", "prodname", "productdescription", "description")
     if not sku and not desc:
@@ -304,9 +307,9 @@ def parse_xml_feed(
     supplier_name = supplier_override or ""
     record_tag: str | None = None
     parser_fn = _parse_generic_product
-    root_elem: ET.Element | None = None
+    root_elem: XmlElement | None = None
 
-    context = ET.iterparse(stream, events=("start", "end"))
+    context = SafeET.iterparse(stream, events=("start", "end"))
     for event, elem in context:
         tag = _strip_ns(elem.tag)
         if event == "start":
@@ -550,7 +553,7 @@ class XmlFeedRegistry:
         supplier_override: str | None = None,
         content_type: str | None = None,
     ) -> dict[str, Any]:
-        digest = hashlib.sha1(f"{source}:{filename}".encode("utf-8")).hexdigest()[:10]
+        digest = hashlib.sha1(f"{source}:{filename}".encode("utf-8"), usedforsecurity=False).hexdigest()[:10]
         feed_id = f"{source}:{digest}"
         supplier_name, items, feed_format, detected_columns = parse_supplier_feed(
             raw,

@@ -5,7 +5,7 @@ import hashlib
 import json
 import os
 import threading
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
@@ -76,7 +76,7 @@ _default_analyze_cache: dict[tuple[Any, ...], dict[str, Any]] = {}
 
 
 def _dictionary_signature() -> str:
-    h = hashlib.sha1()
+    h = hashlib.sha1(usedforsecurity=False)
     for p in (DICTIONARY_PATH, DICTIONARY_OVERRIDES_PATH):
         if p.exists():
             h.update(p.read_bytes())
@@ -92,7 +92,7 @@ def _current_stock_and_dict_sig() -> tuple[Any, str, bytes | None]:
             "active",
             session_store.dataset_epoch,
             session_store.active_stock_filename,
-            hashlib.sha1(raw).hexdigest(),
+            hashlib.sha1(raw, usedforsecurity=False).hexdigest(),
         )
     elif DEFAULT_STOCK_FILE.exists():
         stat = DEFAULT_STOCK_FILE.stat()
@@ -112,7 +112,7 @@ def _get_catalog_match_context() -> CatalogMatchContext:
             "active",
             session_store.dataset_epoch,
             session_store.active_stock_filename,
-            hashlib.sha1(raw).hexdigest(),
+            hashlib.sha1(raw, usedforsecurity=False).hexdigest(),
         )
     elif DEFAULT_STOCK_FILE.exists():
         stat = DEFAULT_STOCK_FILE.stat()
