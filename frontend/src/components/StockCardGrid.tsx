@@ -50,10 +50,13 @@ export function StockCardGrid({
   onActiveEntryChange,
   getPendingStatus,
   onAddToCart,
+  cartBusy = false,
+  splitBusy = false,
   newSupplierItems = [],
   newSupplierTotal = 0,
   newSupplierTruncated = false,
   searchingNewItems = false,
+  newSupplierError = null,
   newItemQtyOverrides = {},
   onNewItemQtyChange,
   hasExplicitSort = false,
@@ -90,9 +93,12 @@ export function StockCardGrid({
         onActiveEntryChange={onActiveEntryChange}
         getPendingStatus={getPendingStatus}
         onAddToCart={onAddToCart}
+        cartBusy={cartBusy}
+        splitBusy={splitBusy}
         newItemQtyOverrides={newItemQtyOverrides}
         onNewItemQtyChange={onNewItemQtyChange}
         searchingNewItems={searchingNewItems}
+        newSupplierError={newSupplierError}
       />
     );
   }
@@ -128,14 +134,22 @@ export function StockCardGrid({
         />
       </div>
 
-      {(searchingNewItems || newSupplierItems.length > 0) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
+      {(searchingNewItems || newSupplierError || newSupplierItems.length > 0) && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-xs ${
+            newSupplierError
+              ? "border-red-200 bg-red-50/70 text-red-900 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200"
+              : "border-emerald-200 bg-emerald-50/70 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200"
+          }`}
+        >
           <div className="flex items-center gap-2">
             {searchingNewItems ? (
               <>
                 <Spinner size="xs" />
                 <span>Searching supplier XML feeds for new items...</span>
               </>
+            ) : newSupplierError ? (
+              <span>Supplier feed search error: {newSupplierError}</span>
             ) : (
               <span>
                 Including <strong>{newSupplierItems.length}</strong> new supplier{" "}
@@ -169,6 +183,7 @@ export function StockCardGrid({
                   onOpenLightbox={setLightboxItem}
                   getPendingStatus={getPendingStatus}
                   onAddToCart={onAddToCart}
+                  cartBusy={cartBusy}
                 />
               );
             }
@@ -189,6 +204,8 @@ export function StockCardGrid({
                 onOpenLightbox={setLightboxItem}
                 getPendingStatus={getPendingStatus}
                 onAddToCart={onAddToCart}
+                cartBusy={cartBusy}
+                splitBusy={splitBusy}
               />
             );
           })}

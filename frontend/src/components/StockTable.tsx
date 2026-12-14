@@ -64,9 +64,10 @@ function CartActionButton({
       disabled={disabled}
       onClick={onClick}
       title={title}
-      className="inline-flex h-7 w-[106px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 text-xs font-medium text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none dark:bg-blue-600 dark:hover:bg-blue-500 dark:disabled:bg-neutral-800 dark:disabled:text-neutral-500"
+      className="inline-flex h-7 w-[106px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 text-xs font-medium text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-600 disabled:shadow-none dark:bg-blue-600 dark:hover:bg-blue-500 dark:disabled:bg-neutral-800 dark:disabled:text-neutral-400"
     >
       <svg
+        aria-hidden="true"
         className="h-3.5 w-3.5 shrink-0"
         fill="none"
         stroke="currentColor"
@@ -120,10 +121,13 @@ export function StockTable({
   onToggleExpandAll,
   getPendingStatus,
   onAddToCart,
+  cartBusy = false,
+  splitBusy = false,
   newSupplierItems = [],
   newSupplierTotal = 0,
   newSupplierTruncated = false,
   searchingNewItems = false,
+  newSupplierError = null,
   newItemQtyOverrides = {},
   onNewItemQtyChange,
   hasExplicitSort = false,
@@ -407,7 +411,7 @@ export function StockTable({
                       ? `Add group (${opts.groupTotalQty} units) to cart`
                       : "No items with quantity > 0 in group"
                   }
-                  disabled={(opts.groupTotalQty ?? 0) <= 0}
+                  disabled={(opts.groupTotalQty ?? 0) <= 0 || cartBusy}
                   onClick={() => {
                     if (opts.groupCartItems && opts.groupCartItems.length > 0) {
                       onAddToCart(opts.groupCartItems);
@@ -422,7 +426,7 @@ export function StockTable({
                       ? `Add ${item.recommendedQty} unit(s) to cart`
                       : "Set quantity above 0 to add to cart"
                   }
-                  disabled={!canAddRow}
+                  disabled={!canAddRow || cartBusy}
                   onClick={() => onAddToCart([buildCartItemFromStockRow(item)])}
                 />
               )}
@@ -580,7 +584,7 @@ export function StockTable({
                                 </div>
                               ) : (
                                 <span
-                                  className="text-xs text-gray-400 dark:text-neutral-600"
+                                  className="text-xs text-gray-600 dark:text-neutral-400"
                                   title="No stock available at supplier"
                                 >
                                   —
@@ -612,7 +616,7 @@ export function StockTable({
                           </td>
                           <td className="whitespace-nowrap px-2.5 py-1.5 text-right font-mono">
                             {m.price === null ? (
-                              <span className="text-gray-400 dark:text-neutral-600">—</span>
+                              <span className="text-gray-600 dark:text-neutral-400">—</span>
                             ) : (
                               <div>
                                 <span className="text-gray-900 dark:text-neutral-100">
@@ -669,7 +673,7 @@ export function StockTable({
                                       ? `Add ${altQty} unit(s) of ${m.sku} to cart`
                                       : "Set quantity above 0 to add to cart"
                                   }
-                                  disabled={!canOrderAlt || altQty <= 0}
+                                  disabled={!canOrderAlt || altQty <= 0 || cartBusy}
                                   onClick={() =>
                                     onAddToCart([
                                       buildCartItemFromAltMatch(item, m, altQty, autoAltQty),
@@ -787,10 +791,10 @@ export function StockTable({
             </div>
           )}
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-right text-xs text-gray-400 dark:text-neutral-600">
+        <Table.Cell className="whitespace-nowrap text-right text-xs text-gray-600 dark:text-neutral-400">
           —
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-xs text-gray-400 dark:text-neutral-600">
+        <Table.Cell className="whitespace-nowrap text-xs text-gray-600 dark:text-neutral-400">
           —
         </Table.Cell>
         <Table.Cell className="whitespace-nowrap text-sm font-medium text-gray-800 dark:text-neutral-200">
@@ -806,19 +810,19 @@ export function StockTable({
               <span className="truncate">{item.category}</span>
             </Badge>
           ) : (
-            <span className="text-xs text-gray-400 dark:text-neutral-600">—</span>
+            <span className="text-xs text-gray-600 dark:text-neutral-400">—</span>
           )}
         </Table.Cell>
         <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-gray-800 dark:text-neutral-200">
           {item.price !== null ? item.price.toFixed(2) : "—"}
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-gray-400 dark:text-neutral-600">
+        <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-gray-600 dark:text-neutral-400">
           —
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-xs text-gray-400 dark:text-neutral-600">
+        <Table.Cell className="whitespace-nowrap text-xs text-gray-600 dark:text-neutral-400">
           —
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-xs text-gray-400 dark:text-neutral-600">
+        <Table.Cell className="whitespace-nowrap text-xs text-gray-600 dark:text-neutral-400">
           —
         </Table.Cell>
         <Table.Cell className="whitespace-nowrap align-middle">
@@ -831,7 +835,7 @@ export function StockTable({
                     ? `Add ${qty} unit(s) of ${item.sku} to cart`
                     : "Set quantity above 0 to add to cart"
                 }
-                disabled={qty <= 0}
+                disabled={qty <= 0 || cartBusy}
                 onClick={() =>
                   onAddToCart([buildCartItemFromNewSupplierItem(item, qty)])
                 }
@@ -845,14 +849,22 @@ export function StockTable({
 
   return (
     <div className="space-y-4">
-      {(searchingNewItems || newSupplierItems.length > 0) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
+      {(searchingNewItems || newSupplierError || newSupplierItems.length > 0) && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-xs ${
+            newSupplierError
+              ? "border-red-200 bg-red-50/70 text-red-900 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200"
+              : "border-emerald-200 bg-emerald-50/70 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200"
+          }`}
+        >
           <div className="flex items-center gap-2">
             {searchingNewItems ? (
               <>
                 <Spinner size="xs" />
                 <span>Searching supplier XML feeds for new items...</span>
               </>
+            ) : newSupplierError ? (
+              <span>Supplier feed search error: {newSupplierError}</span>
             ) : (
               <span>
                 Including <strong>{newSupplierItems.length}</strong> new supplier{" "}
@@ -868,74 +880,93 @@ export function StockTable({
       <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-black">
         <Table hoverable>
           <Table.Head>
-            {HEADERS.map((col) => (
-              <Table.HeadCell
-                key={col.label}
-                className={`whitespace-nowrap ${
-                  col.align === "right" ? "text-right" : "text-left"
-                } ${col.key ? "cursor-pointer select-none hover:bg-gray-100 dark:hover:bg-neutral-900" : ""}`}
-                onClick={() => col.key && onSort(col.key)}
-              >
-                <div
-                  className={`inline-flex items-center gap-1 ${
-                    col.align === "right" ? "justify-end" : "justify-start"
+            {HEADERS.map((col) => {
+              const ariaSort = col.key
+                ? col.key === sortKey
+                  ? sortDir === "asc"
+                    ? "ascending"
+                    : "descending"
+                  : "none"
+                : undefined;
+              return (
+                <Table.HeadCell
+                  key={col.label}
+                  aria-sort={ariaSort}
+                  className={`whitespace-nowrap ${
+                    col.align === "right" ? "text-right" : "text-left"
                   }`}
                 >
-                  <span>{col.label}</span>
-                  {col.key === sortKey && (
-                    <span className="text-blue-600 dark:text-blue-400">
-                      {sortDir === "asc" ? "▲" : "▼"}
-                    </span>
-                  )}
-                  {col.key === "description" && groupCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleExpandAll();
-                      }}
-                      className="ml-1.5 inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold normal-case text-blue-800 hover:bg-blue-200 dark:bg-blue-950/80 dark:text-blue-300 dark:hover:bg-blue-900/80"
-                      title={
-                        allGroupsExpanded
-                          ? "Collapse all expanded catalog variant groups and supplier lists"
-                          : `Expand all ${groupCount} catalog variant groups and supplier match lists`
-                      }
-                    >
-                      {allGroupsExpanded ? "Collapse all" : `Expand all (${groupCount})`}
-                    </button>
-                  )}
-                  {col.key === "inStock" && (
-                    <InStockFilterPopover
-                      idPrefix="table-instock"
-                      checked={inStockAtSupplierOnly}
-                      onChange={onInStockAtSupplierOnlyChange}
-                    />
-                  )}
-                  {col.key === "supplier" && (
-                    <ColumnFilterPopover
-                      idPrefix="sup"
-                      label="Supplier"
-                      options={suppliers}
-                      selected={selectedSuppliers}
-                      onChange={onSelectedSuppliersChange}
-                      searchPlaceholder="Search suppliers..."
-                      emptyText="No matching suppliers"
-                    />
-                  )}
-                  {col.key === "cat" && (
-                    <ColumnFilterPopover
-                      idPrefix="cat"
-                      label="Cat"
-                      options={categories}
-                      selected={selectedCategories}
-                      onChange={onSelectedCategoriesChange}
-                      searchPlaceholder="Search categories..."
-                      emptyText="No matching categories"
-                    />
-                  )}
-                </div>
-              </Table.HeadCell>
-            ))}
+                  <div
+                    className={`inline-flex items-center gap-1 ${
+                      col.align === "right" ? "justify-end" : "justify-start"
+                    }`}
+                  >
+                    {col.key ? (
+                      <button
+                        type="button"
+                        onClick={() => onSort(col.key as SortKey)}
+                        className="inline-flex items-center gap-1 rounded px-1 py-0.5 uppercase hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:hover:bg-neutral-900"
+                      >
+                        <span>{col.label}</span>
+                        {col.key === sortKey && (
+                          <span
+                            aria-hidden="true"
+                            className="text-blue-600 dark:text-blue-400"
+                          >
+                            {sortDir === "asc" ? "▲" : "▼"}
+                          </span>
+                        )}
+                      </button>
+                    ) : (
+                      <span>{col.label}</span>
+                    )}
+                    {col.key === "description" && groupCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={onToggleExpandAll}
+                        className="ml-1.5 inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold normal-case text-blue-800 hover:bg-blue-200 dark:bg-blue-950/80 dark:text-blue-300 dark:hover:bg-blue-900/80"
+                        title={
+                          allGroupsExpanded
+                            ? "Collapse all expanded catalog variant groups and supplier lists"
+                            : `Expand all ${groupCount} catalog variant groups and supplier match lists`
+                        }
+                      >
+                        {allGroupsExpanded ? "Collapse all" : `Expand all (${groupCount})`}
+                      </button>
+                    )}
+                    {col.key === "inStock" && (
+                      <InStockFilterPopover
+                        idPrefix="table-instock"
+                        checked={inStockAtSupplierOnly}
+                        onChange={onInStockAtSupplierOnlyChange}
+                      />
+                    )}
+                    {col.key === "supplier" && (
+                      <ColumnFilterPopover
+                        idPrefix="sup"
+                        label="Supplier"
+                        options={suppliers}
+                        selected={selectedSuppliers}
+                        onChange={onSelectedSuppliersChange}
+                        searchPlaceholder="Search suppliers..."
+                        emptyText="No matching suppliers"
+                      />
+                    )}
+                    {col.key === "cat" && (
+                      <ColumnFilterPopover
+                        idPrefix="cat"
+                        label="Cat"
+                        options={categories}
+                        selected={selectedCategories}
+                        onChange={onSelectedCategoriesChange}
+                        searchPlaceholder="Search categories..."
+                        emptyText="No matching categories"
+                      />
+                    )}
+                  </div>
+                </Table.HeadCell>
+              );
+            })}
           </Table.Head>
           <Table.Body className="divide-y dark:divide-neutral-800">
             {pageEntries.length === 0 ? (
@@ -1068,7 +1099,7 @@ export function StockTable({
                                   ? `Add group (${groupTotalQty} units) to cart`
                                   : "No items with quantity > 0 in group"
                               }
-                              disabled={groupTotalQty <= 0}
+                              disabled={groupTotalQty <= 0 || cartBusy}
                               onClick={() => {
                                 if (groupCartItems.length > 0) {
                                   onAddToCart(groupCartItems);
@@ -1095,6 +1126,7 @@ export function StockTable({
                               size="xs"
                               color="light"
                               className="px-1.5 py-0.5 text-[11px]"
+                              disabled={splitBusy}
                               onClick={() =>
                                 onSplitItem(
                                   member.itemNo,
@@ -1103,7 +1135,7 @@ export function StockTable({
                               }
                               title="Split this item out if it is a different product, not a variant of this group"
                             >
-                              Not the same
+                              {splitBusy ? "Splitting..." : "Not the same"}
                             </Button>
                           </div>
                         ),

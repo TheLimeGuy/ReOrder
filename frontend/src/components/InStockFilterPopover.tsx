@@ -50,7 +50,10 @@ export function InStockFilterPopover({
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
     };
 
     document.addEventListener("mousedown", handleClickOutside);
@@ -80,6 +83,8 @@ export function InStockFilterPopover({
           setOpen((prev) => !prev);
         }}
         aria-label="Filter In Stock"
+        aria-expanded={open}
+        aria-haspopup="dialog"
         title={
           checked
             ? "Filter In Stock (In stock at supplier)"
@@ -88,10 +93,11 @@ export function InStockFilterPopover({
         className={`ml-1.5 inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] transition-colors ${
           checked
             ? "bg-blue-100 text-blue-700 hover:bg-blue-200 dark:bg-blue-950 dark:text-blue-300 dark:hover:bg-blue-900"
-            : "text-gray-400 hover:bg-gray-200 hover:text-gray-700 dark:text-neutral-500 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+            : "text-gray-600 hover:bg-gray-200 hover:text-gray-800 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
         }`}
       >
         <svg
+          aria-hidden="true"
           className="h-3.5 w-3.5"
           fill={checked ? "currentColor" : "none"}
           stroke="currentColor"
@@ -110,6 +116,8 @@ export function InStockFilterPopover({
       {open && (
         <div
           ref={popoverRef}
+          role="dialog"
+          aria-label="Filter In Stock"
           style={{ top: coords.top, left: coords.left }}
           className="fixed z-50 w-72 rounded-lg border border-gray-200 bg-white p-3 text-left normal-case font-normal shadow-xl dark:border-neutral-800 dark:bg-neutral-950"
         >

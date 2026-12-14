@@ -60,10 +60,13 @@ export interface StockViewProps {
   onToggleExpandAll: () => void;
   getPendingStatus?: (itemNo: string, sku?: string) => ItemPendingStatus;
   onAddToCart?: (items: AddToCartItemInput[]) => void;
+  cartBusy?: boolean;
+  splitBusy?: boolean;
   newSupplierItems?: NewSupplierItem[];
   newSupplierTotal?: number;
   newSupplierTruncated?: boolean;
   searchingNewItems?: boolean;
+  newSupplierError?: string | null;
   newItemQtyOverrides?: Record<string, number>;
   onNewItemQtyChange?: (newItemKey: string, qty: number) => void;
   hasExplicitSort?: boolean;

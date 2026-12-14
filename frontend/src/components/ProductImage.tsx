@@ -45,7 +45,7 @@ export function ProductImage({
       <div
         className={`relative flex ${
           compact ? "h-28 p-1.5" : "h-40 p-2.5"
-        } w-full shrink-0 flex-col items-center justify-center overflow-hidden border-b border-gray-100 bg-gray-50/80 text-gray-400 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-600`}
+        } w-full shrink-0 flex-col items-center justify-center overflow-hidden border-b border-gray-100 bg-gray-50/80 text-gray-600 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-400`}
       >
         <svg
           className="h-8 w-8 opacity-60"
@@ -85,7 +85,7 @@ export function ProductImage({
         disabled={!onOpenLightbox}
         title="Click to view full-screen image"
         aria-label={`View full-screen image for ${alt}`}
-        className={`relative flex h-full w-full items-center justify-center focus:outline-none ${
+        className={`relative flex h-full w-full items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${
           onOpenLightbox ? "cursor-zoom-in" : "cursor-default"
         }`}
       >

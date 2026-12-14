@@ -8,6 +8,7 @@ import {
   Modal,
   TextInput,
 } from "flowbite-react";
+import { extractApiError } from "../lib/apiError";
 import { XmlFeedSummary } from "../types/stock";
 import { ConfirmDatasetResetModal } from "./ConfirmDatasetResetModal";
 
@@ -95,8 +96,20 @@ export function ImportSupplierProductsModal({
 
   const handleUrlImport = (e: FormEvent) => {
     e.preventDefault();
-    if (!url.trim()) return;
-    setPendingAction({ type: "url", url: url.trim() });
+    const trimmed = url.trim();
+    if (!trimmed) return;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        setError("Feed URL must use http:// or https://");
+        return;
+      }
+    } catch {
+      setError("Please enter a valid http:// or https:// URL");
+      return;
+    }
+    setError(null);
+    setPendingAction({ type: "url", url: trimmed });
   };
 
   const handleRemoveFeed = (feedId: string, feedName: string) => {
@@ -124,8 +137,7 @@ export function ImportSupplierProductsModal({
           { method: "POST", body: formData }
         );
         if (!res.ok) {
-          const detail = await res.text();
-          throw new Error(detail || `Upload failed (${res.status})`);
+          throw await extractApiError(res, `Upload failed (${res.status})`);
         }
         json = await res.json();
         reason = "Supplier feed uploaded";
@@ -142,8 +154,7 @@ export function ImportSupplierProductsModal({
           }),
         });
         if (!res.ok) {
-          const detail = await res.text();
-          throw new Error(detail || `Import failed (${res.status})`);
+          throw await extractApiError(res, `Import failed (${res.status})`);
         }
         json = await res.json();
         setUrl("");
@@ -157,7 +168,10 @@ export function ImportSupplierProductsModal({
           { method: "DELETE" }
         );
         if (!res.ok) {
-          throw new Error(`Failed to remove feed (${res.status})`);
+          throw await extractApiError(
+            res,
+            `Failed to remove feed (${res.status})`
+          );
         }
         json = await res.json();
         reason = "Supplier feed removed";

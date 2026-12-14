@@ -1,16 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Flowbite, Spinner } from "flowbite-react";
-import { Route, Routes, useLocation } from "react-router-dom";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, Button, Flowbite, Spinner } from "flowbite-react";
+import { Link, Route, Routes, useLocation } from "react-router-dom";
 import { AppHeader } from "./components/AppHeader";
-import { ConfirmDatasetResetModal } from "./components/ConfirmDatasetResetModal";
-import {
-  DoubleOrderConfirmModal,
-  DoubleOrderPreviewItem,
-} from "./components/DoubleOrderConfirmModal";
-import { ImportSupplierProductsModal } from "./components/ImportSupplierProductsModal";
+import type { DoubleOrderPreviewItem } from "./components/DoubleOrderConfirmModal";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { OptionsDrawer } from "./components/OptionsDrawer";
-import { ResetQuantitiesModal } from "./components/ResetQuantitiesModal";
-import { StockImportDefaultsModal } from "./components/StockImportDefaultsModal";
 import { StockCardGrid } from "./components/StockCardGrid";
 import {
   buildSupplierTags,
@@ -22,18 +16,51 @@ import { useDeviceSession } from "./hooks/useDeviceSession";
 import { useSharedCartAndOrders } from "./hooks/useSharedCartAndOrders";
 import { useTheme } from "./hooks/useTheme";
 import { useViewMode } from "./hooks/useViewMode";
+import { ApiError, extractApiError } from "./lib/apiError";
 import { parseDate } from "./lib/dateUtils";
-import { fuzzyMatchScore } from "./lib/fuzzySearch";
+import { fuzzyMatchScore, prepareSearchQuery } from "./lib/fuzzySearch";
 import {
   clearQtyOverrides,
   loadQtyOverrides,
   pruneStaleQtyOverrides,
   saveQtyOverrides,
 } from "./lib/qtyOverridesStorage";
-import { CheckoutPage } from "./pages/CheckoutPage";
-import { OrderDetailPage } from "./pages/OrderDetailPage";
-import { OrdersPage } from "./pages/OrdersPage";
 import { amoledTheme } from "./theme/amoledTheme";
+
+const CheckoutPage = lazy(() =>
+  import("./pages/CheckoutPage").then((m) => ({ default: m.CheckoutPage }))
+);
+const OrdersPage = lazy(() =>
+  import("./pages/OrdersPage").then((m) => ({ default: m.OrdersPage }))
+);
+const OrderDetailPage = lazy(() =>
+  import("./pages/OrderDetailPage").then((m) => ({ default: m.OrderDetailPage }))
+);
+const ConfirmDatasetResetModal = lazy(() =>
+  import("./components/ConfirmDatasetResetModal").then((m) => ({
+    default: m.ConfirmDatasetResetModal,
+  }))
+);
+const DoubleOrderConfirmModal = lazy(() =>
+  import("./components/DoubleOrderConfirmModal").then((m) => ({
+    default: m.DoubleOrderConfirmModal,
+  }))
+);
+const ImportSupplierProductsModal = lazy(() =>
+  import("./components/ImportSupplierProductsModal").then((m) => ({
+    default: m.ImportSupplierProductsModal,
+  }))
+);
+const ResetQuantitiesModal = lazy(() =>
+  import("./components/ResetQuantitiesModal").then((m) => ({
+    default: m.ResetQuantitiesModal,
+  }))
+);
+const StockImportDefaultsModal = lazy(() =>
+  import("./components/StockImportDefaultsModal").then((m) => ({
+    default: m.StockImportDefaultsModal,
+  }))
+);
 import {
   AddToCartItemInput,
   DoubleOrderConfirmPayload,
@@ -106,9 +133,11 @@ export default function App() {
   const [data, setData] = useState<AnalyzeResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [missingStockFile, setMissingStockFile] = useState(false);
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [pendingStockFile, setPendingStockFile] = useState<File | null>(null);
   const [uploadingStock, setUploadingStock] = useState(false);
+  const [splitBusy, setSplitBusy] = useState(false);
 
   const [search, setSearch] = useState("");
   const [selectedSuppliers, setSelectedSuppliers] = useState<string[]>([]);
@@ -151,6 +180,8 @@ export default function App() {
   const [newSupplierTotal, setNewSupplierTotal] = useState(0);
   const [newSupplierTruncated, setNewSupplierTruncated] = useState(false);
   const [searchingNewItems, setSearchingNewItems] = useState(false);
+  const [newSupplierError, setNewSupplierError] = useState<string | null>(null);
+  const [ordersRevision, setOrdersRevision] = useState(0);
   const [supplierOverrides, setSupplierOverrides] = useState<
     Record<string, string>
   >({});
@@ -188,6 +219,7 @@ export default function App() {
   needsOrderOnlyRef.current = needsOrderOnly;
   const coverMonthsRef = useRef(coverMonths);
   coverMonthsRef.current = coverMonths;
+  const stockAbortRef = useRef<AbortController | null>(null);
 
   const fetchStockData = useCallback(
     async (
@@ -195,8 +227,13 @@ export default function App() {
       cover: number,
       onEpoch?: (epoch?: number, stockName?: string | null) => void
     ) => {
+      stockAbortRef.current?.abort();
+      const controller = new AbortController();
+      stockAbortRef.current = controller;
+
       setLoading(true);
       setError(null);
+      setMissingStockFile(false);
       try {
         const params = new URLSearchParams({
           needs_order_only: String(orderOnly),
@@ -205,36 +242,69 @@ export default function App() {
 
         const response = await fetch(`/api/default?${params.toString()}`, {
           credentials: "same-origin",
+          signal: controller.signal,
         });
 
         if (!response.ok) {
-          const detail = await response.text();
-          throw new Error(detail || `Request failed (${response.status})`);
+          throw await extractApiError(
+            response,
+            `Request failed (${response.status})`
+          );
         }
 
         const json: AnalyzeResponse = await response.json();
+        if (controller.signal.aborted) return;
         setData(json);
+        setMissingStockFile(false);
         setPage(1);
         onEpoch?.(json.datasetEpoch, json.activeStockName);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load stock data");
+        if (
+          controller.signal.aborted ||
+          (err instanceof DOMException && err.name === "AbortError")
+        ) {
+          return;
+        }
+        if (err instanceof ApiError && err.status === 404) {
+          setMissingStockFile(true);
+          setError(null);
+        } else {
+          setError(
+            err instanceof Error ? err.message : "Failed to load stock data"
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     },
     []
   );
 
-  const handleRemoteDatasetReset = useCallback(() => {
-    resetAllQuantitiesAndView(true);
-    setUploadedFile(null);
-    void fetchStockData(needsOrderOnlyRef.current, coverMonthsRef.current);
-  }, [fetchStockData, resetAllQuantitiesAndView]);
+  const handleRemoteDatasetReset = useCallback(
+    (
+      _epoch: number,
+      _reason: string | null,
+      options?: { skipRefetch?: boolean }
+    ) => {
+      resetAllQuantitiesAndView(true);
+      setUploadedFile(null);
+      if (!options?.skipRefetch) {
+        void fetchStockData(needsOrderOnlyRef.current, coverMonthsRef.current);
+      }
+    },
+    [fetchStockData, resetAllQuantitiesAndView]
+  );
 
   const shared = useSharedCartAndOrders();
   const {
     cart,
     orders,
+    cartLoading,
+    cartError,
+    ordersLoading,
+    ordersError,
     activeOrderCount,
     actionRequiredCount,
     busy: cartBusy,
@@ -264,6 +334,7 @@ export default function App() {
     savedPosition,
     activeStockName,
     resetNotice,
+    sseStatus,
     dismissResetNotice,
     syncEpochFromResponse,
     acknowledgeLocalReset,
@@ -271,7 +342,10 @@ export default function App() {
   } = useDeviceSession({
     onRemoteDatasetReset: handleRemoteDatasetReset,
     onCartUpdated: () => void refreshCart(),
-    onOrdersUpdated: () => void refreshOrders(),
+    onOrdersUpdated: () => {
+      void refreshOrders();
+      setOrdersRevision((r) => r + 1);
+    },
   });
 
   useEffect(() => {
@@ -284,13 +358,10 @@ export default function App() {
 
   useEffect(() => {
     void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse);
+    return () => {
+      stockAbortRef.current?.abort();
+    };
   }, [fetchStockData, needsOrderOnly, coverMonths, syncEpochFromResponse]);
-
-  useEffect(() => {
-    if (location.pathname === "/" && !data && !loading) {
-      void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse);
-    }
-  }, [location.pathname, data, loading, fetchStockData, needsOrderOnly, coverMonths, syncEpochFromResponse]);
 
   useEffect(() => {
     saveQtyOverrides(
@@ -308,6 +379,7 @@ export default function App() {
       setNewSupplierTotal(0);
       setNewSupplierTruncated(false);
       setSearchingNewItems(false);
+      setNewSupplierError(null);
       return;
     }
 
@@ -321,6 +393,7 @@ export default function App() {
 
     const controller = new AbortController();
     setSearchingNewItems(true);
+    setNewSupplierError(null);
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams({
         q: trimmed,
@@ -344,20 +417,28 @@ export default function App() {
       })
         .then(async (res) => {
           if (!res.ok) {
-            throw new Error(`Search failed (${res.status})`);
+            throw await extractApiError(res, `Search failed (${res.status})`);
           }
           const json: XmlSearchResponse = await res.json();
+          if (controller.signal.aborted) return;
           setNewSupplierItems(json.items);
           setNewSupplierTotal(json.totalMatches);
           setNewSupplierTruncated(json.truncated);
+          setNewSupplierError(null);
         })
         .catch((err) => {
-          if (err instanceof DOMException && err.name === "AbortError") {
+          if (
+            controller.signal.aborted ||
+            (err instanceof DOMException && err.name === "AbortError")
+          ) {
             return;
           }
           setNewSupplierItems([]);
           setNewSupplierTotal(0);
           setNewSupplierTruncated(false);
+          setNewSupplierError(
+            err instanceof Error ? err.message : "Failed to search supplier feeds"
+          );
         })
         .finally(() => {
           if (!controller.signal.aborted) {
@@ -392,16 +473,23 @@ export default function App() {
         : null;
     if (!validItemNos || validItemNos.size === 0) return;
 
+    const validFeedSuppliers = new Set(
+      (data.loadedFeeds ?? []).map((f) => f.supplierName)
+    );
     const pruned = pruneStaleQtyOverrides(
       recommendedQtyOverridesRef.current,
       altQtyOverridesRef.current,
-      validItemNos
+      validItemNos,
+      newItemQtyOverridesRef.current,
+      validFeedSuppliers
     );
     if (pruned.changed) {
       recommendedQtyOverridesRef.current = pruned.recommended;
       altQtyOverridesRef.current = pruned.alt;
+      newItemQtyOverridesRef.current = pruned.newItem;
       setRecommendedQtyOverrides(pruned.recommended);
       setAltQtyOverrides(pruned.alt);
+      setNewItemQtyOverrides(pruned.newItem);
     }
   }, [data, uploadedFile, needsOrderOnly]);
 
@@ -410,6 +498,9 @@ export default function App() {
   const sortedBaseRows = useMemo((): StockRowItem[] => {
     if (!data) return [];
     const q = search.trim();
+    const preparedQuery = q
+      ? prepareSearchQuery(q, data.dictionary)
+      : undefined;
     const supplierSet = new Set(selectedSuppliers);
     const categorySet = new Set(selectedCategories);
 
@@ -436,7 +527,8 @@ export default function App() {
           item.itemNo,
           item.normalizedDescription,
           item.description,
-          data.dictionary
+          data.dictionary,
+          preparedQuery
         );
         scoreMap.set(item.itemNo, s);
         if (s < 60) return false;
@@ -797,12 +889,15 @@ export default function App() {
         body: formData,
       });
       if (!response.ok) {
-        const detail = await response.text();
-        throw new Error(detail || `Upload failed (${response.status})`);
+        throw await extractApiError(
+          response,
+          `Upload failed (${response.status})`
+        );
       }
       const json: AnalyzeResponse = await response.json();
       resetAllQuantitiesAndView(true);
       setUploadedFile(pendingStockFile);
+      setMissingStockFile(false);
       setData(json);
       acknowledgeLocalReset(
         json.datasetEpoch,
@@ -820,21 +915,29 @@ export default function App() {
   };
 
   const handleSplitItem = async (itemNo: string, otherItemNos: string[]) => {
+    if (splitBusy) return;
+    setSplitBusy(true);
+    setError(null);
     try {
       const res = await fetch("/api/grouping/never-group", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ itemNo, otherItemNos }),
       });
-      if (!res.ok) throw new Error("Failed to split item from group");
+      if (!res.ok) {
+        throw await extractApiError(res, "Failed to split item from group");
+      }
       await fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Split failed");
+    } finally {
+      setSplitBusy(false);
     }
   };
 
   const handleRequestAddToCart = useCallback(
     (itemsToAdd: AddToCartItemInput[]) => {
+      if (cartBusy) return;
       const valid = itemsToAdd.filter((it) => it.orderedQty > 0);
       if (valid.length === 0) return;
 
@@ -855,7 +958,7 @@ export default function App() {
         setError(err instanceof Error ? err.message : "Failed to add to cart");
       });
     },
-    [getPendingStatus, addToCart]
+    [cartBusy, getPendingStatus, addToCart]
   );
 
   const handleConfirmDoubleOrder = useCallback(
@@ -972,6 +1075,7 @@ export default function App() {
           actionRequiredCount={actionRequiredCount}
           isDark={isDark}
           onToggleTheme={toggleTheme}
+          sseStatus={sseStatus}
         />
 
         <OptionsDrawer
@@ -1067,274 +1171,399 @@ export default function App() {
         </Alert>
       )}
 
-      <Routes>
-        <Route
-          path="/"
-          element={
-            loading && !data ? (
-              <div className="flex items-center justify-center py-16">
-                <Spinner size="xl" />
-              </div>
-            ) : viewMode === "cards" ? (
-              <StockCardGrid
-                items={filteredAndSortedItems}
-                page={page}
-                pageSize={pageSize}
-                onPageChange={setPage}
-                onPageSizeChange={(size) => {
-                  setPageSize(size);
-                  setPage(1);
-                }}
-                onRecommendedQtyChange={handleRecommendedQtyChange}
-                sortKey={sortKey}
-                sortDir={sortDir}
-                onSort={handleSort}
-                groupSimilar={groupSimilar}
-                groupPlacement={groupPlacement}
-                expandedGroups={expandedGroups}
-                onToggleGroupExpand={handleToggleGroupExpand}
-                expandedSupplierItems={expandedSupplierItems}
-                onToggleSupplierExpand={handleToggleSupplierExpand}
-                onSplitItem={handleSplitItem}
-                hasSupplierFeeds={(data?.loadedFeeds?.length ?? 0) > 0}
-                altQtyOverrides={altQtyOverrides}
-                onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
-                periodLabels={data?.periodLabels}
-                suppliers={filterSuppliers}
-                supplierOptions={supplierOptions}
-                onSupplierChange={handleSupplierChange}
-                selectedSuppliers={selectedSuppliers}
-                onSelectedSuppliersChange={(v) => {
-                  setSelectedSuppliers(v);
-                  setPage(1);
-                }}
-                categories={data?.categories ?? []}
-                selectedCategories={selectedCategories}
-                onSelectedCategoriesChange={(v) => {
-                  setSelectedCategories(v);
-                  setPage(1);
-                }}
-                inStockAtSupplierOnly={inStockAtSupplierOnly}
-                onInStockAtSupplierOnlyChange={(v) => {
-                  setInStockAtSupplierOnly(v);
-                  setPage(1);
-                }}
-                groupCount={totalExpandableCount}
-                allGroupsExpanded={allGroupsExpanded}
-                onToggleExpandAll={handleToggleExpandAll}
-                isMobile={isMobile}
-                savedPosition={savedPosition}
-                resetToken={resetToken}
-                onActiveEntryChange={reportPosition}
-                getPendingStatus={getPendingStatus}
-                onAddToCart={handleRequestAddToCart}
-                newSupplierItems={visibleNewSupplierItems}
-                newSupplierTotal={newSupplierTotal}
-                newSupplierTruncated={newSupplierTruncated}
-                searchingNewItems={searchingNewItems}
-                newItemQtyOverrides={newItemQtyOverrides}
-                onNewItemQtyChange={handleNewItemQtyChange}
-                hasExplicitSort={hasExplicitSort}
-                sortRevision={sortedBaseRows}
-              />
-            ) : (
-              <StockTable
-                items={filteredAndSortedItems}
-                page={page}
-                pageSize={pageSize}
-                onPageChange={setPage}
-                onPageSizeChange={(size) => {
-                  setPageSize(size);
-                  setPage(1);
-                }}
-                onRecommendedQtyChange={handleRecommendedQtyChange}
-                sortKey={sortKey}
-                sortDir={sortDir}
-                onSort={handleSort}
-                groupSimilar={groupSimilar}
-                groupPlacement={groupPlacement}
-                expandedGroups={expandedGroups}
-                onToggleGroupExpand={handleToggleGroupExpand}
-                expandedSupplierItems={expandedSupplierItems}
-                onToggleSupplierExpand={handleToggleSupplierExpand}
-                onSplitItem={handleSplitItem}
-                hasSupplierFeeds={(data?.loadedFeeds?.length ?? 0) > 0}
-                altQtyOverrides={altQtyOverrides}
-                onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
-                periodLabels={data?.periodLabels}
-                suppliers={filterSuppliers}
-                supplierOptions={supplierOptions}
-                onSupplierChange={handleSupplierChange}
-                selectedSuppliers={selectedSuppliers}
-                onSelectedSuppliersChange={(v) => {
-                  setSelectedSuppliers(v);
-                  setPage(1);
-                }}
-                categories={data?.categories ?? []}
-                selectedCategories={selectedCategories}
-                onSelectedCategoriesChange={(v) => {
-                  setSelectedCategories(v);
-                  setPage(1);
-                }}
-                inStockAtSupplierOnly={inStockAtSupplierOnly}
-                onInStockAtSupplierOnlyChange={(v) => {
-                  setInStockAtSupplierOnly(v);
-                  setPage(1);
-                }}
-                groupCount={totalExpandableCount}
-                allGroupsExpanded={allGroupsExpanded}
-                onToggleExpandAll={handleToggleExpandAll}
-                getPendingStatus={getPendingStatus}
-                onAddToCart={handleRequestAddToCart}
-                newSupplierItems={visibleNewSupplierItems}
-                newSupplierTotal={newSupplierTotal}
-                newSupplierTruncated={newSupplierTruncated}
-                searchingNewItems={searchingNewItems}
-                newItemQtyOverrides={newItemQtyOverrides}
-                onNewItemQtyChange={handleNewItemQtyChange}
-                hasExplicitSort={hasExplicitSort}
-                sortRevision={sortedBaseRows}
-              />
-            )
+      <ErrorBoundary>
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center py-16">
+              <Spinner size="xl" />
+            </div>
           }
-        />
-        <Route
-          path="/checkout"
-          element={
-            <CheckoutPage
-              cart={cart}
-              orders={orders}
-              stockItems={data?.items ?? []}
-              getPendingStatus={getPendingStatus}
-              onUpdateQty={updateCartQty}
-              onRemoveItem={removeCartItem}
-              onClearCart={clearCart}
-              onCheckoutSupplier={checkoutSupplier}
-              onAddToExistingOrder={addCartToOrder}
-              onOpenImportDefaults={() => setStockImportDefaultsOpen(true)}
-              busy={cartBusy}
+        >
+          <Routes>
+            <Route
+              path="/"
+              element={
+                loading && !data ? (
+                  <div className="flex items-center justify-center py-16">
+                    <Spinner size="xl" />
+                  </div>
+                ) : missingStockFile && !data ? (
+                  <div className="mx-auto my-8 max-w-xl rounded-xl border border-gray-200 bg-white p-6 text-center shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+                    <h1 className="text-lg font-bold text-gray-900 dark:text-neutral-100">
+                      No Stock File Loaded
+                    </h1>
+                    <p className="mt-2 text-sm text-gray-600 dark:text-neutral-400">
+                      Upload <code className="font-mono">STOCKLEVELINFO.TXT</code> to calculate reorder quantities and match against supplier feeds.
+                    </p>
+                    <div className="mt-5 flex flex-wrap justify-center gap-2">
+                      <Button
+                        size="sm"
+                        color="blue"
+                        onClick={() => stockFileInputRef.current?.click()}
+                      >
+                        Upload STOCKLEVELINFO.TXT
+                      </Button>
+                      <Button
+                        size="sm"
+                        color="light"
+                        onClick={() => setImportModalOpen(true)}
+                      >
+                        Supplier Feeds
+                      </Button>
+                      <Button
+                        size="sm"
+                        color="light"
+                        onClick={() =>
+                          void fetchStockData(
+                            needsOrderOnly,
+                            coverMonths,
+                            syncEpochFromResponse
+                          )
+                        }
+                      >
+                        Retry
+                      </Button>
+                    </div>
+                  </div>
+                ) : !data ? (
+                  <div className="mx-auto my-8 max-w-xl rounded-xl border border-gray-200 bg-white p-6 text-center shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+                    <p className="text-sm text-gray-700 dark:text-neutral-300">
+                      Unable to load stock data.
+                    </p>
+                    <div className="mt-4 flex justify-center gap-2">
+                      <Button
+                        size="sm"
+                        color="blue"
+                        onClick={() =>
+                          void fetchStockData(
+                            needsOrderOnly,
+                            coverMonths,
+                            syncEpochFromResponse
+                          )
+                        }
+                      >
+                        Retry
+                      </Button>
+                    </div>
+                  </div>
+                ) : viewMode === "cards" ? (
+                  <StockCardGrid
+                    items={filteredAndSortedItems}
+                    page={page}
+                    pageSize={pageSize}
+                    onPageChange={setPage}
+                    onPageSizeChange={(size) => {
+                      setPageSize(size);
+                      setPage(1);
+                    }}
+                    onRecommendedQtyChange={handleRecommendedQtyChange}
+                    sortKey={sortKey}
+                    sortDir={sortDir}
+                    onSort={handleSort}
+                    groupSimilar={groupSimilar}
+                    groupPlacement={groupPlacement}
+                    expandedGroups={expandedGroups}
+                    onToggleGroupExpand={handleToggleGroupExpand}
+                    expandedSupplierItems={expandedSupplierItems}
+                    onToggleSupplierExpand={handleToggleSupplierExpand}
+                    onSplitItem={handleSplitItem}
+                    hasSupplierFeeds={(data?.loadedFeeds?.length ?? 0) > 0}
+                    altQtyOverrides={altQtyOverrides}
+                    onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
+                    periodLabels={data?.periodLabels}
+                    suppliers={filterSuppliers}
+                    supplierOptions={supplierOptions}
+                    onSupplierChange={handleSupplierChange}
+                    selectedSuppliers={selectedSuppliers}
+                    onSelectedSuppliersChange={(v) => {
+                      setSelectedSuppliers(v);
+                      setPage(1);
+                    }}
+                    categories={data?.categories ?? []}
+                    selectedCategories={selectedCategories}
+                    onSelectedCategoriesChange={(v) => {
+                      setSelectedCategories(v);
+                      setPage(1);
+                    }}
+                    inStockAtSupplierOnly={inStockAtSupplierOnly}
+                    onInStockAtSupplierOnlyChange={(v) => {
+                      setInStockAtSupplierOnly(v);
+                      setPage(1);
+                    }}
+                    groupCount={totalExpandableCount}
+                    allGroupsExpanded={allGroupsExpanded}
+                    onToggleExpandAll={handleToggleExpandAll}
+                    isMobile={isMobile}
+                    savedPosition={savedPosition}
+                    resetToken={resetToken}
+                    onActiveEntryChange={reportPosition}
+                    getPendingStatus={getPendingStatus}
+                    onAddToCart={handleRequestAddToCart}
+                    cartBusy={cartBusy}
+                    splitBusy={splitBusy}
+                    newSupplierItems={visibleNewSupplierItems}
+                    newSupplierTotal={newSupplierTotal}
+                    newSupplierTruncated={newSupplierTruncated}
+                    searchingNewItems={searchingNewItems}
+                    newSupplierError={newSupplierError}
+                    newItemQtyOverrides={newItemQtyOverrides}
+                    onNewItemQtyChange={handleNewItemQtyChange}
+                    hasExplicitSort={hasExplicitSort}
+                    sortRevision={sortedBaseRows}
+                  />
+                ) : (
+                  <StockTable
+                    items={filteredAndSortedItems}
+                    page={page}
+                    pageSize={pageSize}
+                    onPageChange={setPage}
+                    onPageSizeChange={(size) => {
+                      setPageSize(size);
+                      setPage(1);
+                    }}
+                    onRecommendedQtyChange={handleRecommendedQtyChange}
+                    sortKey={sortKey}
+                    sortDir={sortDir}
+                    onSort={handleSort}
+                    groupSimilar={groupSimilar}
+                    groupPlacement={groupPlacement}
+                    expandedGroups={expandedGroups}
+                    onToggleGroupExpand={handleToggleGroupExpand}
+                    expandedSupplierItems={expandedSupplierItems}
+                    onToggleSupplierExpand={handleToggleSupplierExpand}
+                    onSplitItem={handleSplitItem}
+                    hasSupplierFeeds={(data?.loadedFeeds?.length ?? 0) > 0}
+                    altQtyOverrides={altQtyOverrides}
+                    onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
+                    periodLabels={data?.periodLabels}
+                    suppliers={filterSuppliers}
+                    supplierOptions={supplierOptions}
+                    onSupplierChange={handleSupplierChange}
+                    selectedSuppliers={selectedSuppliers}
+                    onSelectedSuppliersChange={(v) => {
+                      setSelectedSuppliers(v);
+                      setPage(1);
+                    }}
+                    categories={data?.categories ?? []}
+                    selectedCategories={selectedCategories}
+                    onSelectedCategoriesChange={(v) => {
+                      setSelectedCategories(v);
+                      setPage(1);
+                    }}
+                    inStockAtSupplierOnly={inStockAtSupplierOnly}
+                    onInStockAtSupplierOnlyChange={(v) => {
+                      setInStockAtSupplierOnly(v);
+                      setPage(1);
+                    }}
+                    groupCount={totalExpandableCount}
+                    allGroupsExpanded={allGroupsExpanded}
+                    onToggleExpandAll={handleToggleExpandAll}
+                    getPendingStatus={getPendingStatus}
+                    onAddToCart={handleRequestAddToCart}
+                    cartBusy={cartBusy}
+                    splitBusy={splitBusy}
+                    newSupplierItems={visibleNewSupplierItems}
+                    newSupplierTotal={newSupplierTotal}
+                    newSupplierTruncated={newSupplierTruncated}
+                    searchingNewItems={searchingNewItems}
+                    newSupplierError={newSupplierError}
+                    newItemQtyOverrides={newItemQtyOverrides}
+                    onNewItemQtyChange={handleNewItemQtyChange}
+                    hasExplicitSort={hasExplicitSort}
+                    sortRevision={sortedBaseRows}
+                  />
+                )
+              }
             />
-          }
-        />
-        <Route
-          path="/orders"
-          element={
-            <OrdersPage
-              dashboard={orders}
-              onResolveActionTicket={resolveActionTicket}
-              onReaddShortfall={readdShortfallToCart}
-              onDeleteTicket={deleteTicket}
+            <Route
+              path="/checkout"
+              element={
+                <CheckoutPage
+                  cart={cart}
+                  orders={orders}
+                  stockItems={data?.items ?? []}
+                  getPendingStatus={getPendingStatus}
+                  onUpdateQty={updateCartQty}
+                  onRemoveItem={removeCartItem}
+                  onClearCart={clearCart}
+                  onCheckoutSupplier={checkoutSupplier}
+                  onAddToExistingOrder={addCartToOrder}
+                  onOpenImportDefaults={() => setStockImportDefaultsOpen(true)}
+                  busy={cartBusy}
+                  cartLoading={cartLoading}
+                  cartError={cartError}
+                  onRetryCart={() => void refreshCart()}
+                />
+              }
             />
-          }
-        />
-        <Route
-          path="/orders/all"
-          element={
-            <OrderDetailPage
-              mode="all"
-              viewMode={viewMode}
-              periodLabels={data?.periodLabels}
-              onUploadDocument={uploadTicketDocument}
-              onCancelTicket={cancelTicket}
-              onDeleteTicket={deleteTicket}
-              onResolveActionTicket={resolveActionTicket}
-              onReaddShortfall={readdShortfallToCart}
+            <Route
+              path="/orders"
+              element={
+                <OrdersPage
+                  dashboard={orders}
+                  onResolveActionTicket={resolveActionTicket}
+                  onReaddShortfall={readdShortfallToCart}
+                  onDeleteTicket={deleteTicket}
+                  ordersLoading={ordersLoading}
+                  ordersError={ordersError}
+                  onRetryOrders={() => void refreshOrders()}
+                />
+              }
             />
-          }
-        />
-        <Route
-          path="/orders/supplier/:supplierKey"
-          element={
-            <OrderDetailPage
-              mode="supplier"
-              viewMode={viewMode}
-              periodLabels={data?.periodLabels}
-              onUploadDocument={uploadTicketDocument}
-              onCancelTicket={cancelTicket}
-              onDeleteTicket={deleteTicket}
-              onResolveActionTicket={resolveActionTicket}
-              onReaddShortfall={readdShortfallToCart}
+            <Route
+              path="/orders/all"
+              element={
+                <OrderDetailPage
+                  mode="all"
+                  viewMode={viewMode}
+                  periodLabels={data?.periodLabels}
+                  onUploadDocument={uploadTicketDocument}
+                  onCancelTicket={cancelTicket}
+                  onDeleteTicket={deleteTicket}
+                  onResolveActionTicket={resolveActionTicket}
+                  onReaddShortfall={readdShortfallToCart}
+                  ordersRevision={ordersRevision}
+                />
+              }
             />
-          }
-        />
-        <Route
-          path="/orders/:ticketId"
-          element={
-            <OrderDetailPage
-              mode="ticket"
-              viewMode={viewMode}
-              periodLabels={data?.periodLabels}
-              onUploadDocument={uploadTicketDocument}
-              onCancelTicket={cancelTicket}
-              onDeleteTicket={deleteTicket}
-              onResolveActionTicket={resolveActionTicket}
-              onReaddShortfall={readdShortfallToCart}
-              onAcknowledgeDiscrepancies={acknowledgeDiscrepancies}
-              onEscalateDiscrepancies={escalateDiscrepancies}
-              onRescanDocuments={rescanTicketDocuments}
-              onOpenImportDefaults={() => setStockImportDefaultsOpen(true)}
+            <Route
+              path="/orders/supplier/:supplierKey"
+              element={
+                <OrderDetailPage
+                  mode="supplier"
+                  viewMode={viewMode}
+                  periodLabels={data?.periodLabels}
+                  onUploadDocument={uploadTicketDocument}
+                  onCancelTicket={cancelTicket}
+                  onDeleteTicket={deleteTicket}
+                  onResolveActionTicket={resolveActionTicket}
+                  onReaddShortfall={readdShortfallToCart}
+                  ordersRevision={ordersRevision}
+                />
+              }
             />
-          }
-        />
-      </Routes>
+            <Route
+              path="/orders/:ticketId"
+              element={
+                <OrderDetailPage
+                  mode="ticket"
+                  viewMode={viewMode}
+                  periodLabels={data?.periodLabels}
+                  onUploadDocument={uploadTicketDocument}
+                  onCancelTicket={cancelTicket}
+                  onDeleteTicket={deleteTicket}
+                  onResolveActionTicket={resolveActionTicket}
+                  onReaddShortfall={readdShortfallToCart}
+                  onAcknowledgeDiscrepancies={acknowledgeDiscrepancies}
+                  onEscalateDiscrepancies={escalateDiscrepancies}
+                  onRescanDocuments={rescanTicketDocuments}
+                  onOpenImportDefaults={() => setStockImportDefaultsOpen(true)}
+                  ordersRevision={ordersRevision}
+                />
+              }
+            />
+            <Route
+              path="*"
+              element={
+                <div className="mx-auto my-12 max-w-md rounded-xl border border-gray-200 bg-white p-6 text-center shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+                  <h1 className="text-lg font-bold text-gray-900 dark:text-neutral-100">
+                    Page Not Found
+                  </h1>
+                  <p className="mt-2 text-sm text-gray-600 dark:text-neutral-400">
+                    The requested page does not exist.
+                  </p>
+                  <div className="mt-4">
+                    <Link
+                      to="/"
+                      className="inline-flex items-center rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                    >
+                      Back to Reorder
+                    </Link>
+                  </div>
+                </div>
+              }
+            />
+          </Routes>
+        </Suspense>
+      </ErrorBoundary>
 
-      <DoubleOrderConfirmModal
-        open={pendingDoubleOrder !== null}
-        onClose={() => !cartBusy && setPendingDoubleOrder(null)}
-        onConfirm={handleConfirmDoubleOrder}
-        conflicts={pendingDoubleOrder?.conflicts ?? []}
-        busy={cartBusy}
-      />
+      <Suspense fallback={null}>
+        {pendingDoubleOrder !== null && (
+          <DoubleOrderConfirmModal
+            open={pendingDoubleOrder !== null}
+            onClose={() => !cartBusy && setPendingDoubleOrder(null)}
+            onConfirm={handleConfirmDoubleOrder}
+            conflicts={pendingDoubleOrder?.conflicts ?? []}
+            busy={cartBusy}
+          />
+        )}
+
+        {importModalOpen && (
+          <ImportSupplierProductsModal
+            open={importModalOpen}
+            onClose={() => setImportModalOpen(false)}
+            feeds={data?.loadedFeeds ?? []}
+            totalOverrideCount={totalOverrideCount}
+            onDatasetResetConfirmed={(epoch, reason) => {
+              resetAllQuantitiesAndView(true);
+              acknowledgeLocalReset(epoch, reason ?? "Supplier feeds updated");
+            }}
+            onFeedsUpdated={() =>
+              void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse)
+            }
+          />
+        )}
+
+        {pendingStockFile !== null && (
+          <ConfirmDatasetResetModal
+            open={pendingStockFile !== null}
+            onClose={() => !uploadingStock && setPendingStockFile(null)}
+            onConfirm={() => void handleConfirmStockUpload()}
+            busy={uploadingStock}
+            totalOverrideCount={totalOverrideCount}
+            actionTitle="Upload New Stock File & Reset"
+            actionDetail={
+              pendingStockFile
+                ? `Uploading "${pendingStockFile.name}" will replace the active stock list for all users.`
+                : ""
+            }
+            confirmButtonLabel="Upload & Reset All"
+          />
+        )}
+
+        {resetModalOpen && (
+          <ResetQuantitiesModal
+            open={resetModalOpen}
+            onClose={() => setResetModalOpen(false)}
+            onConfirm={handleConfirmResetQuantities}
+            itemOverrideCount={itemOverrideCount}
+            altOverrideCount={altOverrideCount}
+            newItemOverrideCount={newItemOverrideCount}
+          />
+        )}
+
+        {stockImportDefaultsOpen && (
+          <StockImportDefaultsModal
+            open={stockImportDefaultsOpen}
+            onClose={() => setStockImportDefaultsOpen(false)}
+            onSaved={() => {
+              void refreshCart();
+              void refreshOrders();
+            }}
+          />
+        )}
+      </Suspense>
 
       <UndoToast
         message={undoState?.label ?? null}
-        onUndo={() => void undoLastAdd()}
+        onUndo={() =>
+          void undoLastAdd().catch((err) =>
+            setError(
+              err instanceof Error ? err.message : "Failed to undo cart change"
+            )
+          )
+        }
         onDismiss={dismissUndo}
-      />
-
-      <ImportSupplierProductsModal
-        open={importModalOpen}
-        onClose={() => setImportModalOpen(false)}
-        feeds={data?.loadedFeeds ?? []}
-        totalOverrideCount={totalOverrideCount}
-        onDatasetResetConfirmed={(epoch, reason) => {
-          resetAllQuantitiesAndView(true);
-          acknowledgeLocalReset(epoch, reason ?? "Supplier feeds updated");
-        }}
-        onFeedsUpdated={() =>
-          void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse)
-        }
-      />
-      <ConfirmDatasetResetModal
-        open={pendingStockFile !== null}
-        onClose={() => !uploadingStock && setPendingStockFile(null)}
-        onConfirm={() => void handleConfirmStockUpload()}
-        busy={uploadingStock}
-        totalOverrideCount={totalOverrideCount}
-        actionTitle="Upload New Stock File & Reset"
-        actionDetail={
-          pendingStockFile
-            ? `Uploading "${pendingStockFile.name}" will replace the active stock list for all users.`
-            : ""
-        }
-        confirmButtonLabel="Upload & Reset All"
-      />
-      <ResetQuantitiesModal
-        open={resetModalOpen}
-        onClose={() => setResetModalOpen(false)}
-        onConfirm={handleConfirmResetQuantities}
-        itemOverrideCount={itemOverrideCount}
-        altOverrideCount={altOverrideCount}
-        newItemOverrideCount={newItemOverrideCount}
-      />
-
-      <StockImportDefaultsModal
-        open={stockImportDefaultsOpen}
-        onClose={() => setStockImportDefaultsOpen(false)}
-        onSaved={() => {
-          void refreshCart();
-          void refreshOrders();
-        }}
       />
 
       {!isMobileFeedLayout && showScrollTop && (
@@ -1346,6 +1575,7 @@ export default function App() {
           className="fixed bottom-5 right-5 z-30 inline-flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg transition hover:bg-blue-700 active:scale-95 focus:outline-none focus:ring-2 focus:ring-blue-400 dark:bg-blue-500 dark:hover:bg-blue-600"
         >
           <svg
+            aria-hidden="true"
             className="h-5 w-5"
             fill="none"
             stroke="currentColor"

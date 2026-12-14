@@ -29,9 +29,12 @@ interface StockVerticalFeedProps {
   onActiveEntryChange?: (entryKey: string, itemNo: string) => void;
   getPendingStatus?: (itemNo: string, sku?: string) => ItemPendingStatus;
   onAddToCart?: (items: AddToCartItemInput[]) => void;
+  cartBusy?: boolean;
+  splitBusy?: boolean;
   newItemQtyOverrides?: Record<string, number>;
   onNewItemQtyChange?: (newItemKey: string, qty: number) => void;
   searchingNewItems?: boolean;
+  newSupplierError?: string | null;
 }
 
 function getEntryMeta(entry: TableEntry): { entryKey: string; itemNo: string } {
@@ -63,9 +66,12 @@ export function StockVerticalFeed({
   onActiveEntryChange,
   getPendingStatus,
   onAddToCart,
+  cartBusy = false,
+  splitBusy = false,
   newItemQtyOverrides = {},
   onNewItemQtyChange,
   searchingNewItems = false,
+  newSupplierError = null,
 }: StockVerticalFeedProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -187,9 +193,11 @@ export function StockVerticalFeed({
 
   if (entries.length === 0) {
     return (
-      <div className="rounded-lg border border-gray-200 bg-white py-10 text-center text-sm text-gray-500 shadow-sm dark:border-neutral-800 dark:bg-black dark:text-neutral-400">
+      <div className="rounded-lg border border-gray-200 bg-white py-10 text-center text-sm text-gray-600 shadow-sm dark:border-neutral-800 dark:bg-black dark:text-neutral-400">
         {searchingNewItems
           ? "Searching supplier XML feeds..."
+          : newSupplierError
+          ? `Supplier feed search error: ${newSupplierError}`
           : "No stock items match the current filters."}
       </div>
     );
@@ -219,6 +227,7 @@ export function StockVerticalFeed({
                     onOpenLightbox={setLightboxItem}
                     getPendingStatus={getPendingStatus}
                     onAddToCart={onAddToCart}
+                    cartBusy={cartBusy}
                     compactForFeed
                   />
                 ) : (
@@ -235,6 +244,8 @@ export function StockVerticalFeed({
                     onOpenLightbox={setLightboxItem}
                     getPendingStatus={getPendingStatus}
                     onAddToCart={onAddToCart}
+                    cartBusy={cartBusy}
+                    splitBusy={splitBusy}
                     compactForFeed
                   />
                 )
@@ -255,6 +266,7 @@ export function StockVerticalFeed({
           className="absolute bottom-12 right-3 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg transition hover:bg-blue-700 active:scale-95 focus:outline-none focus:ring-2 focus:ring-blue-400 dark:bg-blue-500 dark:hover:bg-blue-600"
         >
           <svg
+            aria-hidden="true"
             className="h-5 w-5"
             fill="none"
             stroke="currentColor"

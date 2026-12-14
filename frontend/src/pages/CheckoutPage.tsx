@@ -27,6 +27,9 @@ interface CheckoutPageProps {
   onAddToExistingOrder: (supplierKey: string, ticketId: number) => Promise<AddToOrderResponse>;
   onOpenImportDefaults?: () => void;
   busy?: boolean;
+  cartLoading?: boolean;
+  cartError?: string | null;
+  onRetryCart?: () => void;
 }
 
 export function CheckoutPage({
@@ -41,10 +44,17 @@ export function CheckoutPage({
   onAddToExistingOrder,
   onOpenImportDefaults,
   busy = false,
+  cartLoading = false,
+  cartError = null,
+  onRetryCart,
 }: CheckoutPageProps) {
   const [clearModalOpen, setClearModalOpen] = useState(false);
   const [checkingOutKey, setCheckingOutKey] = useState<string | null>(null);
   const [addingToOrderKey, setAddingToOrderKey] = useState<string | null>(null);
+  const [mutatingItemIds, setMutatingItemIds] = useState<Set<number>>(
+    () => new Set()
+  );
+  const [clearingCart, setClearingCart] = useState(false);
   const [selectedTicketBySupplier, setSelectedTicketBySupplier] = useState<Record<string, number>>({});
   const [exportingAllZip, setExportingAllZip] = useState(false);
   const [exportingImportKey, setExportingImportKey] = useState<string | null>(null);
@@ -177,11 +187,75 @@ export function CheckoutPage({
     }
   };
 
+  const handleUpdateQty = async (itemId: number, nextQty: number) => {
+    if (mutatingItemIds.size > 0) return;
+    setMutatingItemIds((prev) => new Set(prev).add(itemId));
+    setError(null);
+    try {
+      await onUpdateQty(itemId, nextQty);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to update cart quantity"
+      );
+    } finally {
+      setMutatingItemIds((prev) => {
+        const next = new Set(prev);
+        next.delete(itemId);
+        return next;
+      });
+    }
+  };
+
+  const handleRemoveItem = async (itemId: number) => {
+    if (mutatingItemIds.size > 0) return;
+    setMutatingItemIds((prev) => new Set(prev).add(itemId));
+    setError(null);
+    try {
+      await onRemoveItem(itemId);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to remove item from cart"
+      );
+    } finally {
+      setMutatingItemIds((prev) => {
+        const next = new Set(prev);
+        next.delete(itemId);
+        return next;
+      });
+    }
+  };
+
+  const handleClearCart = async () => {
+    if (clearingCart) return;
+    setClearingCart(true);
+    setError(null);
+    try {
+      await onClearCart();
+      setClearModalOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to clear cart");
+    } finally {
+      setClearingCart(false);
+    }
+  };
+
   const totalNewSkus = cart.newItemCount ?? 0;
   const supplierLinkItems = cart.items.filter((it) => it.isSameBrandDuplicate);
 
   return (
     <div className="space-y-4">
+      {cartError && (
+        <Alert color="failure">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{cartError}</span>
+            {onRetryCart && (
+              <Button size="xs" color="light" onClick={onRetryCart} disabled={cartLoading}>
+                {cartLoading ? "Retrying..." : "Retry"}
+              </Button>
+            )}
+          </div>
+        </Alert>
+      )}
       {error && (
         <Alert color="failure" onDismiss={() => setError(null)}>
           {error}
@@ -701,8 +775,9 @@ export function CheckoutPage({
                             <QtyStepper
                               value={item.orderedQty}
                               min={1}
+                              disabled={busy || mutatingItemIds.size > 0}
                               ariaLabel={`Cart quantity for ${item.sku}`}
-                              onChange={(next) => void onUpdateQty(item.id, next)}
+                              onChange={(next) => void handleUpdateQty(item.id, next)}
                             />
                           </div>
                         </td>
@@ -716,9 +791,10 @@ export function CheckoutPage({
                           <Button
                             size="xs"
                             color="light"
-                            onClick={() => void onRemoveItem(item.id)}
+                            disabled={busy || mutatingItemIds.size > 0}
+                            onClick={() => void handleRemoveItem(item.id)}
                           >
-                            Remove
+                            {mutatingItemIds.has(item.id) ? "Removing..." : "Remove"}
                           </Button>
                         </td>
                       </tr>
@@ -733,13 +809,11 @@ export function CheckoutPage({
 
       <ClearCartModal
         open={clearModalOpen}
-        onClose={() => setClearModalOpen(false)}
-        onConfirm={() => {
-          void onClearCart().then(() => setClearModalOpen(false));
-        }}
+        onClose={() => !clearingCart && setClearModalOpen(false)}
+        onConfirm={() => void handleClearCart()}
         totalItems={cart.totalItems}
         totalUnits={cart.totalUnits}
-        busy={busy}
+        busy={busy || clearingCart}
       />
     </div>
   );

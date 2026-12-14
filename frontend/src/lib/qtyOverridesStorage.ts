@@ -6,6 +6,8 @@ export interface QtyOverridesPayload {
   newItem: Record<string, number>;
 }
 
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 function sanitizeQtyMap(raw: unknown): Record<string, number> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return {};
@@ -15,6 +17,7 @@ function sanitizeQtyMap(raw: unknown): Record<string, number> {
     if (
       typeof key === "string" &&
       key.length > 0 &&
+      !FORBIDDEN_KEYS.has(key) &&
       typeof value === "number" &&
       Number.isFinite(value) &&
       value >= 0
@@ -87,16 +90,21 @@ export function clearQtyOverrides(): void {
 }
 
 /**
- * Drop overrides whose itemNo is no longer present in the catalog.
+ * Drop overrides whose itemNo is no longer present in the catalog,
+ * and prune newItem overrides whose supplier feed was removed or whose SKU
+ * has since been added to the local catalog.
  * Preserves original object references when nothing changed.
  */
 export function pruneStaleQtyOverrides(
   recommended: Record<string, number>,
   alt: Record<string, number>,
-  validItemNos: Set<string>
+  validItemNos: Set<string>,
+  newItem: Record<string, number> = {},
+  validFeedSuppliers?: Set<string>
 ): {
   recommended: Record<string, number>;
   alt: Record<string, number>;
+  newItem: Record<string, number>;
   changed: boolean;
 } {
   let recChanged = false;
@@ -121,9 +129,30 @@ export function pruneStaleQtyOverrides(
     }
   }
 
+  let newItemChanged = false;
+  const nextNewItem: Record<string, number> = {};
+  for (const [newKey, qty] of Object.entries(newItem)) {
+    const sepIdx = newKey.indexOf("::");
+    if (sepIdx < 0) {
+      newItemChanged = true;
+      continue;
+    }
+    const supplierName = newKey.slice(0, sepIdx);
+    const sku = newKey.slice(sepIdx + 2);
+    const supplierValid =
+      validFeedSuppliers === undefined || validFeedSuppliers.has(supplierName);
+    const alreadyInCatalog = validItemNos.has(sku);
+    if (supplierValid && !alreadyInCatalog && sku.length > 0) {
+      nextNewItem[newKey] = qty;
+    } else {
+      newItemChanged = true;
+    }
+  }
+
   return {
     recommended: recChanged ? nextRecommended : recommended,
     alt: altChanged ? nextAlt : alt,
-    changed: recChanged || altChanged,
+    newItem: newItemChanged ? nextNewItem : newItem,
+    changed: recChanged || altChanged || newItemChanged,
   };
 }

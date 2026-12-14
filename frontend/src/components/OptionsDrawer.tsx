@@ -219,10 +219,11 @@ export function OptionsDrawer({
           </div>
 
           <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-700 dark:border-neutral-800 dark:bg-black dark:text-neutral-200">
-            <span>In stock at supplier</span>
+            <span id="drawer-instock-label">In stock at supplier</span>
             <ToggleSwitch
               checked={inStockAtSupplierOnly}
               label=""
+              aria-labelledby="drawer-instock-label"
               onChange={onInStockAtSupplierOnlyChange}
             />
           </div>

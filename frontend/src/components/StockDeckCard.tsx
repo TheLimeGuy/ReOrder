@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Accordion, Badge, Button } from "flowbite-react";
 import { useHorizontalSwipe } from "../hooks/useHorizontalSwipe";
 import {
@@ -46,6 +46,8 @@ interface StockDeckCardProps {
   onOpenLightbox: (item: LightboxItem) => void;
   getPendingStatus?: (itemNo: string, sku?: string) => ItemPendingStatus;
   onAddToCart?: (items: AddToCartItemInput[]) => void;
+  cartBusy?: boolean;
+  splitBusy?: boolean;
   compactForFeed?: boolean;
 }
 
@@ -62,9 +64,14 @@ export function StockDeckCard({
   onOpenLightbox,
   getPendingStatus,
   onAddToCart,
+  cartBusy = false,
+  splitBusy = false,
   compactForFeed = false,
 }: StockDeckCardProps) {
-  const deck = buildCardDeck(entry, altQtyOverrides);
+  const deck = useMemo(
+    () => buildCardDeck(entry, altQtyOverrides),
+    [entry, altQtyOverrides]
+  );
   const { slides } = deck;
   const totalSlides = slides.length;
 
@@ -460,6 +467,7 @@ export function StockDeckCard({
                       size="xs"
                       color="light"
                       className="w-full text-[11px]"
+                      disabled={splitBusy}
                       onClick={() =>
                         onSplitItem(
                           item.itemNo,
@@ -468,7 +476,7 @@ export function StockDeckCard({
                       }
                       title="Split this item out if it is a different product, not a variant of this group"
                     >
-                      Not the same (split from group)
+                      {splitBusy ? "Splitting..." : "Not the same (split from group)"}
                     </Button>
                   )}
                 </Accordion.Content>
@@ -530,7 +538,7 @@ export function StockDeckCard({
                   size="xs"
                   color="blue"
                   className="flex-1"
-                  disabled={!canAddSlide}
+                  disabled={!canAddSlide || cartBusy}
                   title={
                     canAddSlide
                       ? `Add ${item.recommendedQty} unit(s) to cart`
@@ -538,13 +546,13 @@ export function StockDeckCard({
                   }
                   onClick={() => onAddToCart([buildCartItemFromStockRow(item)])}
                 >
-                  Add to Cart
+                  {cartBusy ? "Adding..." : "Add to Cart"}
                 </Button>
                 {hasDeck && (
                   <Button
                     size="xs"
                     color="light"
-                    disabled={deck.actualOrderedTotal === 0}
+                    disabled={deck.actualOrderedTotal === 0 || cartBusy}
                     onClick={() => {
                       const groupItems = buildCartItemsFromDeck(deck, altQtyOverrides);
                       if (groupItems.length > 0) onAddToCart(groupItems);
@@ -773,7 +781,7 @@ export function StockDeckCard({
                   <QtyDeltaBadge current={altQty} calculated={autoAltQty} />
                 </div>
               ) : (
-                <span className="text-xs text-gray-400 dark:text-neutral-600">
+                <span className="text-xs text-gray-600 dark:text-neutral-400">
                   No stock
                 </span>
               )}
@@ -784,7 +792,7 @@ export function StockDeckCard({
                   size="xs"
                   color="blue"
                   className="flex-1"
-                  disabled={!canOrderAlt || altQty <= 0}
+                  disabled={!canOrderAlt || altQty <= 0 || cartBusy}
                   title={
                     canOrderAlt && altQty > 0
                       ? `Add ${altQty} unit(s) of ${match.sku} to cart`
@@ -796,13 +804,13 @@ export function StockDeckCard({
                     ])
                   }
                 >
-                  Add to Cart
+                  {cartBusy ? "Adding..." : "Add to Cart"}
                 </Button>
                 {hasDeck && (
                   <Button
                     size="xs"
                     color="light"
-                    disabled={deck.actualOrderedTotal === 0}
+                    disabled={deck.actualOrderedTotal === 0 || cartBusy}
                     onClick={() => {
                       const groupItems = buildCartItemsFromDeck(deck, altQtyOverrides);
                       if (groupItems.length > 0) onAddToCart(groupItems);
@@ -1003,7 +1011,7 @@ export function StockDeckCard({
           </button>
         </div>
       ) : !compactForFeed ? (
-        <div className="flex h-9 shrink-0 items-center justify-center rounded-b-xl border-t border-gray-100 px-3 text-[11px] text-gray-400 dark:border-neutral-800 dark:text-neutral-600">
+        <div className="flex h-9 shrink-0 items-center justify-center rounded-b-xl border-t border-gray-100 px-3 text-[11px] text-gray-600 dark:border-neutral-800 dark:text-neutral-400">
           Single item
         </div>
       ) : null}
