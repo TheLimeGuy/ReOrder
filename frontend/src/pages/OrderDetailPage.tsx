@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button, Spinner, TextInput } from "flowbite-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { CancelTicketModal } from "../components/CancelTicketModal";
 import { DeleteTicketModal } from "../components/DeleteTicketModal";
 import { OrderItemsCardGrid } from "../components/OrderItemsCardGrid";
 import { OrderItemsTable } from "../components/OrderItemsTable";
 import { UploadTicketDocModal } from "../components/UploadTicketDocModal";
 import { downloadBlobEndpoint, triggerFileDownload } from "../hooks/useSharedCartAndOrders";
+import { extractApiError } from "../lib/apiError";
 import {
   AggregateOrderDetailResponse,
   OrderTicket,
@@ -70,6 +72,7 @@ interface OrderDetailPageProps {
   ) => Promise<OrderTicket>;
   onRescanDocuments?: (ticketId: number) => Promise<OrderTicket>;
   onOpenImportDefaults?: () => void;
+  ordersRevision?: number;
 }
 
 const STATUS_LABELS: Record<TicketStatus, string> = {
@@ -142,6 +145,7 @@ export function OrderDetailPage({
   onEscalateDiscrepancies,
   onRescanDocuments,
   onOpenImportDefaults,
+  ordersRevision = 0,
 }: OrderDetailPageProps) {
   const navigate = useNavigate();
   const { ticketId, supplierKey } = useParams<{
@@ -155,52 +159,102 @@ export function OrderDetailPage({
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [uploadDocType, setUploadDocType] = useState<TicketDocType>("sales_order");
   const [uploadIsRevision, setUploadIsRevision] = useState(false);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ackActor, setAckActor] = useState("");
   const [ackNote, setAckNote] = useState("");
+  const detailAbortRef = useRef<AbortController | null>(null);
 
-  const loadDetail = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      if (mode === "ticket" && ticketId) {
-        const res = await fetch(`/api/orders/${ticketId}`, {
-          credentials: "same-origin",
-        });
-        if (!res.ok) throw new Error(`Failed to load ticket (${res.status})`);
-        setTicket(await res.json());
-        setAggregate(null);
-      } else if (mode === "all") {
-        const res = await fetch("/api/orders/aggregate/all", {
-          credentials: "same-origin",
-        });
-        if (!res.ok) throw new Error("Failed to load all on-order items");
-        setAggregate(await res.json());
-        setTicket(null);
-      } else if (mode === "supplier" && supplierKey) {
-        const res = await fetch(
-          `/api/orders/aggregate/supplier/${encodeURIComponent(supplierKey)}`,
-          { credentials: "same-origin" }
-        );
-        if (!res.ok) throw new Error("Failed to load supplier on-order items");
-        setAggregate(await res.json());
-        setTicket(null);
+  const loadDetail = useCallback(
+    async (silent = false) => {
+      detailAbortRef.current?.abort();
+      const controller = new AbortController();
+      detailAbortRef.current = controller;
+
+      if (!silent) {
+        setLoading(true);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load details");
-    } finally {
-      setLoading(false);
-    }
-  }, [mode, ticketId, supplierKey]);
+      setError(null);
+      try {
+        if (mode === "ticket" && ticketId) {
+          const res = await fetch(`/api/orders/${ticketId}`, {
+            credentials: "same-origin",
+            signal: controller.signal,
+          });
+          if (!res.ok) {
+            throw await extractApiError(
+              res,
+              `Failed to load ticket (${res.status})`
+            );
+          }
+          const json: OrderTicket = await res.json();
+          if (controller.signal.aborted) return;
+          setTicket(json);
+          setAggregate(null);
+        } else if (mode === "all") {
+          const res = await fetch("/api/orders/aggregate/all", {
+            credentials: "same-origin",
+            signal: controller.signal,
+          });
+          if (!res.ok) {
+            throw await extractApiError(res, "Failed to load all on-order items");
+          }
+          const json: AggregateOrderDetailResponse = await res.json();
+          if (controller.signal.aborted) return;
+          setAggregate(json);
+          setTicket(null);
+        } else if (mode === "supplier" && supplierKey) {
+          const res = await fetch(
+            `/api/orders/aggregate/supplier/${encodeURIComponent(supplierKey)}`,
+            { credentials: "same-origin", signal: controller.signal }
+          );
+          if (!res.ok) {
+            throw await extractApiError(
+              res,
+              "Failed to load supplier on-order items"
+            );
+          }
+          const json: AggregateOrderDetailResponse = await res.json();
+          if (controller.signal.aborted) return;
+          setAggregate(json);
+          setTicket(null);
+        }
+      } catch (err) {
+        if (
+          controller.signal.aborted ||
+          (err instanceof DOMException && err.name === "AbortError")
+        ) {
+          return;
+        }
+        setError(err instanceof Error ? err.message : "Failed to load details");
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [mode, ticketId, supplierKey]
+  );
 
   useEffect(() => {
-    void loadDetail();
+    void loadDetail(false);
+    return () => {
+      detailAbortRef.current?.abort();
+    };
   }, [loadDetail]);
+
+  const initialOrdersRevisionRef = useRef(ordersRevision);
+  useEffect(() => {
+    if (ordersRevision === initialOrdersRevisionRef.current) return;
+    initialOrdersRevisionRef.current = ordersRevision;
+    void loadDetail(true);
+  }, [ordersRevision, loadDetail]);
 
   if (loading) {
     return (
@@ -375,7 +429,7 @@ export function OrderDetailPage({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {isStandard && (ticket.newItemCount ?? 0) > 0 && (
+        {isStandard && (ticket.newItemCount ?? 0) > 0 && (
               <Button
                 size="xs"
                 color="warning"
@@ -384,7 +438,7 @@ export function OrderDetailPage({
                     `/api/orders/${ticket.id}/export-stock-import`,
                     `StockImport-${ticket.supplierDisplay}-${ticket.ticketNumber}.csv`
                   ).catch((err) =>
-                    setError(
+                    setActionError(
                       err instanceof Error
                         ? err.message
                         : "Failed to download Stock Import CSV"
@@ -503,8 +557,16 @@ export function OrderDetailPage({
                   disabled={busy}
                   onClick={() => {
                     setBusy(true);
+                    setActionError(null);
                     void onReaddShortfall(ticket.id)
-                      .then(() => loadDetail())
+                      .then(() => loadDetail(true))
+                      .catch((err) =>
+                        setActionError(
+                          err instanceof Error
+                            ? err.message
+                            : "Failed to re-add shortfall to cart"
+                        )
+                      )
                       .finally(() => setBusy(false));
                   }}
                 >
@@ -516,8 +578,16 @@ export function OrderDetailPage({
                   disabled={busy}
                   onClick={() => {
                     setBusy(true);
+                    setActionError(null);
                     void onResolveActionTicket(ticket.id)
-                      .then(() => loadDetail())
+                      .then(() => loadDetail(true))
+                      .catch((err) =>
+                        setActionError(
+                          err instanceof Error
+                            ? err.message
+                            : "Failed to resolve ticket"
+                        )
+                      )
                       .finally(() => setBusy(false));
                   }}
                 >
@@ -531,12 +601,7 @@ export function OrderDetailPage({
                 size="xs"
                 color="failure"
                 disabled={busy}
-                onClick={() => {
-                  setBusy(true);
-                  void onCancelTicket(ticket.id)
-                    .then(() => loadDetail())
-                    .finally(() => setBusy(false));
-                }}
+                onClick={() => setCancelModalOpen(true)}
               >
                 Cancel Ticket
               </Button>
@@ -553,6 +618,16 @@ export function OrderDetailPage({
             )}
           </div>
         </div>
+
+        {actionError && (
+          <Alert
+            color="failure"
+            className="mt-3"
+            onDismiss={() => setActionError(null)}
+          >
+            {actionError}
+          </Alert>
+        )}
 
         {isStandard && (ticket.newItemCount ?? 0) > 0 && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-2.5 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
@@ -674,6 +749,7 @@ export function OrderDetailPage({
                 <div className="flex flex-wrap items-center gap-2">
                   <TextInput
                     sizing="sm"
+                    aria-label="Reviewer name"
                     value={ackActor}
                     onChange={(e) => setAckActor(e.target.value)}
                     placeholder="Your name"
@@ -682,6 +758,7 @@ export function OrderDetailPage({
                   />
                   <TextInput
                     sizing="sm"
+                    aria-label="Review note"
                     value={ackNote}
                     onChange={(e) => setAckNote(e.target.value)}
                     placeholder="Review note (optional)"
@@ -702,7 +779,7 @@ export function OrderDetailPage({
                         })
                           .then((updated) => setTicket(updated))
                           .catch((err) =>
-                            setError(err instanceof Error ? err.message : "Failed to acknowledge")
+                            setActionError(err instanceof Error ? err.message : "Failed to acknowledge")
                           )
                           .finally(() => setBusy(false));
                       }}
@@ -723,7 +800,7 @@ export function OrderDetailPage({
                         })
                           .then((updated) => setTicket(updated))
                           .catch((err) =>
-                            setError(err instanceof Error ? err.message : "Failed to escalate")
+                            setActionError(err instanceof Error ? err.message : "Failed to escalate")
                           )
                           .finally(() => setBusy(false));
                       }}
@@ -795,7 +872,7 @@ export function OrderDetailPage({
                             })
                               .then((updated) => setTicket(updated))
                               .catch((err) =>
-                                setError(
+                                setActionError(
                                   err instanceof Error ? err.message : "Failed to acknowledge"
                                 )
                               )
@@ -846,7 +923,7 @@ export function OrderDetailPage({
                         void onRescanDocuments(ticket.id)
                           .then((updated) => setTicket(updated))
                           .catch((err) =>
-                            setError(
+                            setActionError(
                               err instanceof Error
                                 ? err.message
                                 : "Failed to re-scan documents"
@@ -985,7 +1062,7 @@ export function OrderDetailPage({
                   {ev.summary}
                   {ev.actorName ? ` (by ${ev.actorName})` : ""}
                 </span>
-                <span className="text-[11px] text-gray-400">
+                <span className="text-[11px] text-gray-600 dark:text-neutral-400">
                   {ev.createdAt ? new Date(ev.createdAt).toLocaleString() : ""}
                 </span>
               </div>
@@ -1006,13 +1083,46 @@ export function OrderDetailPage({
         }}
       />
 
+      <CancelTicketModal
+        open={cancelModalOpen}
+        onClose={() => !busy && setCancelModalOpen(false)}
+        onConfirm={(reason) => {
+          setBusy(true);
+          setActionError(null);
+          void onCancelTicket(ticket.id, reason)
+            .then(() => {
+              setCancelModalOpen(false);
+              return loadDetail(true);
+            })
+            .catch((err) => {
+              setCancelModalOpen(false);
+              setActionError(
+                err instanceof Error ? err.message : "Failed to cancel ticket"
+              );
+            })
+            .finally(() => setBusy(false));
+        }}
+        ticketNumber={ticket.ticketNumber}
+        supplierDisplay={ticket.supplierDisplay}
+        busy={busy}
+      />
+
       <DeleteTicketModal
         open={deleteModalOpen}
         onClose={() => !busy && setDeleteModalOpen(false)}
         onConfirm={() => {
           setBusy(true);
+          setActionError(null);
           void onDeleteTicket(ticket.id)
             .then(() => navigate("/orders"))
+            .catch((err) => {
+              setDeleteModalOpen(false);
+              setActionError(
+                err instanceof Error
+                  ? err.message
+                  : "Failed to delete cancelled ticket"
+              );
+            })
             .finally(() => setBusy(false));
         }}
         ticketNumber={ticket.ticketNumber}

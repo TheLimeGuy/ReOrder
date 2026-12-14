@@ -9,6 +9,7 @@ import {
   TextInput,
   ToggleSwitch,
 } from "flowbite-react";
+import { extractApiError } from "../lib/apiError";
 import {
   StockImportDefaults,
   StockImportDefaultsResponse,
@@ -62,29 +63,116 @@ export function StockImportDefaultsModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [warantDraft, setWarantDraft] = useState("");
+  const [minmarginDraft, setMinmarginDraft] = useState("");
+  const [markupDraft, setMarkupDraft] = useState("");
+  const [taxcodeDraft, setTaxcodeDraft] = useState("1");
+  const [pstrucDraft, setPstrucDraft] = useState("1");
+
+  const syncNumericDrafts = (defaults: StockImportDefaults) => {
+    setWarantDraft(defaults.warant !== null ? String(defaults.warant) : "");
+    setMinmarginDraft(
+      defaults.minmargin !== null ? String(defaults.minmargin) : ""
+    );
+    setMarkupDraft(
+      defaults.retailMarkupPct !== null ? String(defaults.retailMarkupPct) : ""
+    );
+    setTaxcodeDraft(String(defaults.taxcode));
+    setPstrucDraft(String(defaults.pstruc));
+  };
 
   useEffect(() => {
     if (!open) return;
+    const controller = new AbortController();
     setError(null);
     setSavedMsg(null);
     setLoading(true);
-    fetch("/api/stock-import/defaults", { credentials: "same-origin" })
+    fetch("/api/stock-import/defaults", {
+      credentials: "same-origin",
+      signal: controller.signal,
+    })
       .then(async (res) => {
-        if (!res.ok) throw new Error(`Failed to load defaults (${res.status})`);
+        if (!res.ok) {
+          throw await extractApiError(
+            res,
+            `Failed to load defaults (${res.status})`
+          );
+        }
         return (await res.json()) as StockImportDefaultsResponse;
       })
       .then((data) => {
+        if (controller.signal.aborted) return;
         setForm(data.defaults);
+        syncNumericDrafts(data.defaults);
         setCategories(data.categories || []);
         setKnownSuppliers(data.knownSuppliers || []);
       })
       .catch((err) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
         setError(err instanceof Error ? err.message : "Failed to load defaults");
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
+    return () => controller.abort();
   }, [open]);
 
+  const parseBoundedNumber = (
+    raw: string,
+    opts: { min: number; max?: number; integer?: boolean; nullable?: boolean; fallback: number }
+  ): number | null => {
+    const trimmed = raw.trim();
+    if (trimmed === "") {
+      return opts.nullable ? null : opts.fallback;
+    }
+    const num = Number(trimmed);
+    if (!Number.isFinite(num)) {
+      return opts.nullable ? null : opts.fallback;
+    }
+    const normalized = opts.integer ? Math.round(num) : num;
+    const clampedMin = Math.max(opts.min, normalized);
+    return opts.max !== undefined ? Math.min(opts.max, clampedMin) : clampedMin;
+  };
+
   const handleSave = async () => {
+    const sanitizedForm: StockImportDefaults = {
+      ...form,
+      warant: parseBoundedNumber(warantDraft, {
+        min: 0,
+        integer: true,
+        nullable: true,
+        fallback: 0,
+      }),
+      minmargin: parseBoundedNumber(minmarginDraft, {
+        min: 0,
+        nullable: true,
+        fallback: 0,
+      }),
+      retailMarkupPct: parseBoundedNumber(markupDraft, {
+        min: 0,
+        nullable: true,
+        fallback: 0,
+      }),
+      taxcode:
+        parseBoundedNumber(taxcodeDraft, {
+          min: 0,
+          max: 24,
+          integer: true,
+          fallback: 1,
+        }) ?? 1,
+      pstruc:
+        parseBoundedNumber(pstrucDraft, {
+          min: 0,
+          max: 50,
+          integer: true,
+          fallback: 1,
+        }) ?? 1,
+    };
+    setForm(sanitizedForm);
+    syncNumericDrafts(sanitizedForm);
+
     setSaving(true);
     setError(null);
     setSavedMsg(null);
@@ -93,20 +181,17 @@ export function StockImportDefaultsModal({
         method: "PUT",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify(sanitizedForm),
       });
       if (!res.ok) {
-        const txt = await res.text();
-        let detail = txt;
-        try {
-          detail = JSON.parse(txt).detail || txt;
-        } catch {
-          // ignore
-        }
-        throw new Error(detail || `Failed to save defaults (${res.status})`);
+        throw await extractApiError(
+          res,
+          `Failed to save defaults (${res.status})`
+        );
       }
       const data: { defaults: StockImportDefaults } = await res.json();
       setForm(data.defaults);
+      syncNumericDrafts(data.defaults);
       setSavedMsg("Saved Fincon Stock Import defaults.");
       onSaved?.();
     } catch (err) {
@@ -320,17 +405,33 @@ export function StockImportDefaultsModal({
                     sizing="sm"
                     type="number"
                     min={0}
+                    step={1}
                     placeholder="12"
-                    value={form.warant ?? ""}
-                    onChange={(e) =>
+                    value={warantDraft}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (raw !== "" && (!Number.isFinite(Number(raw)) || Number(raw) < 0)) {
+                        return;
+                      }
+                      setWarantDraft(raw);
                       setForm((p) => ({
                         ...p,
                         warant:
-                          e.target.value === ""
+                          raw.trim() === ""
                             ? null
-                            : Math.max(0, Number(e.target.value)),
-                      }))
-                    }
+                            : Math.max(0, Math.round(Number(raw))),
+                      }));
+                    }}
+                    onBlur={() => {
+                      const val = parseBoundedNumber(warantDraft, {
+                        min: 0,
+                        integer: true,
+                        nullable: true,
+                        fallback: 0,
+                      });
+                      setWarantDraft(val !== null ? String(val) : "");
+                      setForm((p) => ({ ...p, warant: val }));
+                    }}
                   />
                 </div>
                 <div>
@@ -341,16 +442,28 @@ export function StockImportDefaultsModal({
                     type="number"
                     step="0.01"
                     min={0}
-                    value={form.minmargin ?? ""}
-                    onChange={(e) =>
+                    value={minmarginDraft}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (raw !== "" && (!Number.isFinite(Number(raw)) || Number(raw) < 0)) {
+                        return;
+                      }
+                      setMinmarginDraft(raw);
                       setForm((p) => ({
                         ...p,
                         minmargin:
-                          e.target.value === ""
-                            ? null
-                            : Math.max(0, Number(e.target.value)),
-                      }))
-                    }
+                          raw.trim() === "" ? null : Math.max(0, Number(raw)),
+                      }));
+                    }}
+                    onBlur={() => {
+                      const val = parseBoundedNumber(minmarginDraft, {
+                        min: 0,
+                        nullable: true,
+                        fallback: 0,
+                      });
+                      setMinmarginDraft(val !== null ? String(val) : "");
+                      setForm((p) => ({ ...p, minmargin: val }));
+                    }}
                   />
                 </div>
                 <div>
@@ -365,16 +478,28 @@ export function StockImportDefaultsModal({
                     step="0.01"
                     min={0}
                     placeholder="e.g. 35"
-                    value={form.retailMarkupPct ?? ""}
-                    onChange={(e) =>
+                    value={markupDraft}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (raw !== "" && (!Number.isFinite(Number(raw)) || Number(raw) < 0)) {
+                        return;
+                      }
+                      setMarkupDraft(raw);
                       setForm((p) => ({
                         ...p,
                         retailMarkupPct:
-                          e.target.value === ""
-                            ? null
-                            : Math.max(0, Number(e.target.value)),
-                      }))
-                    }
+                          raw.trim() === "" ? null : Math.max(0, Number(raw)),
+                      }));
+                    }}
+                    onBlur={() => {
+                      const val = parseBoundedNumber(markupDraft, {
+                        min: 0,
+                        nullable: true,
+                        fallback: 0,
+                      });
+                      setMarkupDraft(val !== null ? String(val) : "");
+                      setForm((p) => ({ ...p, retailMarkupPct: val }));
+                    }}
                   />
                 </div>
               </div>
@@ -402,6 +527,7 @@ export function StockImportDefaultsModal({
                       className="w-28 font-mono"
                       maxLength={6}
                       placeholder="CODE"
+                      aria-label={`Supplier code for ${sup.supplierDisplay}`}
                       value={
                         form.supplierCodes[sup.supplierKey]?.suppCode ?? ""
                       }
@@ -421,6 +547,7 @@ export function StockImportDefaultsModal({
                   sizing="sm"
                   className="min-w-[160px] flex-1"
                   placeholder="Add supplier name..."
+                  aria-label="New supplier name"
                   value={customSupplierName}
                   onChange={(e) => setCustomSupplierName(e.target.value)}
                 />
@@ -429,6 +556,7 @@ export function StockImportDefaultsModal({
                   className="w-24 font-mono"
                   maxLength={6}
                   placeholder="CODE"
+                  aria-label="New supplier code"
                   value={customSuppCode}
                   onChange={(e) =>
                     setCustomSuppCode(e.target.value.toUpperCase().slice(0, 6))
@@ -465,13 +593,36 @@ export function StockImportDefaultsModal({
                       type="number"
                       min={0}
                       max={24}
-                      value={form.taxcode}
-                      onChange={(e) =>
-                        setForm((p) => ({
-                          ...p,
-                          taxcode: Number(e.target.value) || 0,
-                        }))
-                      }
+                      step={1}
+                      value={taxcodeDraft}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw !== "" && (!Number.isFinite(Number(raw)) || Number(raw) < 0)) {
+                          return;
+                        }
+                        setTaxcodeDraft(raw);
+                        if (raw.trim() !== "") {
+                          const clamped =
+                            parseBoundedNumber(raw, {
+                              min: 0,
+                              max: 24,
+                              integer: true,
+                              fallback: 1,
+                            }) ?? 1;
+                          setForm((p) => ({ ...p, taxcode: clamped }));
+                        }
+                      }}
+                      onBlur={() => {
+                        const clamped =
+                          parseBoundedNumber(taxcodeDraft, {
+                            min: 0,
+                            max: 24,
+                            integer: true,
+                            fallback: 0,
+                          }) ?? 0;
+                        setTaxcodeDraft(String(clamped));
+                        setForm((p) => ({ ...p, taxcode: clamped }));
+                      }}
                     />
                   </div>
                   <div>
@@ -482,13 +633,36 @@ export function StockImportDefaultsModal({
                       type="number"
                       min={0}
                       max={50}
-                      value={form.pstruc}
-                      onChange={(e) =>
-                        setForm((p) => ({
-                          ...p,
-                          pstruc: Number(e.target.value) || 0,
-                        }))
-                      }
+                      step={1}
+                      value={pstrucDraft}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw !== "" && (!Number.isFinite(Number(raw)) || Number(raw) < 0)) {
+                          return;
+                        }
+                        setPstrucDraft(raw);
+                        if (raw.trim() !== "") {
+                          const clamped =
+                            parseBoundedNumber(raw, {
+                              min: 0,
+                              max: 50,
+                              integer: true,
+                              fallback: 1,
+                            }) ?? 1;
+                          setForm((p) => ({ ...p, pstruc: clamped }));
+                        }
+                      }}
+                      onBlur={() => {
+                        const clamped =
+                          parseBoundedNumber(pstrucDraft, {
+                            min: 0,
+                            max: 50,
+                            integer: true,
+                            fallback: 0,
+                          }) ?? 0;
+                        setPstrucDraft(String(clamped));
+                        setForm((p) => ({ ...p, pstruc: clamped }));
+                      }}
                     />
                   </div>
                   <div>

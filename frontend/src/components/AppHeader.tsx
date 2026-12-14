@@ -1,5 +1,6 @@
 import { Navbar, TextInput } from "flowbite-react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
+import { SseConnectionStatus } from "../hooks/useDeviceSession";
 import { ViewMode } from "../types/stock";
 
 interface AppHeaderProps {
@@ -22,6 +23,7 @@ interface AppHeaderProps {
   actionRequiredCount: number;
   isDark: boolean;
   onToggleTheme: () => void;
+  sseStatus?: SseConnectionStatus;
 }
 
 export function AppHeader({
@@ -44,13 +46,12 @@ export function AppHeader({
   actionRequiredCount,
   isDark,
   onToggleTheme,
+  sseStatus = "connected",
 }: AppHeaderProps) {
-  const navigate = useNavigate();
   const location = useLocation();
   const path = location.pathname;
   const isReorderPage = path === "/";
   const isCheckoutPage = path === "/checkout";
-  const isOrdersPage = path.startsWith("/orders");
   const isOrderDetailPage = path.startsWith("/orders/") && path !== "/orders";
 
   const hasFilterChips =
@@ -59,17 +60,27 @@ export function AppHeader({
       selectedCategories.length > 0 ||
       inStockAtSupplierOnly);
 
+  const mobileBadgeParts: string[] = [];
+  if (activeFilterCount > 0) mobileBadgeParts.push(`${activeFilterCount} filter(s)`);
+  if (cartItemCount > 0) mobileBadgeParts.push(`${cartItemCount} in cart`);
+  if (actionRequiredCount > 0) mobileBadgeParts.push(`${actionRequiredCount} action required`);
+
   return (
     <div className="sticky top-0 z-20 mb-3 space-y-1.5">
       <Navbar fluid rounded border className="shadow-sm">
         <button
           type="button"
           onClick={onOpenMenu}
-          aria-label="Open menu and options"
+          aria-label={
+            mobileBadgeParts.length > 0
+              ? `Open menu and options (${mobileBadgeParts.join(", ")})`
+              : "Open menu and options"
+          }
           title="Filters, sort, uploads & settings"
           className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-neutral-800 dark:bg-black dark:text-neutral-200 dark:hover:bg-neutral-900"
         >
           <svg
+            aria-hidden="true"
             className="h-4 w-4"
             fill="none"
             stroke="currentColor"
@@ -86,6 +97,23 @@ export function AppHeader({
             <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-bold text-white">
               {activeFilterCount}
             </span>
+          )}
+          {actionRequiredCount > 0 ? (
+            <span
+              className="absolute -bottom-1 -right-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white sm:hidden"
+              aria-hidden="true"
+            >
+              !{actionRequiredCount}
+            </span>
+          ) : (
+            cartItemCount > 0 && (
+              <span
+                className="absolute -bottom-1 -right-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-600 px-1 text-[10px] font-bold text-white sm:hidden"
+                aria-hidden="true"
+              >
+                {cartItemCount}
+              </span>
+            )
           )}
         </button>
 
@@ -105,7 +133,7 @@ export function AppHeader({
                 onClick={() => onSearchChange("")}
                 aria-label="Clear search"
                 title="Clear search"
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-xs font-semibold text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-xs font-semibold text-gray-600 hover:bg-gray-100 hover:text-gray-800 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
               >
                 ×
               </button>
@@ -118,29 +146,46 @@ export function AppHeader({
         )}
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {sseStatus === "reconnecting" && (
+            <span
+              role="status"
+              aria-live="polite"
+              title="Live sync disconnected — reconnecting automatically"
+              className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+            >
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500"
+              />
+              <span className="hidden md:inline">Reconnecting</span>
+            </span>
+          )}
           <nav
             aria-label="Primary pages"
             className="hidden sm:inline-flex items-center rounded-lg border border-gray-300 bg-gray-100 p-0.5 dark:border-neutral-800 dark:bg-black"
           >
-            <button
-              type="button"
-              onClick={() => navigate("/")}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                isReorderPage
-                  ? "bg-white text-gray-900 shadow-sm dark:bg-neutral-800 dark:text-white"
-                  : "text-gray-600 hover:text-gray-900 dark:text-neutral-400 dark:hover:text-neutral-200"
-              }`}
+            <NavLink
+              to="/"
+              end
+              className={({ isActive }) =>
+                `rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  isActive
+                    ? "bg-white text-gray-900 shadow-sm dark:bg-neutral-800 dark:text-white"
+                    : "text-gray-600 hover:text-gray-900 dark:text-neutral-400 dark:hover:text-neutral-200"
+                }`
+              }
             >
               Reorder
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate("/checkout")}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                isCheckoutPage
-                  ? "bg-white text-gray-900 shadow-sm dark:bg-neutral-800 dark:text-white"
-                  : "text-gray-600 hover:text-gray-900 dark:text-neutral-400 dark:hover:text-neutral-200"
-              }`}
+            </NavLink>
+            <NavLink
+              to="/checkout"
+              className={({ isActive }) =>
+                `inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  isActive
+                    ? "bg-white text-gray-900 shadow-sm dark:bg-neutral-800 dark:text-white"
+                    : "text-gray-600 hover:text-gray-900 dark:text-neutral-400 dark:hover:text-neutral-200"
+                }`
+              }
             >
               <span>Checkout</span>
               {cartItemCount > 0 && (
@@ -151,19 +196,20 @@ export function AppHeader({
                   {cartItemCount}
                 </span>
               )}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate("/orders")}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                isOrdersPage
-                  ? "bg-white text-gray-900 shadow-sm dark:bg-neutral-800 dark:text-white"
-                  : "text-gray-600 hover:text-gray-900 dark:text-neutral-400 dark:hover:text-neutral-200"
-              }`}
+            </NavLink>
+            <NavLink
+              to="/orders"
+              className={({ isActive }) =>
+                `inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  isActive
+                    ? "bg-white text-gray-900 shadow-sm dark:bg-neutral-800 dark:text-white"
+                    : "text-gray-600 hover:text-gray-900 dark:text-neutral-400 dark:hover:text-neutral-200"
+                }`
+              }
             >
               <span>Orders</span>
               {activeOrderCount > 0 && (
-                <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">
+                <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-600 px-1 text-[10px] font-bold text-white">
                   {activeOrderCount}
                 </span>
               )}
@@ -175,7 +221,7 @@ export function AppHeader({
                   !{actionRequiredCount}
                 </span>
               )}
-            </button>
+            </NavLink>
           </nav>
 
           {(isReorderPage || isOrderDetailPage) && (
@@ -188,6 +234,7 @@ export function AppHeader({
                 type="button"
                 onClick={() => onViewModeChange("table")}
                 aria-pressed={viewMode === "table"}
+                aria-label="Table view"
                 title="Switch to Table View"
                 className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
                   viewMode === "table"
@@ -196,6 +243,7 @@ export function AppHeader({
                 }`}
               >
                 <svg
+                  aria-hidden="true"
                   className="h-3.5 w-3.5"
                   fill="none"
                   stroke="currentColor"
@@ -214,6 +262,7 @@ export function AppHeader({
                 type="button"
                 onClick={() => onViewModeChange("cards")}
                 aria-pressed={viewMode === "cards"}
+                aria-label="Cards view"
                 title="Switch to Card View"
                 className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
                   viewMode === "cards"
@@ -222,6 +271,7 @@ export function AppHeader({
                 }`}
               >
                 <svg
+                  aria-hidden="true"
                   className="h-3.5 w-3.5"
                   fill="none"
                   stroke="currentColor"
@@ -255,6 +305,7 @@ export function AppHeader({
             >
               {isDark ? (
                 <svg
+                  aria-hidden="true"
                   className="h-3.5 w-3.5 text-amber-400"
                   fill="none"
                   stroke="currentColor"
@@ -269,6 +320,7 @@ export function AppHeader({
                 </svg>
               ) : (
                 <svg
+                  aria-hidden="true"
                   className="h-3.5 w-3.5 text-gray-600"
                   fill="none"
                   stroke="currentColor"

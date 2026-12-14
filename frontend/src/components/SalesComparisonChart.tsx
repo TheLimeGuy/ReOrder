@@ -1,9 +1,9 @@
 import { Tooltip } from "flowbite-react";
 
 interface SalesComparisonChartProps {
-  monthlySales: number[];
+  monthlySales?: number[] | null;
   averageSales: number;
-  outlierIndices: number[];
+  outlierIndices?: number[] | null;
   periodLabels?: string[];
   tooltipTitle?: string;
 }
@@ -15,10 +15,11 @@ export function SalesComparisonChart({
   periodLabels,
   tooltipTitle = "Monthly Sales vs. Avg",
 }: SalesComparisonChartProps) {
-  if (monthlySales.length === 0) {
-    return <span className="text-xs text-gray-400 dark:text-neutral-600">—</span>;
+  if (!monthlySales || monthlySales.length === 0) {
+    return <span className="text-xs text-gray-600 dark:text-neutral-400">—</span>;
   }
 
+  const safeOutliers = outlierIndices ?? [];
   const labels = monthlySales.map(
     (_, idx) => periodLabels?.[idx] ?? `P${idx + 1}`
   );
@@ -30,7 +31,7 @@ export function SalesComparisonChart({
   const plotHeight = height - paddingTop - paddingBottom;
   const maxVal = Math.max(...monthlySales, averageSales, 1);
 
-  const outlierSet = new Set(outlierIndices);
+  const outlierSet = new Set(safeOutliers);
   const slotWidth = (width - paddingX * 2) / monthlySales.length;
   const barWidth = Math.max(2, slotWidth - Math.min(6, slotWidth * 0.35));
 
@@ -51,10 +52,10 @@ export function SalesComparisonChart({
           </span>
         ))}
       </div>
-      {outlierIndices.length > 0 && (
+      {safeOutliers.length > 0 && (
         <div className="text-[11px] text-amber-300">
           Skipped unusual months:{" "}
-          {outlierIndices.map((i) => labels[i] ?? `P${i + 1}`).join(", ")}
+          {safeOutliers.map((i) => labels[i] ?? `P${i + 1}`).join(", ")}
         </div>
       )}
     </div>
@@ -63,6 +64,7 @@ export function SalesComparisonChart({
   return (
     <Tooltip content={tooltipContent} placement="top">
       <svg
+        role="img"
         width={width}
         height={height}
         viewBox={`0 0 ${width} ${height}`}

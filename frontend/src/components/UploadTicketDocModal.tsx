@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   Badge,
   Button,
@@ -11,6 +11,7 @@ import {
   Spinner,
   TextInput,
 } from "flowbite-react";
+import { extractApiError } from "../lib/apiError";
 import {
   OrderTicket,
   ParsedUnmatchedLine,
@@ -116,6 +117,9 @@ export function UploadTicketDocModal({
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [qtyDraftMap, setQtyDraftMap] = useState<Record<number, string>>({});
+  const [extraQtyDraftMap, setExtraQtyDraftMap] = useState<Record<string, string>>({});
+  const extractAbortRef = useRef<AbortController | null>(null);
 
   const items = useMemo(() => ticket.items ?? [], [ticket.items]);
   const isCompareDoc = docType === "quote" || docType === "sales_order";
@@ -168,11 +172,24 @@ export function UploadTicketDocModal({
       nextPrice[it.id] = "";
     }
     setQtyMap(nextQty);
+    setQtyDraftMap({});
+    setExtraQtyDraftMap({});
     setPriceMap(nextPrice);
     setSourceMap({});
     setReasonMap({});
     setExtraLines([]);
   }, [open, docType, isRevision, splitMode, hasPendingPartialDoc, isCompareDoc, items]);
+
+  useEffect(() => {
+    if (!open) {
+      extractAbortRef.current?.abort();
+      extractAbortRef.current = null;
+    }
+    return () => {
+      extractAbortRef.current?.abort();
+      extractAbortRef.current = null;
+    };
+  }, [open]);
 
   const allowMultiple = isCompareDoc && !isRevision;
 
@@ -190,7 +207,7 @@ export function UploadTicketDocModal({
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
     const runPreview = async () => {
       setPreviewLoading(true);
       setPreviewError(null);
@@ -211,12 +228,13 @@ export function UploadTicketDocModal({
           method: "POST",
           credentials: "same-origin",
           body: form,
+          signal: controller.signal,
         });
         if (!res.ok) {
-          throw new Error(`Preview failed (${res.status})`);
+          throw await extractApiError(res, `Preview failed (${res.status})`);
         }
         const data: ParsePreviewResponse = await res.json();
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setPreviewData(data);
 
         const anyParsed = data.files.some((f) => f.parseStatus === "parsed");
@@ -230,6 +248,7 @@ export function UploadTicketDocModal({
             }
             return next;
           });
+          setQtyDraftMap({});
           setPriceMap((prev) => {
             const next = { ...prev };
             for (const m of data.matchedItems) {
@@ -265,19 +284,25 @@ export function UploadTicketDocModal({
           }))
         );
       } catch (err) {
-        if (!cancelled) {
-          setPreviewError(
-            err instanceof Error ? err.message : "Failed to parse document preview"
-          );
+        if (
+          controller.signal.aborted ||
+          (err instanceof DOMException && err.name === "AbortError")
+        ) {
+          return;
         }
+        setPreviewError(
+          err instanceof Error ? err.message : "Failed to parse document preview"
+        );
       } finally {
-        if (!cancelled) setPreviewLoading(false);
+        if (!controller.signal.aborted) {
+          setPreviewLoading(false);
+        }
       }
     };
 
     void runPreview();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [open, isCompareDoc, selectedFiles, docType, isRevision, effectiveMode, ticket.id]);
 
@@ -313,6 +338,9 @@ export function UploadTicketDocModal({
       },
     ]);
     if (docType !== "po") return;
+    extractAbortRef.current?.abort();
+    const extractController = new AbortController();
+    extractAbortRef.current = extractController;
     setExtractingPo(true);
     setPoHint(null);
     try {
@@ -322,9 +350,12 @@ export function UploadTicketDocModal({
         method: "POST",
         credentials: "same-origin",
         body: form,
+        signal: extractController.signal,
       });
+      if (extractController.signal.aborted) return;
       if (res.ok) {
         const json: { poNumber: string | null } = await res.json();
+        if (extractController.signal.aborted) return;
         if (json.poNumber) {
           setPoNumber(json.poNumber);
           setPoHint("Auto-detected from PDF — please verify");
@@ -333,9 +364,11 @@ export function UploadTicketDocModal({
         }
       }
     } catch {
-      // Ignore extraction failure; user can enter manually
+      // Ignore extraction failure or abort; user can enter manually
     } finally {
-      setExtractingPo(false);
+      if (!extractController.signal.aborted) {
+        setExtractingPo(false);
+      }
     }
   };
 
@@ -437,6 +470,37 @@ export function UploadTicketDocModal({
     setBusy(true);
     setError(null);
     try {
+      const resolveItemQty = (
+        itemId: number,
+        fallback: number,
+        maxQty?: number
+      ): number => {
+        const draftRaw = qtyDraftMap[itemId];
+        let val: number;
+        if (draftRaw !== undefined) {
+          const parsed = Number(draftRaw);
+          val =
+            draftRaw.trim() !== "" && Number.isFinite(parsed)
+              ? Math.round(parsed)
+              : 0;
+        } else {
+          val = Math.round(qtyMap[itemId] ?? fallback);
+        }
+        const nonNeg = Math.max(0, val);
+        return maxQty !== undefined ? Math.min(maxQty, nonNeg) : nonNeg;
+      };
+
+      const resolveExtraQty = (ex: EditableExtraLine): number => {
+        const draftRaw = extraQtyDraftMap[ex.uid];
+        if (draftRaw !== undefined) {
+          const parsed = Number(draftRaw);
+          return draftRaw.trim() !== "" && Number.isFinite(parsed)
+            ? Math.max(0, Math.round(parsed))
+            : 0;
+        }
+        return Math.max(0, Math.round(ex.qty));
+      };
+
       let reconciliation:
         | Array<{
             itemId: number;
@@ -454,13 +518,22 @@ export function UploadTicketDocModal({
       if (isCompareDoc) {
         const shouldSendReconcile = !isPartialDoc || trackPartialQty;
         if (shouldSendReconcile) {
-          reconciliation = items.map((it) => {
-            const qtyVal = qtyMap[it.id] ?? (isPartialDoc ? 0 : it.currentQty);
+          for (const it of items) {
             const pStr = priceMap[it.id];
-            const parsedPrice =
-              pStr !== undefined && pStr.trim() !== "" && !Number.isNaN(Number(pStr))
-                ? Number(pStr)
-                : undefined;
+            if (pStr !== undefined && pStr.trim() !== "") {
+              const pNum = Number(pStr);
+              if (!Number.isFinite(pNum) || pNum < 0) {
+                setError(`Invalid price for ${it.sku}: must be a non-negative number.`);
+                setBusy(false);
+                return;
+              }
+            }
+          }
+          reconciliation = items.map((it) => {
+            const qtyVal = resolveItemQty(it.id, isPartialDoc ? 0 : it.currentQty);
+            const pStr = priceMap[it.id];
+            const pNum = pStr !== undefined && pStr.trim() !== "" ? Number(pStr) : NaN;
+            const parsedPrice = Number.isFinite(pNum) && pNum >= 0 ? pNum : undefined;
             return {
               itemId: it.id,
               ...(docType === "quote"
@@ -473,26 +546,37 @@ export function UploadTicketDocModal({
           });
           reconciliationMode = effectiveMode;
         }
-        const includedExtras = extraLines
-          .filter((ex) => ex.include && (ex.rawSku.trim() || ex.description.trim()))
-          .map((ex) => ({
+        const includedRaw = extraLines.filter(
+          (ex) => ex.include && (ex.rawSku.trim() || ex.description.trim())
+        );
+        for (const ex of includedRaw) {
+          if (ex.unitPrice.trim() !== "") {
+            const pNum = Number(ex.unitPrice);
+            if (!Number.isFinite(pNum) || pNum < 0) {
+              setError(`Invalid price for extra line ${ex.rawSku || ex.description}: must be a non-negative number.`);
+              setBusy(false);
+              return;
+            }
+          }
+        }
+        const includedExtras = includedRaw.map((ex) => {
+          const pNum = ex.unitPrice.trim() !== "" ? Number(ex.unitPrice) : NaN;
+          return {
             rawSku: ex.rawSku.trim() || "EXTRA",
             description: ex.description.trim(),
-            qty: Math.max(0, ex.qty),
-            unitPrice:
-              ex.unitPrice.trim() !== "" && !Number.isNaN(Number(ex.unitPrice))
-                ? Number(ex.unitPrice)
-                : null,
+            qty: resolveExtraQty(ex),
+            unitPrice: Number.isFinite(pNum) && pNum >= 0 ? pNum : null,
             sourceFilename: ex.sourceFilename || selectedFiles[0]?.file.name,
             parseConfidence: ex.parseConfidence,
-          }));
+          };
+        });
         if (includedExtras.length > 0) {
           unexpectedLinesPayload = includedExtras;
         }
       } else if (showGrvReconcile) {
         reconciliation = items.map((it) => ({
           itemId: it.id,
-          receivedQty: qtyMap[it.id] ?? it.currentQty,
+          receivedQty: resolveItemQty(it.id, it.currentQty, it.currentQty),
           reason: reasonMap[it.id] || undefined,
         }));
       }
@@ -649,12 +733,13 @@ export function UploadTicketDocModal({
                     <span className="min-w-0 flex-1 truncate font-medium text-gray-800 dark:text-neutral-200">
                       {entry.file.name}
                     </span>
-                    <span className="shrink-0 text-[11px] text-gray-400">
+                    <span className="shrink-0 text-[11px] text-gray-600 dark:text-neutral-400">
                       {formatFileSize(entry.file.size)}
                     </span>
                     {selectedFiles.length > 1 && (
                       <input
                         type="text"
+                        aria-label={`Branch label for ${entry.file.name}`}
                         value={entry.label}
                         onChange={(e) => {
                           const val = e.target.value;
@@ -669,6 +754,7 @@ export function UploadTicketDocModal({
                     )}
                     <button
                       type="button"
+                      aria-label={`Remove ${entry.file.name}`}
                       onClick={() =>
                         setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))
                       }
@@ -949,15 +1035,41 @@ export function UploadTicketDocModal({
                                   type="number"
                                   min={0}
                                   max={showGrvReconcile ? it.currentQty : undefined}
-                                  value={val}
+                                  step={1}
+                                  aria-label={`${showGrvReconcile ? "Received" : "Document"} quantity for ${it.sku}`}
+                                  value={qtyDraftMap[it.id] ?? String(val)}
                                   onChange={(e) => {
-                                    const parsed = parseInt(e.target.value, 10);
-                                    const clamped = Number.isNaN(parsed)
-                                      ? 0
-                                      : showGrvReconcile
-                                      ? Math.max(0, Math.min(it.currentQty, parsed))
-                                      : Math.max(0, parsed);
+                                    const raw = e.target.value;
+                                    if (raw === "") {
+                                      setQtyDraftMap((prev) => ({ ...prev, [it.id]: "" }));
+                                      return;
+                                    }
+                                    const parsed = Number(raw);
+                                    if (!Number.isFinite(parsed) || parsed < 0) return;
+                                    setQtyDraftMap((prev) => ({ ...prev, [it.id]: raw }));
+                                    const rounded = Math.round(parsed);
+                                    const clamped = showGrvReconcile
+                                      ? Math.max(0, Math.min(it.currentQty, rounded))
+                                      : Math.max(0, rounded);
                                     setQtyMap((prev) => ({ ...prev, [it.id]: clamped }));
+                                  }}
+                                  onBlur={() => {
+                                    const raw = qtyDraftMap[it.id];
+                                    if (raw === undefined) return;
+                                    const parsed = Number(raw);
+                                    const rounded =
+                                      raw.trim() !== "" && Number.isFinite(parsed)
+                                        ? Math.round(parsed)
+                                        : 0;
+                                    const clamped = showGrvReconcile
+                                      ? Math.max(0, Math.min(it.currentQty, rounded))
+                                      : Math.max(0, rounded);
+                                    setQtyMap((prev) => ({ ...prev, [it.id]: clamped }));
+                                    setQtyDraftMap((prev) => {
+                                      const next = { ...prev };
+                                      delete next[it.id];
+                                      return next;
+                                    });
                                   }}
                                   className="w-16 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs dark:border-neutral-700 dark:bg-neutral-950"
                                   disabled={busy}
@@ -973,14 +1085,19 @@ export function UploadTicketDocModal({
                                       type="number"
                                       step="0.01"
                                       min={0}
+                                      aria-label={`Document unit price for ${it.sku}`}
                                       value={pStr}
                                       placeholder={it.unitPrice.toFixed(2)}
-                                      onChange={(e) =>
+                                      onChange={(e) => {
+                                        const raw = e.target.value;
+                                        if (raw !== "" && (!Number.isFinite(Number(raw)) || Number(raw) < 0)) {
+                                          return;
+                                        }
                                         setPriceMap((prev) => ({
                                           ...prev,
-                                          [it.id]: e.target.value,
-                                        }))
-                                      }
+                                          [it.id]: raw,
+                                        }));
+                                      }}
                                       className="w-20 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs dark:border-neutral-700 dark:bg-neutral-950"
                                       disabled={busy}
                                     />
@@ -1022,6 +1139,7 @@ export function UploadTicketDocModal({
                                 <td className="px-2 py-1.5">
                                   <input
                                     type="text"
+                                    aria-label={`Discrepancy reason for ${it.sku}`}
                                     value={reasonMap[it.id] ?? ""}
                                     onChange={(e) =>
                                       setReasonMap((prev) => ({
@@ -1091,6 +1209,7 @@ export function UploadTicketDocModal({
                           className="flex flex-wrap items-center gap-2 rounded border border-gray-200 bg-white p-2 text-xs dark:border-neutral-800 dark:bg-neutral-950"
                         >
                           <Checkbox
+                            aria-label={`Include extra line ${ex.rawSku || ex.description || "item"}`}
                             checked={ex.include}
                             onChange={(e) =>
                               setExtraLines((prev) =>
@@ -1103,6 +1222,7 @@ export function UploadTicketDocModal({
                           />
                           <input
                             type="text"
+                            aria-label="Extra line SKU"
                             value={ex.rawSku}
                             placeholder="SKU"
                             onChange={(e) =>
@@ -1117,6 +1237,7 @@ export function UploadTicketDocModal({
                           />
                           <input
                             type="text"
+                            aria-label="Extra line description"
                             value={ex.description}
                             placeholder="Description"
                             onChange={(e) =>
@@ -1134,16 +1255,44 @@ export function UploadTicketDocModal({
                           <input
                             type="number"
                             min={0}
-                            value={ex.qty}
+                            step={1}
+                            aria-label={`Quantity for extra line ${ex.rawSku || "item"}`}
+                            value={extraQtyDraftMap[ex.uid] ?? String(ex.qty)}
                             onChange={(e) => {
-                              const v = parseInt(e.target.value, 10);
+                              const raw = e.target.value;
+                              if (raw === "") {
+                                setExtraQtyDraftMap((prev) => ({ ...prev, [ex.uid]: "" }));
+                                return;
+                              }
+                              const v = Number(raw);
+                              if (!Number.isFinite(v) || v < 0) return;
+                              setExtraQtyDraftMap((prev) => ({ ...prev, [ex.uid]: raw }));
                               setExtraLines((prev) =>
                                 prev.map((row) =>
                                   row.uid === ex.uid
-                                    ? { ...row, qty: Number.isNaN(v) ? 0 : Math.max(0, v) }
+                                    ? { ...row, qty: Math.max(0, Math.round(v)) }
                                     : row
                                 )
-                              )
+                              );
+                            }}
+                            onBlur={() => {
+                              const raw = extraQtyDraftMap[ex.uid];
+                              if (raw === undefined) return;
+                              const v = Number(raw);
+                              const clamped =
+                                raw.trim() !== "" && Number.isFinite(v)
+                                  ? Math.max(0, Math.round(v))
+                                  : 0;
+                              setExtraLines((prev) =>
+                                prev.map((row) =>
+                                  row.uid === ex.uid ? { ...row, qty: clamped } : row
+                                )
+                              );
+                              setExtraQtyDraftMap((prev) => {
+                                const next = { ...prev };
+                                delete next[ex.uid];
+                                return next;
+                              });
                             }}
                             className="w-14 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs dark:border-neutral-700 dark:bg-neutral-900"
                             disabled={busy}
@@ -1152,19 +1301,25 @@ export function UploadTicketDocModal({
                             type="number"
                             step="0.01"
                             min={0}
+                            aria-label={`Price for extra line ${ex.rawSku || "item"}`}
                             value={ex.unitPrice}
                             placeholder="Price"
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              if (raw !== "" && (!Number.isFinite(Number(raw)) || Number(raw) < 0)) {
+                                return;
+                              }
                               setExtraLines((prev) =>
                                 prev.map((row) =>
-                                  row.uid === ex.uid ? { ...row, unitPrice: e.target.value } : row
+                                  row.uid === ex.uid ? { ...row, unitPrice: raw } : row
                                 )
-                              )
-                            }
+                              );
+                            }}
                             className="w-20 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs dark:border-neutral-700 dark:bg-neutral-900"
                             disabled={busy}
                           />
                           <select
+                            aria-label={`Map extra line ${ex.rawSku || "item"} to PO SKU`}
                             value=""
                             onChange={(e) => {
                               const id = parseInt(e.target.value, 10);

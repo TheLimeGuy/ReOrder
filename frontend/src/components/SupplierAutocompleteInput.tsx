@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 interface SupplierAutocompleteInputProps {
@@ -34,6 +34,7 @@ export function SupplierAutocompleteInput({
     width: number;
   } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listboxId = useId();
   // Prevent synchronous blur() after Enter/Escape/click selection from committing stale draft
   const skipNextBlurCommitRef = useRef(false);
 
@@ -124,6 +125,12 @@ export function SupplierAutocompleteInput({
         role="combobox"
         aria-expanded={showSuggestions}
         aria-autocomplete="list"
+        aria-controls={showSuggestions ? listboxId : undefined}
+        aria-activedescendant={
+          showSuggestions && suggestions[activeIndex]
+            ? `${listboxId}-opt-${activeIndex}`
+            : undefined
+        }
         aria-label={`Supplier for ${itemNo}`}
         placeholder="Type supplier..."
         title={
@@ -197,13 +204,19 @@ export function SupplierAutocompleteInput({
         dropdownStyle &&
         createPortal(
           <ul
+            id={listboxId}
             role="listbox"
             aria-label={`Supplier suggestions for ${itemNo}`}
             style={dropdownStyle}
             className="fixed z-50 max-h-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
           >
             {suggestions.map((sup, idx) => (
-              <li key={sup} role="option" aria-selected={idx === activeIndex}>
+              <li
+                key={sup}
+                id={`${listboxId}-opt-${idx}`}
+                role="option"
+                aria-selected={idx === activeIndex}
+              >
                 <button
                   type="button"
                   onMouseDown={(e) => {

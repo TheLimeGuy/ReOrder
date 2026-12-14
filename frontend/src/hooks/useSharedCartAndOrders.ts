@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { extractApiError } from "../lib/apiError";
 import {
   AddToCartItemInput,
   AddToOrderResponse,
@@ -72,21 +73,7 @@ export async function downloadBlobEndpoint(
 ): Promise<void> {
   const res = await fetch(url, { credentials: "same-origin" });
   if (!res.ok) {
-    let msg = `Download failed (${res.status})`;
-    try {
-      const text = await res.text();
-      if (text) {
-        try {
-          const parsed = JSON.parse(text);
-          msg = parsed.detail || msg;
-        } catch {
-          msg = text;
-        }
-      }
-    } catch {
-      // ignore body read failure
-    }
-    throw new Error(msg);
+    throw await extractApiError(res, `Download failed (${res.status})`);
   }
 
   const blob = await res.blob();
@@ -105,7 +92,14 @@ export async function downloadBlobEndpoint(
 export function useSharedCartAndOrders() {
   const [cart, setCart] = useState<CartResponse>(EMPTY_CART);
   const [orders, setOrders] = useState<OrdersDashboardResponse>(EMPTY_ORDERS);
+  const [cartLoading, setCartLoading] = useState(true);
+  const [cartError, setCartError] = useState<string | null>(null);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const addInFlightRef = useRef(false);
+  const cartRef = useRef(cart);
+  cartRef.current = cart;
   const [undoState, setUndoState] = useState<UndoState | null>(null);
   const undoTimerRef = useRef<number | null>(null);
 
@@ -117,24 +111,40 @@ export function useSharedCartAndOrders() {
   }, []);
 
   const refreshCart = useCallback(async () => {
+    setCartLoading(true);
     try {
       const res = await fetch("/api/cart", { credentials: "same-origin" });
-      if (!res.ok) return;
+      if (!res.ok) {
+        throw await extractApiError(res, `Failed to load cart (${res.status})`);
+      }
       const json: CartResponse = await res.json();
       setCart(json);
-    } catch {
-      // Ignore transient network errors
+      setCartError(null);
+    } catch (err) {
+      setCartError(
+        err instanceof Error ? err.message : "Failed to load shared cart"
+      );
+    } finally {
+      setCartLoading(false);
     }
   }, []);
 
   const refreshOrders = useCallback(async () => {
+    setOrdersLoading(true);
     try {
       const res = await fetch("/api/orders", { credentials: "same-origin" });
-      if (!res.ok) return;
+      if (!res.ok) {
+        throw await extractApiError(res, `Failed to load orders (${res.status})`);
+      }
       const json: OrdersDashboardResponse = await res.json();
       setOrders(json);
-    } catch {
-      // Ignore transient network errors
+      setOrdersError(null);
+    } catch (err) {
+      setOrdersError(
+        err instanceof Error ? err.message : "Failed to load orders"
+      );
+    } finally {
+      setOrdersLoading(false);
     }
   }, []);
 
@@ -213,6 +223,10 @@ export function useSharedCartAndOrders() {
       items: AddToCartItemInput[],
       confirmation?: DoubleOrderConfirmPayload
     ): Promise<CartResponse> => {
+      if (addInFlightRef.current) {
+        return cartRef.current;
+      }
+      addInFlightRef.current = true;
       setBusy(true);
       try {
         const res = await fetch("/api/cart/items", {
@@ -222,8 +236,10 @@ export function useSharedCartAndOrders() {
           body: JSON.stringify({ items, confirmation: confirmation ?? null }),
         });
         if (!res.ok) {
-          const detail = await res.text();
-          throw new Error(detail || `Failed to add to cart (${res.status})`);
+          throw await extractApiError(
+            res,
+            `Failed to add to cart (${res.status})`
+          );
         }
         const json: { cart: CartResponse; undoDeltas: UndoDelta[] } = await res.json();
         setCart(json.cart);
@@ -235,6 +251,7 @@ export function useSharedCartAndOrders() {
         showUndo(json.undoDeltas, label);
         return json.cart;
       } finally {
+        addInFlightRef.current = false;
         setBusy(false);
       }
     },
@@ -243,18 +260,29 @@ export function useSharedCartAndOrders() {
 
   const undoLastAdd = useCallback(async () => {
     if (!undoState) return;
-    const deltas = undoState.deltas;
+    const prevUndo = undoState;
     clearUndoTimer();
     setUndoState(null);
-    const res = await fetch("/api/cart/undo", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ deltas }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/cart/undo", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deltas: prevUndo.deltas }),
+      });
+      if (!res.ok) {
+        throw await extractApiError(
+          res,
+          `Failed to undo cart change (${res.status})`
+        );
+      }
       const nextCart: CartResponse = await res.json();
       setCart(nextCart);
+    } catch (err) {
+      setUndoState(prevUndo);
+      throw err instanceof Error
+        ? err
+        : new Error("Failed to undo cart change");
     }
   }, [undoState, clearUndoTimer]);
 
@@ -271,8 +299,7 @@ export function useSharedCartAndOrders() {
       body: JSON.stringify({ orderedQty }),
     });
     if (!res.ok) {
-      const detail = await res.text();
-      throw new Error(detail || "Failed to update cart quantity");
+      throw await extractApiError(res, "Failed to update cart quantity");
     }
     const json: CartResponse = await res.json();
     setCart(json);
@@ -285,8 +312,7 @@ export function useSharedCartAndOrders() {
       credentials: "same-origin",
     });
     if (!res.ok) {
-      const detail = await res.text();
-      throw new Error(detail || "Failed to remove cart item");
+      throw await extractApiError(res, "Failed to remove cart item");
     }
     const json: CartResponse = await res.json();
     setCart(json);
@@ -299,8 +325,7 @@ export function useSharedCartAndOrders() {
       credentials: "same-origin",
     });
     if (!res.ok) {
-      const detail = await res.text();
-      throw new Error(detail || "Failed to clear cart");
+      throw await extractApiError(res, "Failed to clear cart");
     }
     const json: CartResponse = await res.json();
     setCart(json);
@@ -319,8 +344,7 @@ export function useSharedCartAndOrders() {
           }
         );
         if (!res.ok) {
-          const detail = await res.text();
-          throw new Error(detail || "Failed to checkout supplier");
+          throw await extractApiError(res, "Failed to checkout supplier");
         }
         const json: { ticket: OrderTicket; cart: CartResponse } = await res.json();
         setCart(json.cart);
@@ -349,17 +373,10 @@ export function useSharedCartAndOrders() {
           }
         );
         if (!res.ok) {
-          let message = "Failed to add items to existing order";
-          const raw = await res.text();
-          if (raw) {
-            try {
-              const parsed = JSON.parse(raw) as { detail?: string };
-              message = parsed.detail || raw;
-            } catch {
-              message = raw;
-            }
-          }
-          throw new Error(message);
+          throw await extractApiError(
+            res,
+            "Failed to add items to existing order"
+          );
         }
         const json: AddToOrderResponse = await res.json();
         setCart(json.cart);
@@ -442,8 +459,7 @@ export function useSharedCartAndOrders() {
         body: form,
       });
       if (!res.ok) {
-        const detail = await res.text();
-        throw new Error(detail || "Failed to upload document");
+        throw await extractApiError(res, "Failed to upload document");
       }
       const updated: OrderTicket = await res.json();
       await refreshOrders();
@@ -461,8 +477,7 @@ export function useSharedCartAndOrders() {
         body: JSON.stringify({ reason: reason ?? null }),
       });
       if (!res.ok) {
-        const detail = await res.text();
-        throw new Error(detail || "Failed to cancel ticket");
+        throw await extractApiError(res, "Failed to cancel ticket");
       }
       const updated: OrderTicket = await res.json();
       await refreshOrders();
@@ -478,8 +493,7 @@ export function useSharedCartAndOrders() {
         credentials: "same-origin",
       });
       if (!res.ok) {
-        const detail = await res.text();
-        throw new Error(detail || "Failed to delete cancelled ticket");
+        throw await extractApiError(res, "Failed to delete cancelled ticket");
       }
       await refreshOrders();
     },
@@ -495,8 +509,7 @@ export function useSharedCartAndOrders() {
         body: JSON.stringify({ note: note ?? null }),
       });
       if (!res.ok) {
-        const detail = await res.text();
-        throw new Error(detail || "Failed to resolve ticket");
+        throw await extractApiError(res, "Failed to resolve ticket");
       }
       const updated: OrderTicket = await res.json();
       await refreshOrders();
@@ -512,8 +525,7 @@ export function useSharedCartAndOrders() {
         credentials: "same-origin",
       });
       if (!res.ok) {
-        const detail = await res.text();
-        throw new Error(detail || "Failed to re-add shortfall to cart");
+        throw await extractApiError(res, "Failed to re-add shortfall to cart");
       }
       const json: { cart: CartResponse } = await res.json();
       setCart(json.cart);
@@ -539,8 +551,7 @@ export function useSharedCartAndOrders() {
         body: JSON.stringify(params),
       });
       if (!res.ok) {
-        const detail = await res.text();
-        throw new Error(detail || "Failed to acknowledge discrepancies");
+        throw await extractApiError(res, "Failed to acknowledge discrepancies");
       }
       const updated: OrderTicket = await res.json();
       await refreshOrders();
@@ -565,8 +576,10 @@ export function useSharedCartAndOrders() {
         body: JSON.stringify(params ?? {}),
       });
       if (!res.ok) {
-        const detail = await res.text();
-        throw new Error(detail || "Failed to create Action Required ticket");
+        throw await extractApiError(
+          res,
+          "Failed to create Action Required ticket"
+        );
       }
       const updated: OrderTicket = await res.json();
       await refreshOrders();
@@ -582,8 +595,7 @@ export function useSharedCartAndOrders() {
         credentials: "same-origin",
       });
       if (!res.ok) {
-        const detail = await res.text();
-        throw new Error(detail || "Failed to re-scan documents");
+        throw await extractApiError(res, "Failed to re-scan documents");
       }
       const updated: OrderTicket = await res.json();
       await refreshOrders();
@@ -604,6 +616,10 @@ export function useSharedCartAndOrders() {
   return {
     cart,
     orders,
+    cartLoading,
+    cartError,
+    ordersLoading,
+    ordersError,
     statusIndex,
     activeOrderCount,
     actionRequiredCount: orders.actionRequired.length,

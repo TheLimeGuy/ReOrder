@@ -30,8 +30,10 @@ export function MultiSelect({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    if (!open) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (
         containerRef.current &&
@@ -40,9 +42,19 @@ export function MultiSelect({
         setOpen(false);
       }
     };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
 
   const filteredOptions = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -70,8 +82,11 @@ export function MultiSelect({
   return (
     <div ref={containerRef} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         id={id}
+        aria-expanded={open}
+        aria-haspopup="dialog"
         onClick={() => setOpen((prev) => !prev)}
         className="flex w-full items-center justify-between rounded-lg border border-gray-300 bg-gray-50 px-3 py-2.5 text-left text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-neutral-800 dark:bg-black dark:text-neutral-100"
       >
@@ -83,7 +98,8 @@ export function MultiSelect({
             </Badge>
           )}
           <svg
-            className={`h-4 w-4 text-gray-500 dark:text-neutral-400 transition-transform ${
+            aria-hidden="true"
+            className={`h-4 w-4 text-gray-600 dark:text-neutral-400 transition-transform ${
               open ? "rotate-180" : ""
             }`}
             fill="none"
@@ -101,7 +117,11 @@ export function MultiSelect({
       </button>
 
       {open && (
-        <div className="absolute left-0 z-30 mt-1 w-72 rounded-lg border border-gray-200 bg-white p-3 shadow-lg dark:border-neutral-800 dark:bg-neutral-950">
+        <div
+          role="dialog"
+          aria-label={allLabel}
+          className="absolute left-0 z-30 mt-1 w-72 rounded-lg border border-gray-200 bg-white p-3 shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
+        >
           <TextInput
             sizing="sm"
             placeholder={searchPlaceholder}

@@ -22,6 +22,33 @@ function levenshtein(a: string, b: string): number {
 const CPU_TIER_RE =
   /(?<![a-z0-9-])(?:(?:core[\s-]+)?ultra[\s-]+|core[\s-]+(?:i)?|ryzen(?:\s+ai)?[\s-]+|[ir])([3579])(?:(-)(?=[a-z0-9])|-(?=$|[^a-z0-9])|(?=$|[^a-z0-9.]))/gi;
 
+type CompiledPhraseRule = { regex: RegExp; replacement: string };
+
+const phraseRulesCache = new WeakMap<
+  Record<string, string>,
+  CompiledPhraseRule[]
+>();
+
+function getCompiledPhraseRules(
+  phraseReplacements: Record<string, string>
+): CompiledPhraseRule[] {
+  const cached = phraseRulesCache.get(phraseReplacements);
+  if (cached) return cached;
+
+  const phrases = Object.keys(phraseReplacements).sort(
+    (a, b) => b.length - a.length
+  );
+  const rules = phrases.map((src) => {
+    const escaped = src.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return {
+      regex: new RegExp(`\\b${escaped}\\b`, "g"),
+      replacement: phraseReplacements[src].toLowerCase(),
+    };
+  });
+  phraseRulesCache.set(phraseReplacements, rules);
+  return rules;
+}
+
 export function normalizeQuery(
   query: string,
   dictionary?: DictionaryConfig
@@ -30,15 +57,9 @@ export function normalizeQuery(
   if (!text) return "";
 
   if (dictionary?.phraseReplacements) {
-    const phrases = Object.keys(dictionary.phraseReplacements).sort(
-      (a, b) => b.length - a.length
-    );
-    for (const src of phrases) {
-      const escaped = src.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      text = text.replace(
-        new RegExp(`\\b${escaped}\\b`, "g"),
-        dictionary.phraseReplacements[src].toLowerCase()
-      );
+    const rules = getCompiledPhraseRules(dictionary.phraseReplacements);
+    for (const rule of rules) {
+      text = text.replace(rule.regex, rule.replacement);
     }
   }
 
@@ -56,37 +77,64 @@ export function normalizeQuery(
     .join(" ");
 }
 
+export interface PreparedSearchQuery {
+  rawQ: string;
+  normQ: string;
+  queryTokens: string[];
+  brandSet: Set<string>;
+}
+
+/**
+ * Precompute normalized query tokens and brand token Set once per search
+ * term instead of per catalog item during filtering.
+ */
+export function prepareSearchQuery(
+  query: string,
+  dictionary?: DictionaryConfig
+): PreparedSearchQuery {
+  const rawQ = query.trim().toLowerCase();
+  if (!rawQ) {
+    return {
+      rawQ: "",
+      normQ: "",
+      queryTokens: [],
+      brandSet: new Set<string>(),
+    };
+  }
+  const normQ = normalizeQuery(rawQ, dictionary);
+  const queryTokens = normQ ? normQ.split(/\s+/).filter(Boolean) : [];
+  const brandSet = new Set(
+    (dictionary?.brandTokens ?? []).map((b) => b.toLowerCase())
+  );
+  return { rawQ, normQ, queryTokens, brandSet };
+}
+
 export function fuzzyMatchScore(
   query: string,
   itemNo: string,
   normalizedDescription: string,
   rawDescription: string,
-  dictionary?: DictionaryConfig
+  dictionary?: DictionaryConfig,
+  prepared?: PreparedSearchQuery
 ): number {
-  const rawQ = query.trim().toLowerCase();
-  if (!rawQ) return 100;
+  const prep = prepared ?? prepareSearchQuery(query, dictionary);
+  if (!prep.rawQ) return 100;
 
   if (
-    itemNo.toLowerCase().includes(rawQ) ||
-    rawDescription.toLowerCase().includes(rawQ)
+    itemNo.toLowerCase().includes(prep.rawQ) ||
+    rawDescription.toLowerCase().includes(prep.rawQ)
   ) {
     return 100;
   }
 
-  const normQ = normalizeQuery(rawQ, dictionary);
-  if (!normQ) return 100;
-  if (normalizedDescription.includes(normQ)) return 95;
+  if (!prep.normQ) return 100;
+  if (normalizedDescription.includes(prep.normQ)) return 95;
 
-  const queryTokens = normQ.split(/\s+/).filter(Boolean);
   const descTokens = normalizedDescription.split(/\s+/).filter(Boolean);
   if (descTokens.length === 0) return 0;
 
-  const brandSet = new Set(
-    (dictionary?.brandTokens ?? []).map((b) => b.toLowerCase())
-  );
-
   let totalScore = 0;
-  for (const qt of queryTokens) {
+  for (const qt of prep.queryTokens) {
     let bestTokenScore = 0;
     const maxDist = qt.length >= 7 ? 2 : qt.length >= 4 ? 1 : 0;
 
@@ -101,7 +149,7 @@ export function fuzzyMatchScore(
       }
       if (
         !qt.startsWith("cpu-tier-") &&
-        !brandSet.has(qt) &&
+        !prep.brandSet.has(qt) &&
         maxDist > 0 &&
         Math.abs(dt.length - qt.length) <= maxDist
       ) {
@@ -117,5 +165,5 @@ export function fuzzyMatchScore(
     totalScore += bestTokenScore;
   }
 
-  return Math.round(totalScore / queryTokens.length);
+  return Math.round(totalScore / prep.queryTokens.length);
 }

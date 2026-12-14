@@ -19,6 +19,7 @@ interface NewSupplierItemCardProps {
   onOpenLightbox: (item: LightboxItem) => void;
   getPendingStatus?: (itemNo: string, sku?: string) => ItemPendingStatus;
   onAddToCart?: (items: AddToCartItemInput[]) => void;
+  cartBusy?: boolean;
   compactForFeed?: boolean;
 }
 
@@ -29,6 +30,7 @@ export function NewSupplierItemCard({
   onOpenLightbox,
   getPendingStatus,
   onAddToCart,
+  cartBusy = false,
   compactForFeed = false,
 }: NewSupplierItemCardProps) {
   const [hasHeroImage, setHasHeroImage] = useState(false);
@@ -253,7 +255,7 @@ export function NewSupplierItemCard({
                 size="xs"
                 color="blue"
                 className="w-full"
-                disabled={qty <= 0}
+                disabled={qty <= 0 || cartBusy}
                 title={
                   qty > 0
                     ? `Add ${qty} unit(s) of ${item.sku} to cart`
@@ -263,7 +265,7 @@ export function NewSupplierItemCard({
                   onAddToCart([buildCartItemFromNewSupplierItem(item, qty)])
                 }
               >
-                Add to Cart
+                {cartBusy ? "Adding..." : "Add to Cart"}
               </Button>
             )}
           </div>

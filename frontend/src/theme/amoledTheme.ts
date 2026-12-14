@@ -48,7 +48,7 @@ export const amoledTheme: CustomFlowbiteTheme = {
       base: "flex items-start justify-between rounded-t border-b p-5 dark:border-neutral-800",
       title: "text-xl font-medium text-gray-900 dark:text-neutral-100",
       close: {
-        base: "ml-auto inline-flex items-center rounded-lg bg-transparent p-1.5 text-sm text-gray-400 hover:bg-gray-200 hover:text-gray-900 dark:hover:bg-neutral-800 dark:hover:text-white",
+        base: "ml-auto inline-flex items-center rounded-lg bg-transparent p-1.5 text-sm text-gray-600 hover:bg-gray-200 hover:text-gray-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white",
       },
     },
     footer: {
@@ -121,7 +121,7 @@ export const amoledTheme: CustomFlowbiteTheme = {
         titleText:
           "mb-3 inline-flex items-center text-base font-semibold text-gray-800 dark:text-neutral-100",
         closeButton:
-          "absolute end-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-lg bg-transparent text-sm text-gray-400 hover:bg-gray-200 hover:text-gray-900 dark:hover:bg-neutral-800 dark:hover:text-white",
+          "absolute end-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-lg bg-transparent text-sm text-gray-600 hover:bg-gray-200 hover:text-gray-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white",
       },
     },
   },

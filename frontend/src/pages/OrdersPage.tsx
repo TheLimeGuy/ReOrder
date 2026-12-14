@@ -10,6 +10,9 @@ interface OrdersPageProps {
   onResolveActionTicket: (ticketId: number, note?: string) => Promise<unknown>;
   onReaddShortfall: (ticketId: number) => Promise<unknown>;
   onDeleteTicket: (ticketId: number) => Promise<unknown>;
+  ordersLoading?: boolean;
+  ordersError?: string | null;
+  onRetryOrders?: () => void;
 }
 
 const STAGE_SECTIONS: Array<{
@@ -52,12 +55,44 @@ export function OrdersPage({
   onResolveActionTicket,
   onReaddShortfall,
   onDeleteTicket,
+  ordersLoading = false,
+  ordersError = null,
+  onRetryOrders,
 }: OrdersPageProps) {
   const navigate = useNavigate();
   const [deleteTarget, setDeleteTarget] = useState<OrderTicket | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [busyTicketId, setBusyTicketId] = useState<number | null>(null);
   const [exportingScope, setExportingScope] = useState<"active" | "pending_po" | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const handleReaddAction = async (ticketId: number) => {
+    if (busyTicketId !== null) return;
+    setBusyTicketId(ticketId);
+    setError(null);
+    try {
+      await onReaddShortfall(ticketId);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to re-add shortfall to cart"
+      );
+    } finally {
+      setBusyTicketId(null);
+    }
+  };
+
+  const handleResolveAction = async (ticketId: number) => {
+    if (busyTicketId !== null) return;
+    setBusyTicketId(ticketId);
+    setError(null);
+    try {
+      await onResolveActionTicket(ticketId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to resolve ticket");
+    } finally {
+      setBusyTicketId(null);
+    }
+  };
 
   const handleBulkExport = async (scope: "active" | "pending_po") => {
     setExportingScope(scope);
@@ -82,6 +117,7 @@ export function OrdersPage({
       await onDeleteTicket(deleteTarget.id);
       setDeleteTarget(null);
     } catch (err) {
+      setDeleteTarget(null);
       setError(err instanceof Error ? err.message : "Failed to delete ticket");
     } finally {
       setDeleting(false);
@@ -89,24 +125,18 @@ export function OrdersPage({
   };
 
   const renderTicketCard = (ticket: OrderTicket, isCancelled = false) => (
-    <div
+    <article
       key={ticket.id}
-      onClick={() => navigate(`/orders/${ticket.id}`)}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          navigate(`/orders/${ticket.id}`);
-        }
-      }}
-      className="flex cursor-pointer flex-col justify-between rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm transition hover:border-blue-400 hover:shadow-md dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-blue-700"
+      className="relative flex flex-col justify-between rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm transition hover:border-blue-400 hover:shadow-md focus-within:ring-2 focus-within:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:border-blue-700"
     >
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-sm font-bold text-gray-900 dark:text-neutral-100">
+          <Link
+            to={`/orders/${ticket.id}`}
+            className="font-mono text-sm font-bold text-gray-900 after:absolute after:inset-0 focus:outline-none dark:text-neutral-100"
+          >
             {ticket.ticketNumber}
-          </span>
+          </Link>
           <Badge
             color={
               ticket.status === "booked_in"
@@ -227,10 +257,8 @@ export function OrdersPage({
           <Button
             size="xs"
             color="failure"
-            onClick={(e) => {
-              e.stopPropagation();
-              setDeleteTarget(ticket);
-            }}
+            className="relative z-10"
+            onClick={() => setDeleteTarget(ticket)}
           >
             Delete
           </Button>
@@ -240,11 +268,23 @@ export function OrdersPage({
           </span>
         )}
       </div>
-    </div>
+    </article>
   );
 
   return (
     <div className="space-y-6">
+      {ordersError && (
+        <Alert color="failure">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{ordersError}</span>
+            {onRetryOrders && (
+              <Button size="xs" color="light" onClick={onRetryOrders} disabled={ordersLoading}>
+                {ordersLoading ? "Retrying..." : "Retry"}
+              </Button>
+            )}
+          </div>
+        </Alert>
+      )}
       {error && (
         <Alert color="failure" onDismiss={() => setError(null)}>
           {error}
@@ -320,14 +360,16 @@ export function OrdersPage({
                   <Button
                     size="xs"
                     color="blue"
-                    onClick={() => void onReaddShortfall(ar.id)}
+                    disabled={busyTicketId === ar.id}
+                    onClick={() => void handleReaddAction(ar.id)}
                   >
-                    Re-add to Cart
+                    {busyTicketId === ar.id ? "Working..." : "Re-add to Cart"}
                   </Button>
                   <Button
                     size="xs"
                     color="light"
-                    onClick={() => void onResolveActionTicket(ar.id)}
+                    disabled={busyTicketId === ar.id}
+                    onClick={() => void handleResolveAction(ar.id)}
                   >
                     Mark Resolved
                   </Button>
@@ -384,8 +426,13 @@ export function OrdersPage({
             onClick={() => navigate("/orders/all")}
             role="button"
             tabIndex={0}
-            onKeyDown={(e) => e.key === "Enter" && navigate("/orders/all")}
-            className="cursor-pointer rounded-xl border-2 border-blue-300 bg-blue-50/40 p-3.5 shadow-sm transition hover:border-blue-500 dark:border-blue-800 dark:bg-blue-950/20"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                navigate("/orders/all");
+              }
+            }}
+            className="cursor-pointer rounded-xl border-2 border-blue-300 bg-blue-50/40 p-3.5 shadow-sm transition hover:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-blue-800 dark:bg-blue-950/20"
           >
             <div className="text-xs font-bold uppercase text-blue-800 dark:text-blue-300">
               All Items On Order
@@ -410,11 +457,13 @@ export function OrdersPage({
               }
               role="button"
               tabIndex={0}
-              onKeyDown={(e) =>
-                e.key === "Enter" &&
-                navigate(`/orders/supplier/${encodeURIComponent(sup.supplierKey)}`)
-              }
-              className="cursor-pointer rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm transition hover:border-blue-400 dark:border-neutral-800 dark:bg-neutral-950"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  navigate(`/orders/supplier/${encodeURIComponent(sup.supplierKey)}`);
+                }
+              }}
+              className="cursor-pointer rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm transition hover:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-xs font-bold uppercase text-gray-700 dark:text-neutral-300">
@@ -455,7 +504,7 @@ export function OrdersPage({
               </Badge>
             </div>
             {list.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-gray-200 py-6 text-center text-xs text-gray-500 dark:border-neutral-800 dark:text-neutral-500">
+              <div className="rounded-xl border border-dashed border-gray-200 py-6 text-center text-xs text-gray-600 dark:border-neutral-800 dark:text-neutral-400">
                 No tickets in {sec.title}.
               </div>
             ) : (
@@ -487,7 +536,7 @@ export function OrdersPage({
           </Badge>
         </div>
         {dashboard.bookedIn.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-gray-200 py-6 text-center text-xs text-gray-500 dark:border-neutral-800 dark:text-neutral-500">
+          <div className="rounded-xl border border-dashed border-gray-200 py-6 text-center text-xs text-gray-600 dark:border-neutral-800 dark:text-neutral-400">
             No booked-in orders yet.
           </div>
         ) : (
@@ -508,7 +557,7 @@ export function OrdersPage({
           </Badge>
         </div>
         {dashboard.cancelled.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-gray-200 py-6 text-center text-xs text-gray-500 dark:border-neutral-800 dark:text-neutral-500">
+          <div className="rounded-xl border border-dashed border-gray-200 py-6 text-center text-xs text-gray-600 dark:border-neutral-800 dark:text-neutral-400">
             No cancelled orders.
           </div>
         ) : (
