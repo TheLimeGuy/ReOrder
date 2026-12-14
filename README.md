@@ -49,8 +49,10 @@ Open `http://localhost:5173/` in your browser (the backend API runs at `http://1
 - **Tests & Build:**
   ```bash
   cd backend && .venv/bin/pytest -v
+  cd frontend && npm test
   cd frontend && npm run build
   ```
+- **Stopping local servers:** Press `Ctrl+C` in the running terminal(s). Passing `--timeout-graceful-shutdown 1` ensures Uvicorn exits promptly even when browser tabs hold open `/api/events` SSE connections.
 
 ### Exposing on LAN
 
@@ -80,7 +82,7 @@ ReOrder ships with hardened, non-root multi-stage images for the FastAPI backend
    ```bash
    cp .env.example .env
    ```
-   Update `POSTGRES_PASSWORD`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `CORS_ORIGINS` (plus `COOKIE_SECURE=true` if serving behind HTTPS).
+   Update `POSTGRES_PASSWORD`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `CORS_ORIGINS` (add `http://<LAN-IP>:8080` if accessing from other LAN devices, plus `COOKIE_SECURE=true` if serving behind HTTPS). Set `FRONTEND_PORT` to change the exposed host port (defaults to `8080`).
 
 2. Build and start all services:
    ```bash
@@ -100,6 +102,30 @@ To run without the PostgreSQL container and store the SQLite database inside the
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.sqlite.yml up -d --build
 ```
+
+### Stopping & Inspecting Services
+
+- **Check status and logs:**
+  ```bash
+  docker compose ps
+  docker compose logs -f
+  ```
+- **Take down containers (preserves persistent data volumes):**
+  - PostgreSQL mode:
+    ```bash
+    docker compose down
+    ```
+  - SQLite mode:
+    ```bash
+    docker compose -f docker-compose.yml -f docker-compose.sqlite.yml down
+    ```
+- **Stop/restart containers without removing them:**
+  ```bash
+  docker compose stop
+  docker compose start
+  ```
+
+> **Data Safety:** `docker compose down` stops and removes containers/networks while keeping the `postgres_data` and `backend_data` volumes intact. **Do not pass `-v` / `--volumes`** unless you intend to permanently erase the database, uploaded `STOCKLEVELINFO.TXT`, supplier feeds, and order documents.
 
 ### Persistent Data, Backup & Restore
 
@@ -148,7 +174,7 @@ Prebuilt release archives (`reorder-vX.Y.Z.tar.gz` / `.zip`), checksums (`SHA256
    cd backend
    SERVE_FRONTEND=true .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
    ```
-   Open `http://127.0.0.1:8000/` (or `http://<LAN-IP>:8000/` from another device on the LAN). FastAPI serves `/api/*` first and falls back to `frontend/dist/index.html` for client routes. Set `FRONTEND_DIST_DIR` if `frontend/dist` is located elsewhere.
+   Open `http://127.0.0.1:8000/` (or `http://<LAN-IP>:8000/` from another device on the LAN). FastAPI serves `/api/*` first and falls back to `frontend/dist/index.html` for client routes. Set `FRONTEND_DIST_DIR` if `frontend/dist` is located elsewhere, and stop the server with `Ctrl+C` (or `SIGTERM`).
 
 ### Updating Container Deployments
 

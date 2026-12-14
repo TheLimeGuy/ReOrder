@@ -1,5 +1,6 @@
 # Override for lightweight single-host SQLite LAN deployments (no PostgreSQL container).
-# Usage: docker compose -f docker-compose.yml -f docker-compose.sqlite.yml up -d --build
+# Start: docker compose -f docker-compose.yml -f docker-compose.sqlite.yml up -d --build
+# Stop:  docker compose -f docker-compose.yml -f docker-compose.sqlite.yml down
 services:
   db:
     profiles:
