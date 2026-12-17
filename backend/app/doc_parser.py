@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import math
 import os
 import re
 import zipfile
@@ -90,7 +91,8 @@ def parse_decimal(raw: Any) -> float | None:
     if raw is None:
         return None
     if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        return float(raw)
+        val = float(raw)
+        return val if math.isfinite(val) else None
 
     s = str(raw).strip()
     if not s:
@@ -123,9 +125,10 @@ def parse_decimal(raw: Any) -> float | None:
             s = s.replace(",", "")
 
     try:
-        return float(s)
+        val = float(s)
     except ValueError:
         return None
+    return val if math.isfinite(val) else None
 
 
 def _is_freight_line(sku: str, description: str, unit_price: float | None) -> bool:
@@ -839,14 +842,14 @@ def _parse_csv_bytes(raw_bytes: bytes, filename: str) -> dict[str, Any]:
             "lines": [],
             "warnings": ["Unable to decode CSV text."],
         }
-    try:
-        dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
-        reader = csv.reader(io.StringIO(text), dialect)
-    except csv.Error:
-        reader = csv.reader(io.StringIO(text))
     rows: list[list[str]] = []
     total_cells = 0
     try:
+        try:
+            dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
+            reader = csv.reader(io.StringIO(text), dialect)
+        except csv.Error:
+            reader = csv.reader(io.StringIO(text))
         for row in reader:
             if not any(str(c).strip() for c in row):
                 continue

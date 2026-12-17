@@ -1,16 +1,20 @@
 from __future__ import annotations
 
+import csv
 import hashlib
 import io
 import logging
+import math
 import os
 import re
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO
 from urllib.parse import urlparse
 
+import defusedxml.ElementTree as SafeET
 import defusedxml.ElementTree as SafeET
 from defusedxml import DefusedXmlException
 
@@ -78,9 +82,11 @@ def _parse_float(raw: str) -> float | None:
     cleaned = raw.replace(",", "").strip()
     try:
         val = float(cleaned)
-        return val if val >= 0 else None
     except ValueError:
         return None
+    if not math.isfinite(val) or val < 0:
+        return None
+    return val
 
 
 def _parse_int(raw: str) -> int | None:
@@ -88,9 +94,12 @@ def _parse_int(raw: str) -> int | None:
         return None
     cleaned = raw.replace(",", "").strip().rstrip("+").strip()
     try:
-        return int(float(cleaned))
+        val = float(cleaned)
     except ValueError:
         return None
+    if not math.isfinite(val):
+        return None
+    return int(val)
 
 
 def _detect_supplier_from_root(root_tag: str, filename: str) -> tuple[str, str]:
@@ -457,12 +466,15 @@ def _sanitize_feed_filename(
     fallback: str | None = None,
 ) -> str:
     """Sanitize a user-supplied or URL-derived filename to a safe basename with the right extension."""
-    ext = ".csv" if feed_format == "csv" else ".xml"
-    default_fallback = fallback or (f"supplier{ext}")
     raw_name = (filename or "").strip().replace("\\", "/")
     base = Path(raw_name).name
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._")
     lower = cleaned.lower()
+    if feed_format == "csv":
+        ext = ".tsv" if lower.endswith(".tsv") else ".csv"
+    else:
+        ext = ".xml"
+    default_fallback = fallback or (f"supplier{ext}")
     if lower.endswith((".xml", ".csv", ".tsv")):
         stem = cleaned.rsplit(".", 1)[0].strip("._")
     else:
@@ -502,82 +514,87 @@ def _atomic_write_bytes(target_path: Path, raw: bytes) -> None:
 
 
 class XmlFeedRegistry:
-    """In-memory registry for local, uploaded, and URL-fetched supplier XML feeds."""
+    """In-memory registry for local, uploaded, and URL-fetched supplier XML/CSV feeds."""
 
     def __init__(self) -> None:
+        self._lock = threading.RLock()
         self._feeds: dict[str, LoadedXmlFeed] = {}
 
     def sync_local_directory(self, directory: Path) -> list[dict[str, Any]]:
-        """Load or refresh all *.xml and *.csv supplier files in directory, caching by mtime & size."""
-        if not directory.exists():
-            return self.summaries()
+        """Load or refresh all *.xml, *.csv, and *.tsv supplier files in directory, caching by mtime & size."""
+        with self._lock:
+            if not directory.exists():
+                for fid in list(self._feeds.keys()):
+                    if fid.startswith("local:"):
+                        del self._feeds[fid]
+                return self.summaries()
 
-        base_dir = directory.resolve()
-        feed_files = sorted(
-            [*directory.glob("*.xml"), *directory.glob("*.csv")],
-            key=lambda p: p.name,
-        )
-        active_local_ids: set[str] = set()
-
-        for path in feed_files:
-            if path.is_symlink():
-                logger.warning("Skipping symlinked feed file: %s", path.name)
-                continue
-            try:
-                resolved_path = path.resolve(strict=True)
-            except OSError:
-                continue
-            if not resolved_path.is_relative_to(base_dir) or not resolved_path.is_file():
-                continue
-            try:
-                stat = resolved_path.stat()
-            except OSError:
-                continue
-            feed_id = f"local:{path.name}"
-            existing = self._feeds.get(feed_id)
-            if (
-                existing is not None
-                and existing.mtime_ns == stat.st_mtime_ns
-                and existing.size == stat.st_size
-            ):
-                active_local_ids.add(feed_id)
-                continue
-            if path.suffix.lower() == ".csv":
-                try:
-                    with resolved_path.open("rb") as f:
-                        supplier_name, items, detected_columns = parse_csv_feed(f, filename=path.name)
-                except (OSError, ValueError):
-                    # Skip unrelated non-product CSV files
-                    continue
-                feed_format = "csv"
-            else:
-                try:
-                    with resolved_path.open("rb") as f:
-                        supplier_name, items = parse_xml_feed(f, filename=path.name)
-                except (OSError, SafeET.ParseError, DefusedXmlException, ValueError) as exc:
-                    logger.warning("Skipping invalid local XML feed %s: %s", path.name, exc)
-                    continue
-                feed_format = "xml"
-                detected_columns = None
-            active_local_ids.add(feed_id)
-            self._feeds[feed_id] = LoadedXmlFeed(
-                feed_id=feed_id,
-                name=path.name,
-                supplier_name=supplier_name,
-                source="local",
-                items=items,
-                mtime_ns=stat.st_mtime_ns,
-                size=stat.st_size,
-                feed_format=feed_format,
-                detected_columns=detected_columns,
+            base_dir = directory.resolve()
+            feed_files = sorted(
+                [*directory.glob("*.xml"), *directory.glob("*.csv"), *directory.glob("*.tsv")],
+                key=lambda p: p.name,
             )
+            active_local_ids: set[str] = set()
 
-        # Remove local feeds whose files were deleted
-        for fid in list(self._feeds.keys()):
-            if fid.startswith("local:") and fid not in active_local_ids:
-                del self._feeds[fid]
+            for path in feed_files:
+                if path.is_symlink():
+                    logger.warning("Skipping symlinked feed file: %s", path.name)
+                    continue
+                try:
+                    resolved_path = path.resolve(strict=True)
+                except OSError:
+                    continue
+                if not resolved_path.is_relative_to(base_dir) or not resolved_path.is_file():
+                    continue
+                try:
+                    stat = resolved_path.stat()
+                except OSError:
+                    continue
+                feed_id = f"local:{path.name}"
+                existing = self._feeds.get(feed_id)
+                if (
+                    existing is not None
+                    and existing.mtime_ns == stat.st_mtime_ns
+                    and existing.size == stat.st_size
+                ):
+                    active_local_ids.add(feed_id)
+                    continue
+                if path.suffix.lower() in {".csv", ".tsv"}:
+                    try:
+                        with resolved_path.open("rb") as f:
+                            supplier_name, items, detected_columns = parse_csv_feed(f, filename=path.name)
+                    except (ValueError, OSError, csv.Error):
+                        # Skip corrupt or unrelated non-product CSV/TSV files
+                        continue
+                    feed_format = "csv"
+                else:
+                    try:
+                        with resolved_path.open("rb") as f:
+                            supplier_name, items = parse_xml_feed(f, filename=path.name)
+                    except (SafeET.ParseError, DefusedXmlException, OSError, ValueError) as exc:
+                        logger.warning("Skipping invalid local XML feed %s: %s", path.name, exc)
+                        continue
+                    feed_format = "xml"
+                    detected_columns = None
+                active_local_ids.add(feed_id)
+                self._feeds[feed_id] = LoadedXmlFeed(
+                    feed_id=feed_id,
+                    name=path.name,
+                    supplier_name=supplier_name,
+                    source="local",
+                    items=items,
+                    mtime_ns=stat.st_mtime_ns,
+                    size=stat.st_size,
+                    feed_format=feed_format,
+                    detected_columns=detected_columns,
+                )
 
-        return self.summaries()
+            # Remove local feeds whose files were deleted or became unreadable
+            for fid in list(self._feeds.keys()):
+                if fid.startswith("local:") and fid not in active_local_ids:
+                    del self._feeds[fid]
+
+            return self.summaries()
 
     def add_bytes(
         self,
@@ -595,6 +612,8 @@ class XmlFeedRegistry:
             supplier_override=supplier_override,
             content_type=content_type,
         )
+        if not items:
+            raise ValueError(f"Supplier feed '{filename}' contains no valid product items")
         feed = LoadedXmlFeed(
             feed_id=feed_id,
             name=filename,
@@ -605,13 +624,16 @@ class XmlFeedRegistry:
             feed_format=feed_format,
             detected_columns=detected_columns,
         )
-        self._feeds[feed_id] = feed
-        return feed.to_summary()
+        with self._lock:
+            self._feeds[feed_id] = feed
+            return feed.to_summary()
 
     async def add_url(self, url: str, supplier_override: str | None = None) -> dict[str, Any]:
         fetched = await fetch_public_url_bytes(url)
         raw = fetched.data
         content_type = fetched.content_type
+        if not raw:
+            raise ValueError("Fetched supplier feed is empty")
         parsed_path = urlparse(fetched.final_url).path.rstrip("/")
         raw_name = Path(parsed_path).name
         feed_format = detect_feed_format(raw, filename=raw_name, content_type=content_type)
@@ -671,6 +693,87 @@ class XmlFeedRegistry:
             ):
                 del self._feeds[fid]
 
+    @staticmethod
+    def _validate_local_feed_bytes(
+        raw: bytes,
+        filename: str | None,
+        supplier_override: str | None = None,
+        content_type: str | None = None,
+    ) -> tuple[bytes, str, str, str]:
+        if not raw:
+            raise ValueError(f"Uploaded file '{filename or 'feed'}' is empty")
+        feed_format = detect_feed_format(raw, filename=filename, content_type=content_type)
+        sanitized_filename = _sanitize_feed_filename(filename, feed_format=feed_format)
+        supplier_name, items, feed_format, _detected_cols = parse_supplier_feed(
+            raw,
+            filename=sanitized_filename,
+            supplier_override=supplier_override,
+            content_type=content_type,
+        )
+        if not items:
+            raise ValueError(
+                f"Supplier feed '{filename or sanitized_filename}' contains no valid product items"
+            )
+        return raw, sanitized_filename, supplier_name, feed_format
+
+    def save_local_batch(
+        self,
+        entries: list[tuple[bytes, str | None, str | None]],
+        directory: Path,
+        supplier_override: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Validate all feed files in memory before persisting any to disk, then sync atomically."""
+        if not entries:
+            raise ValueError("At least one feed file is required")
+
+        validated = [
+            self._validate_local_feed_bytes(
+                raw,
+                filename=filename,
+                supplier_override=supplier_override,
+                content_type=content_type,
+            )
+            for raw, filename, content_type in entries
+        ]
+
+        # Prevent arbitrary cross-supplier file overwrites when supplier_override is explicitly specified
+        allow_supplier_match = not bool(supplier_override and supplier_override.strip())
+        saved_files: list[dict[str, Any]] = []
+        with self._lock:
+            self.sync_local_directory(directory)
+            for raw, sanitized_filename, supplier_name, feed_format in validated:
+                target_filename = self._resolve_local_target_filename(
+                    directory,
+                    sanitized_filename,
+                    supplier_name,
+                    feed_format=feed_format,
+                    allow_supplier_match=allow_supplier_match,
+                )
+                if (directory.resolve() / target_filename).is_symlink():
+                    raise ValueError("Target feed path cannot be a symlink")
+                target_path = resolve_contained_path(directory, target_filename, allow_subdirs=False)
+                overwritten = target_path.exists()
+
+                _atomic_write_bytes(target_path, raw)
+
+                # Force sync_local_directory to reload the newly written file even if size/mtime match
+                self._feeds.pop(f"local:{target_filename}", None)
+                if allow_supplier_match:
+                    self._remove_stale_nonlocal_feeds(target_filename, sanitized_filename, supplier_name)
+                else:
+                    self._remove_stale_nonlocal_feeds(target_filename, sanitized_filename, "")
+                saved_files.append(
+                    {
+                        "filename": target_filename,
+                        "overwritten": overwritten,
+                        "supplierName": supplier_name,
+                        "feedId": f"local:{target_filename}",
+                    }
+                )
+            self.sync_local_directory(directory)
+
+        return saved_files
+
     def save_local_bytes(
         self,
         raw: bytes,
@@ -680,46 +783,11 @@ class XmlFeedRegistry:
         content_type: str | None = None,
     ) -> dict[str, Any]:
         """Validate/parse XML or CSV bytes, atomically write to directory, and sync local registry."""
-        feed_format = detect_feed_format(raw, filename=filename, content_type=content_type)
-        sanitized_filename = _sanitize_feed_filename(filename, feed_format=feed_format)
-        supplier_name, _items, feed_format, _detected_cols = parse_supplier_feed(
-            raw,
-            filename=sanitized_filename,
+        return self.save_local_batch(
+            [(raw, filename, content_type)],
+            directory=directory,
             supplier_override=supplier_override,
-            content_type=content_type,
-        )
-
-        self.sync_local_directory(directory)
-        # Prevent arbitrary cross-supplier file overwrites when supplier_override is explicitly specified
-        allow_supplier_match = not bool(supplier_override and supplier_override.strip())
-        target_filename = self._resolve_local_target_filename(
-            directory,
-            sanitized_filename,
-            supplier_name,
-            feed_format=feed_format,
-            allow_supplier_match=allow_supplier_match,
-        )
-        if (directory.resolve() / target_filename).is_symlink():
-            raise ValueError("Target feed path cannot be a symlink")
-        target_path = resolve_contained_path(directory, target_filename, allow_subdirs=False)
-        overwritten = target_path.exists()
-
-        _atomic_write_bytes(target_path, raw)
-
-        # Force sync_local_directory to reload the newly written file even if size/mtime match
-        self._feeds.pop(f"local:{target_filename}", None)
-        if allow_supplier_match:
-            self._remove_stale_nonlocal_feeds(target_filename, sanitized_filename, supplier_name)
-        else:
-            self._remove_stale_nonlocal_feeds(target_filename, sanitized_filename, "")
-        self.sync_local_directory(directory)
-
-        return {
-            "filename": target_filename,
-            "overwritten": overwritten,
-            "supplierName": supplier_name,
-            "feedId": f"local:{target_filename}",
-        }
+        )[0]
 
     async def save_local_url(
         self,
@@ -757,37 +825,42 @@ class XmlFeedRegistry:
             if directory is not None:
                 target = resolve_contained_path(directory, rel, allow_subdirs=False)
 
-        removed = self._feeds.pop(feed_id, None) is not None
-        if removed and target is not None:
-            try:
-                if not target.is_symlink() and target.is_file():
-                    target.unlink()
-            except OSError:
-                pass
-        return removed
+        with self._lock:
+            removed = self._feeds.pop(feed_id, None) is not None
+            if removed and target is not None:
+                try:
+                    if not target.is_symlink() and target.is_file():
+                        target.unlink()
+                except OSError:
+                    pass
+            return removed
 
     def clear_uploaded(self) -> None:
-        for fid in list(self._feeds.keys()):
-            if not fid.startswith("local:"):
-                del self._feeds[fid]
+        with self._lock:
+            for fid in list(self._feeds.keys()):
+                if not fid.startswith("local:"):
+                    del self._feeds[fid]
 
     def all_items(self) -> list[dict[str, Any]]:
-        combined: list[dict[str, Any]] = []
-        for feed in self._feeds.values():
-            combined.extend(feed.items)
-        return combined
+        with self._lock:
+            combined: list[dict[str, Any]] = []
+            for feed in self._feeds.values():
+                combined.extend(feed.items)
+            return combined
 
     def summaries(self) -> list[dict[str, Any]]:
-        return [feed.to_summary() for feed in self._feeds.values()]
+        with self._lock:
+            return [feed.to_summary() for feed in self._feeds.values()]
 
     def version_key(self) -> tuple[tuple[str, int | None, int | None, int], ...]:
         """Return a hashable version signature across all currently loaded feeds."""
-        return tuple(
-            sorted(
-                (feed.feed_id, feed.mtime_ns, feed.size, len(feed.items))
-                for feed in self._feeds.values()
+        with self._lock:
+            return tuple(
+                sorted(
+                    (feed.feed_id, feed.mtime_ns, feed.size, len(feed.items))
+                    for feed in self._feeds.values()
+                )
             )
-        )
 
 
 xml_registry = XmlFeedRegistry()

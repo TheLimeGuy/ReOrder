@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import csv
 import io
+import math
 import re
 import zipfile
 from collections.abc import Iterable
@@ -19,8 +21,20 @@ STRING_COLS = ["ITEMNO", "DESCRIPTION", "CAT", "SUPPLIER", "LAST PURCHASED", "LA
 
 
 def _detect_period_columns(columns: Iterable[str]) -> list[str]:
-    """Return ordered PERIOD <N> column names present in the DataFrame."""
-    return [str(col) for col in columns if _PERIOD_COL_RE.match(str(col).strip())]
+    """Return ordered, deduplicated PERIOD <N> column names present in the table."""
+    seen_periods: set[int] = set()
+    detected: list[str] = []
+    for raw_col in columns:
+        cleaned = str(raw_col).strip()
+        m = _PERIOD_COL_RE.match(cleaned)
+        if not m:
+            continue
+        period_num = int(m.group(1))
+        if period_num in seen_periods:
+            continue
+        seen_periods.add(period_num)
+        detected.append(cleaned)
+    return detected
 
 
 def _format_period_label(col: str) -> str:
@@ -29,14 +43,90 @@ def _format_period_label(col: str) -> str:
     return f"P{m.group(1)}" if m else col.strip()
 
 
+def _parse_stock_number(raw: Any, col_name: str) -> float:
+    """Parse a stock CSV numeric cell using stdlib float, rejecting NaN/Inf."""
+    if raw is None:
+        return 0.0
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        val = float(raw)
+        if not math.isfinite(val):
+            raise ValueError(f"Non-finite numeric value in column '{col_name}'")
+        return val
+    s = str(raw).strip()
+    if not s:
+        return 0.0
+    try:
+        val = float(s)
+    except ValueError:
+        return 0.0
+    if not math.isfinite(val):
+        raise ValueError(f"Non-finite numeric value '{s}' in column '{col_name}'")
+    return val
+
+
 def load_stock_dataframe(file_bytes: bytes) -> pd.DataFrame:
     """Decode a cp1252-encoded STOCKLEVELINFO CSV into a normalized DataFrame."""
+    if not file_bytes or not file_bytes.strip():
+        raise ValueError("CSV file is empty")
+    if b"\x00" in file_bytes[:4096]:
+        raise ValueError("File appears to be binary rather than CSV text")
+
     try:
         text = file_bytes.decode("cp1252")
     except UnicodeDecodeError:
         text = file_bytes.decode("cp1252", errors="replace")
 
-    df = pd.read_csv(io.StringIO(text), dtype=str).fillna("")
+    if not text.strip():
+        raise ValueError("CSV file is empty")
+
+    try:
+        raw_headers = next(csv.reader(io.StringIO(text)), None)
+    except csv.Error as exc:
+        raise ValueError(f"Malformed CSV header: {exc}") from exc
+
+    if not raw_headers or not any(str(h).strip() for h in raw_headers):
+        raise ValueError("CSV file has no header row")
+
+    tmp_names = [f"__col_{idx}" for idx in range(len(raw_headers))]
+    try:
+        df = pd.read_csv(
+            io.StringIO(text),
+            header=0,
+            names=tmp_names,
+            index_col=False,
+            dtype=str,
+            na_filter=False,
+        ).fillna("")
+    except (pd.errors.EmptyDataError, pd.errors.ParserError, csv.Error, ValueError) as exc:
+        raise ValueError(f"Malformed CSV file: {exc}") from exc
+
+    kept_tmp: list[str] = []
+    kept_names: list[str] = []
+    seen_cols: set[str] = set()
+    seen_periods: set[int] = set()
+
+    for idx, raw_hdr in enumerate(raw_headers):
+        cleaned = str(raw_hdr).strip()
+        if not cleaned:
+            continue
+        period_match = _PERIOD_COL_RE.match(cleaned)
+        if period_match:
+            pnum = int(period_match.group(1))
+            if pnum in seen_periods:
+                continue
+            seen_periods.add(pnum)
+        elif cleaned in seen_cols:
+            continue
+        else:
+            seen_cols.add(cleaned)
+        kept_tmp.append(tmp_names[idx])
+        kept_names.append(cleaned)
+
+    if not kept_tmp:
+        raise ValueError("CSV file has no usable columns")
+
+    df = df[kept_tmp].copy()
+    df.columns = kept_names
 
     for col in STRING_COLS:
         if col in df.columns:
@@ -47,7 +137,7 @@ def load_stock_dataframe(file_bytes: bytes) -> pd.DataFrame:
     period_cols = _detect_period_columns(df.columns)
     for col in [*BASE_NUMERIC_COLS, *period_cols]:
         if col in df.columns:
-            df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
+            df[col] = [_parse_stock_number(v, col) for v in df[col].tolist()]
         else:
             df[col] = 0.0
 
@@ -59,7 +149,10 @@ def compute_outlier_adjusted_average(periods: list[float]) -> tuple[int, list[in
     Compute an equal-weighted average across monthly periods after excluding
     high and low outliers via the 1.5 * IQR rule, rounded to the nearest integer.
     """
-    arr = np.asarray(periods, dtype=float)
+    clean_periods = [float(p) for p in periods]
+    if not all(math.isfinite(p) for p in clean_periods):
+        raise ValueError("Period sales values must be finite numbers")
+    arr = np.asarray(clean_periods, dtype=float)
     if arr.size == 0:
         return 0, []
 
@@ -84,6 +177,8 @@ def analyze_stock(
     cover_months: float = 1.0,
 ) -> dict[str, Any]:
     """Build reorder analysis records and filter metadata from a stock DataFrame."""
+    if not math.isfinite(cover_months) or cover_months <= 0:
+        raise ValueError("cover_months must be a positive finite number")
     period_cols = _detect_period_columns(df.columns)
     period_labels = [_format_period_label(col) for col in period_cols]
     all_items: list[dict[str, Any]] = []
@@ -92,9 +187,9 @@ def analyze_stock(
     reorder_count = 0
 
     for row in df.to_dict(orient="records"):
-        monthly_sales = [round(float(row[col]), 2) for col in period_cols]
+        monthly_sales = [round(_parse_stock_number(row.get(col), col), 2) for col in period_cols]
         avg_sales, outlier_indices = compute_outlier_adjusted_average(monthly_sales)
-        in_stock = round(float(row["IN STOCK"]), 2)
+        in_stock = round(_parse_stock_number(row.get("IN STOCK"), "IN STOCK"), 2)
         needs_order = in_stock < (avg_sales * cover_months)
 
         if needs_order:
@@ -119,8 +214,8 @@ def analyze_stock(
                 "outlierIndices": outlier_indices,
                 "supplier": supplier,
                 "cat": cat,
-                "cost": round(float(row["COST"]), 2),
-                "margin": round(float(row["MARGIN"]), 2),
+                "cost": round(_parse_stock_number(row.get("COST"), "COST"), 2),
+                "margin": round(_parse_stock_number(row.get("MARGIN"), "MARGIN"), 2),
                 "lastPurchased": row["LAST PURCHASED"],
                 "lastSold": row["LAST SOLD"],
                 "needsOrder": needs_order,
@@ -162,22 +257,33 @@ def _resolve_recommended_qty(item: dict[str, Any]) -> int:
     """Return integer recommended quantity for an export item."""
     raw_qty = item.get("recommendedQty")
     if raw_qty is None or raw_qty == "":
-        avg = float(item.get("averageSales", 0) or 0)
-        stock = float(item.get("inStock", 0) or 0)
+        avg_raw = item.get("averageSales", 0)
+        stock_raw = item.get("inStock", 0)
+        if isinstance(avg_raw, bool) or isinstance(stock_raw, bool):
+            raise ValueError("averageSales and inStock must be numeric")
+        avg = float(0 if avg_raw is None or avg_raw == "" else avg_raw)
+        stock = float(0 if stock_raw is None or stock_raw == "" else stock_raw)
+        if not math.isfinite(avg) or not math.isfinite(stock):
+            raise ValueError("averageSales and inStock must be finite numbers")
         return max(0, round(avg - stock))
-    return max(0, round(float(raw_qty)))
+    if isinstance(raw_qty, bool):
+        raise ValueError("recommendedQty must be numeric")
+    val = float(raw_qty)
+    if not math.isfinite(val):
+        raise ValueError("recommendedQty must be a finite number")
+    return max(0, round(val))
 
 
 def _resolve_unit_price(item: dict[str, Any]) -> float | int:
     """Return positive unit price rounded to 2 decimals, or 0 when unavailable."""
     raw_cost = item.get("cost")
-    if raw_cost is None or raw_cost == "":
+    if raw_cost is None or raw_cost == "" or isinstance(raw_cost, bool):
         return 0
     try:
         val = float(raw_cost)
     except (TypeError, ValueError):
         return 0
-    if not np.isfinite(val) or val <= 0:
+    if not math.isfinite(val) or val <= 0:
         return 0
     return round(val, 2)
 

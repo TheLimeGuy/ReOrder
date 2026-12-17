@@ -527,6 +527,14 @@ def test_xlsx_stdlib_handles_valid_types_and_rejects_oom_bombs(
     )
     assert up_oversized.status_code == 413
 
+    corrupt_xml_xlsx = _build_xlsx_with_cells("<worksheet><broken")
+    up_corrupt_xml = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "quote"},
+        files={"file": ("corrupt.xlsx", corrupt_xml_xlsx, xlsx_mime)},
+    )
+    assert up_corrupt_xml.status_code == 400
+
 
 @pytest.mark.anyio
 async def test_read_upload_limited_and_upload_endpoints_return_413(
