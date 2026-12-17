@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import defusedxml.ElementTree as ET
+from defusedxml import DefusedXmlException
 from fastapi import HTTPException
 from pypdf import PdfReader
 from sqlalchemy import func, or_, select, update
@@ -20,9 +22,18 @@ from sqlalchemy.orm import Session, selectinload
 import app.db as db_module
 from app.description_matcher import load_dictionary
 from app.doc_parser import (
+    MAX_PDF_PAGES,
+    _read_xlsx_stdlib,
     evaluate_item_discrepancies,
     match_lines_to_ticket_items,
     parse_document_lines,
+)
+from app.security import (
+    DocumentSecurityError,
+    _parse_http_url,
+    resolve_contained_path,
+    resolve_safe_download_spec,
+    validate_uploaded_document,
 )
 from app.models import (
     CartItem,
@@ -82,10 +93,17 @@ def extract_po_number_from_pdf(raw_bytes: bytes, filename: str = "") -> str | No
     text_chunks: list[str] = []
     try:
         reader = PdfReader(io.BytesIO(raw_bytes))
+        if len(reader.pages) > MAX_PDF_PAGES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"PDF exceeds maximum allowed page count ({MAX_PDF_PAGES})",
+            )
         for page in reader.pages[:3]:
             extracted = page.extract_text() or ""
             if extracted:
                 text_chunks.append(extracted)
+    except HTTPException:
+        raise
     except Exception:
         pass
 
@@ -303,7 +321,7 @@ def _serialize_cart_item(
         "margin": round(float(item.margin), 2),
         "lastPurchased": item.last_purchased,
         "lastSold": item.last_sold,
-        "imageUrl": item.image_url,
+        "imageUrl": _parse_http_url(item.image_url),
         "orderedQty": item.ordered_qty,
         "calculatedRecommendedQty": item.calculated_recommended_qty,
         "isOverRecommended": (not item.is_new_item) and (item.ordered_qty > item.calculated_recommended_qty),
@@ -486,7 +504,7 @@ def _serialize_ticket_item(
         "margin": round(float(item.margin), 2),
         "lastPurchased": item.last_purchased,
         "lastSold": item.last_sold,
-        "imageUrl": item.image_url,
+        "imageUrl": _parse_http_url(item.image_url),
         "originalOrderedQty": item.original_ordered_qty,
         "currentQty": item.current_qty,
         "quotedQty": item.quoted_qty,
@@ -1009,7 +1027,7 @@ def _validate_cart_payload_items(payload_items: list[dict[str, Any]]) -> list[di
                 "margin": margin,
                 "last_purchased": str(raw.get("lastPurchased") or ""),
                 "last_sold": str(raw.get("lastSold") or ""),
-                "image_url": raw.get("imageUrl"),
+                "image_url": _parse_http_url(raw.get("imageUrl")),
                 "calc_rec": calc_rec,
             }
         )
@@ -1037,6 +1055,8 @@ def _upsert_cart_items(
             update_values["unit_price"] = item_data["unit_price"]
         if item_data["is_new_item"]:
             update_values["is_new_item"] = True
+        if item_data["image_url"] and not existing_row.image_url:
+            update_values["image_url"] = item_data["image_url"]
         if is_confirmed:
             update_values["double_order_confirmed"] = True
             update_values["confirmed_by"] = confirmed_by
@@ -1242,7 +1262,7 @@ def _cart_row_to_ticket_item(row: CartItem, ticket_id: int) -> OrderTicketItem:
         margin=row.margin,
         last_purchased=row.last_purchased,
         last_sold=row.last_sold,
-        image_url=row.image_url,
+        image_url=_parse_http_url(row.image_url),
         original_ordered_qty=row.ordered_qty,
         current_qty=row.ordered_qty,
         calculated_recommended_qty=row.calculated_recommended_qty,
@@ -1365,7 +1385,7 @@ def add_cart_to_ticket(db: Session, supplier_key: str, ticket_id: int) -> dict[s
             existing.margin = row.margin
             existing.last_purchased = row.last_purchased
             existing.last_sold = row.last_sold
-            existing.image_url = existing.image_url or row.image_url
+            existing.image_url = _parse_http_url(existing.image_url) or _parse_http_url(row.image_url)
             if existing.unit_price == 0 and row.unit_price > 0:
                 existing.unit_price = row.unit_price
         else:
@@ -1898,6 +1918,33 @@ def _recompute_doc_type_aggregates_and_discrepancies(
         )
 
 
+def _validate_and_inspect_upload(
+    filename: str | None,
+    content_type: str | None,
+    raw_bytes: bytes,
+) -> tuple[str, str]:
+    """Validate upload extension/MIME/magic bytes and enforce XLSX/PDF structural safety."""
+    ext, canonical_mime = validate_uploaded_document(filename, content_type, raw_bytes)
+    if ext == ".xlsx":
+        try:
+            _read_xlsx_stdlib(raw_bytes)
+        except DocumentSecurityError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
+        except (ET.ParseError, DefusedXmlException) as exc:
+            raise HTTPException(status_code=400, detail="Invalid or corrupt XLSX XML content") from exc
+    elif ext == ".pdf":
+        try:
+            reader = PdfReader(io.BytesIO(raw_bytes))
+        except Exception:
+            reader = None
+        if reader is not None and len(reader.pages) > MAX_PDF_PAGES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"PDF exceeds maximum allowed page count ({MAX_PDF_PAGES})",
+            )
+    return ext, canonical_mime
+
+
 def preview_ticket_document_parse(
     db: Session,
     ticket_id: int,
@@ -1932,7 +1979,11 @@ def preview_ticket_document_parse(
     all_extracted: list[dict[str, Any]] = []
 
     for fname, ctype, raw_bytes in uploads:
-        res = parse_document_lines(raw_bytes, fname, ctype)
+        _validate_and_inspect_upload(fname, ctype, raw_bytes)
+        try:
+            res = parse_document_lines(raw_bytes, fname, ctype)
+        except DocumentSecurityError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
         file_summaries.append(
             {
                 "filename": res["filename"],
@@ -2099,9 +2150,10 @@ def upload_ticket_documents(
         raise HTTPException(status_code=400, detail=f"Invalid document type '{doc_type}'")
     if not uploads:
         raise HTTPException(status_code=400, detail="At least one document file is required")
-    for _fname, _ctype, raw_bytes, _lbl in uploads:
-        if not raw_bytes:
-            raise HTTPException(status_code=400, detail="Uploaded document is empty")
+    validated_mimes: list[str] = []
+    for fname, ctype, raw_bytes, _lbl in uploads:
+        _ext, canonical_mime = _validate_and_inspect_upload(fname, ctype, raw_bytes)
+        validated_mimes.append(canonical_mime)
     if len(uploads) > 1 and (is_revision or doc_type not in ("quote", "sales_order")):
         raise HTTPException(
             status_code=400,
@@ -2416,7 +2468,12 @@ def upload_ticket_documents(
     )
     max_ver = max((d.version for d in ticket.documents if d.doc_type == doc_type), default=0)
 
-    ticket_dir = db_module.DOCUMENTS_DIR / str(ticket.id)
+    try:
+        ticket_dir = resolve_contained_path(
+            db_module.DOCUMENTS_DIR, str(ticket.id), allow_subdirs=False
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid ticket document directory") from exc
     ticket_dir_existed = ticket_dir.exists()
     ticket_dir.mkdir(parents=True, exist_ok=True)
     clean_notes = notes.strip() if notes else None
@@ -2429,24 +2486,28 @@ def upload_ticket_documents(
     created_action_ticket_id: int | None = None
 
     try:
-        for idx, (fname, ctype, raw_bytes, item_label) in enumerate(uploads):
+        for idx, (fname, _ctype, raw_bytes, item_label) in enumerate(uploads):
             ver = max_ver + idx + 1
             clean_label = (item_label or "").strip()[:128] or None
             safe_name = _sanitize_upload_filename(fname)
             stored_filename = f"{uuid.uuid4().hex}_{safe_name}"
-            target_path = ticket_dir / stored_filename
+            try:
+                target_path = resolve_contained_path(ticket_dir, stored_filename, allow_subdirs=False)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail="Invalid document storage path") from exc
             written_paths.append(target_path)
             target_path.write_bytes(raw_bytes)
 
+            clean_orig_name = Path(fname.replace("\\", "/")).name or safe_name
             doc = TicketDocument(
                 ticket_id=ticket.id,
                 doc_type=doc_type,
                 version=ver,
                 is_revision=is_revision,
                 label=clean_label,
-                original_filename=fname or safe_name,
+                original_filename=clean_orig_name,
                 stored_filename=stored_filename,
-                content_type=ctype or "application/octet-stream",
+                content_type=validated_mimes[idx],
                 file_size=len(raw_bytes),
                 notes=clean_notes,
                 uploaded_by=clean_uploader,
@@ -2457,8 +2518,9 @@ def upload_ticket_documents(
             if first_uploaded_doc is None:
                 first_uploaded_doc = doc
             uploaded_docs_by_name[(fname or safe_name).lower()] = doc
+            uploaded_docs_by_name[clean_orig_name.lower()] = doc
             seq_num = existing_non_rev_count + idx + 1
-            uploaded_meta.append((ver, seq_num, clean_label, fname or safe_name))
+            uploaded_meta.append((ver, seq_num, clean_label, clean_orig_name))
 
         if pending_doc_lines and first_uploaded_doc is not None:
             for ln_data in pending_doc_lines:
@@ -2886,16 +2948,32 @@ def rescan_ticket_documents(db: Session, ticket_id: int) -> dict[str, Any]:
         active_doc_ids = {d.id for d in active_docs}
 
         parsed_results: list[tuple[TicketDocument, dict[str, Any]]] = []
+        try:
+            ticket_dir = resolve_contained_path(
+                db_module.DOCUMENTS_DIR, str(ticket.id), allow_subdirs=False
+            )
+        except ValueError:
+            ticket_dir = None
         for doc in active_docs:
-            file_path = db_module.DOCUMENTS_DIR / str(ticket.id) / doc.stored_filename
-            if not file_path.exists():
+            if ticket_dir is None:
+                continue
+            try:
+                file_path = resolve_contained_path(
+                    ticket_dir, doc.stored_filename, allow_subdirs=False
+                )
+            except ValueError:
+                continue
+            if file_path.is_symlink() or not file_path.is_file():
                 continue
             scanned_docs += 1
-            res = parse_document_lines(
-                file_path.read_bytes(),
-                doc.original_filename,
-                doc.content_type,
-            )
+            try:
+                res = parse_document_lines(
+                    file_path.read_bytes(),
+                    doc.original_filename,
+                    doc.content_type,
+                )
+            except DocumentSecurityError as exc:
+                raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
             if res["parseStatus"] == "parsed":
                 parsed_docs += 1
                 if res.get("backorderNote") and not doc.notes:
@@ -2990,10 +3068,26 @@ def get_document_file(db: Session, ticket_id: int, doc_id: int) -> tuple[TicketD
     )
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
-    file_path = db_module.DOCUMENTS_DIR / str(ticket_id) / doc.stored_filename
-    if not file_path.exists():
+    try:
+        ticket_dir = resolve_contained_path(
+            db_module.DOCUMENTS_DIR, str(ticket_id), allow_subdirs=False
+        )
+        file_path = resolve_contained_path(
+            ticket_dir, doc.stored_filename, allow_subdirs=False
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid document path") from exc
+    if file_path.is_symlink() or not file_path.is_file():
         raise HTTPException(status_code=404, detail="Stored document file missing on disk")
     return doc, file_path
+
+
+def get_document_download(
+    db: Session, ticket_id: int, doc_id: int
+) -> tuple[TicketDocument, Path, str, str]:
+    doc, file_path = get_document_file(db, ticket_id, doc_id)
+    media_type, disposition = resolve_safe_download_spec(doc.original_filename, file_path)
+    return doc, file_path, media_type, disposition
 
 
 def cancel_ticket(db: Session, ticket_id: int, reason: str | None = None) -> dict[str, Any]:
@@ -3030,10 +3124,15 @@ def delete_cancelled_ticket(db: Session, ticket_id: int) -> None:
             status_code=400,
             detail="Only cancelled tickets can be permanently deleted",
         )
-    ticket_dir = db_module.DOCUMENTS_DIR / str(ticket_id)
+    try:
+        ticket_dir = resolve_contained_path(
+            db_module.DOCUMENTS_DIR, str(ticket_id), allow_subdirs=False
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid ticket document directory") from exc
     db.delete(ticket)
     db.commit()
-    if ticket_dir.exists():
+    if ticket_dir.exists() and not ticket_dir.is_symlink():
         shutil.rmtree(ticket_dir, ignore_errors=True)
 
 
@@ -3093,7 +3192,7 @@ def readd_shortfall_to_cart(db: Session, ticket_id: int) -> dict[str, Any]:
             "margin": it.margin,
             "lastPurchased": it.last_purchased,
             "lastSold": it.last_sold,
-            "imageUrl": it.image_url,
+            "imageUrl": _parse_http_url(it.image_url),
             "orderedQty": it.shortfall_qty or it.current_qty,
             "calculatedRecommendedQty": it.calculated_recommended_qty,
         }

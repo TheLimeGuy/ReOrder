@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import math
 import os
 import re
-import defusedxml.ElementTree as ET
 import zipfile
 from pathlib import Path
 from typing import Any
 
+import defusedxml.ElementTree as ET
+from defusedxml import DefusedXmlException
 from pypdf import PdfReader
 from rapidfuzz import fuzz
 
@@ -18,6 +20,25 @@ from app.description_matcher import (
     load_dictionary,
     normalize_for_search,
 )
+from app.security import DocumentSecurityError
+
+logger = logging.getLogger(__name__)
+
+MAX_PDF_PAGES = 100
+MAX_XLSX_ZIP_ENTRIES = 200
+MAX_XLSX_ENTRY_UNCOMPRESSED_BYTES = 20 * 1024 * 1024
+MAX_XLSX_TOTAL_UNCOMPRESSED_BYTES = 20 * 1024 * 1024
+MAX_XLSX_COMPRESSION_RATIO = 100
+MAX_XLSX_MIN_SIZE_FOR_RATIO_CHECK = 16 * 1024
+MAX_XLSX_ROWS = 10_000
+MAX_XLSX_COLS = 256
+MAX_XLSX_SHARED_STRINGS = 100_000
+MAX_XLSX_XML_DEPTH = 64
+MAX_CSV_ROWS = 20_000
+MAX_CSV_COLS = 256
+MAX_CSV_TOTAL_CELLS = 500_000
+
+_XLSX_CELL_REF_RE = re.compile(r"^([A-Za-z]+)\d+$")
 
 PRICE_VARIANCE_TOLERANCE = float(os.environ.get("PRICE_VARIANCE_TOLERANCE", "0.01"))
 
@@ -623,6 +644,11 @@ def _parse_pdf_bytes(raw_bytes: bytes, filename: str) -> dict[str, Any]:
     page_texts: list[str] = []
     try:
         reader = PdfReader(io.BytesIO(raw_bytes))
+        if len(reader.pages) > MAX_PDF_PAGES:
+            raise DocumentSecurityError(
+                f"PDF exceeds maximum allowed page count ({MAX_PDF_PAGES})",
+                status_code=400,
+            )
         for page in reader.pages:
             txt = ""
             try:
@@ -633,13 +659,16 @@ def _parse_pdf_bytes(raw_bytes: bytes, filename: str) -> dict[str, Any]:
                 txt = page.extract_text() or ""
             if txt.strip():
                 page_texts.append(txt)
+    except DocumentSecurityError:
+        raise
     except Exception as exc:
+        logger.warning("Could not parse PDF %s: %s", filename, exc)
         return {
             "filename": filename,
             "parseStatus": "unparseable",
             "detectedLayout": "unparseable",
             "lines": [],
-            "warnings": [f"Could not read PDF ({exc}) — enter values manually."],
+            "warnings": ["Could not read PDF — enter values manually."],
         }
 
     full_text = "\n".join(page_texts)
@@ -813,106 +842,290 @@ def _parse_csv_bytes(raw_bytes: bytes, filename: str) -> dict[str, Any]:
             "lines": [],
             "warnings": ["Unable to decode CSV text."],
         }
+    rows: list[list[str]] = []
+    total_cells = 0
     try:
         try:
             dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
             reader = csv.reader(io.StringIO(text), dialect)
         except csv.Error:
             reader = csv.reader(io.StringIO(text))
-        rows = [r for r in reader if any(str(c).strip() for c in r)]
+        for row in reader:
+            if not any(str(c).strip() for c in row):
+                continue
+            if len(rows) >= MAX_CSV_ROWS:
+                raise DocumentSecurityError(
+                    f"CSV exceeds maximum allowed row count ({MAX_CSV_ROWS})",
+                    status_code=400,
+                )
+            if len(row) > MAX_CSV_COLS:
+                raise DocumentSecurityError(
+                    f"CSV exceeds maximum allowed column count ({MAX_CSV_COLS})",
+                    status_code=400,
+                )
+            total_cells += len(row)
+            if total_cells > MAX_CSV_TOTAL_CELLS:
+                raise DocumentSecurityError(
+                    f"CSV exceeds maximum allowed cell count ({MAX_CSV_TOTAL_CELLS})",
+                    status_code=400,
+                )
+            rows.append(row)
     except csv.Error as exc:
+        logger.warning("CSV parse error for %s: %s", filename, exc)
         return {
             "filename": filename,
             "parseStatus": "unparseable",
             "detectedLayout": "csv",
             "lines": [],
-            "warnings": [f"Could not read CSV ({exc}) — enter values manually."],
+            "warnings": ["Could not read CSV — enter values manually."],
         }
     return _parse_tabular_rows(rows, filename, "csv")
 
 
+def _local_tag(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1] if "}" in tag else tag
+
+
+def _validate_zip_info_bounds(infos: list[zipfile.ZipInfo]) -> None:
+    if len(infos) > MAX_XLSX_ZIP_ENTRIES:
+        raise DocumentSecurityError(
+            f"XLSX archive exceeds maximum entry count ({MAX_XLSX_ZIP_ENTRIES})",
+            status_code=400,
+        )
+    total_uncompressed = 0
+    for info in infos:
+        if info.file_size < 0 or info.compress_size < 0:
+            raise DocumentSecurityError("Invalid XLSX archive entry metadata", status_code=400)
+        if info.file_size > MAX_XLSX_ENTRY_UNCOMPRESSED_BYTES:
+            raise DocumentSecurityError(
+                "XLSX archive entry exceeds maximum allowed uncompressed size",
+                status_code=413,
+            )
+        total_uncompressed += info.file_size
+        if total_uncompressed > MAX_XLSX_TOTAL_UNCOMPRESSED_BYTES:
+            raise DocumentSecurityError(
+                "XLSX archive exceeds maximum allowed uncompressed size",
+                status_code=413,
+            )
+        if info.file_size > 0 and info.compress_size == 0:
+            raise DocumentSecurityError(
+                "XLSX archive has invalid compression metadata",
+                status_code=400,
+            )
+        if (
+            info.file_size > MAX_XLSX_MIN_SIZE_FOR_RATIO_CHECK
+            and (info.file_size / info.compress_size) > MAX_XLSX_COMPRESSION_RATIO
+        ):
+            raise DocumentSecurityError(
+                "XLSX archive exceeds maximum allowed compression ratio",
+                status_code=400,
+            )
+
+
+def validate_xlsx_zip(raw_bytes: bytes) -> list[str]:
+    """Pre-validate XLSX ZIP archive entry counts, declared sizes, and compression ratios."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+            infos = zf.infolist()
+            _validate_zip_info_bounds(infos)
+            return [info.filename for info in infos]
+    except DocumentSecurityError:
+        raise
+    except (zipfile.BadZipFile, OSError) as exc:
+        logger.warning("Invalid XLSX ZIP archive: %s", exc)
+        raise DocumentSecurityError("Invalid XLSX archive", status_code=400) from exc
+
+
+def _read_zip_member_limited(
+    zf: zipfile.ZipFile,
+    name: str,
+    max_bytes: int,
+) -> bytes:
+    info = zf.getinfo(name)
+    buf = bytearray()
+    with zf.open(info, "r") as member_stream:
+        while True:
+            chunk = member_stream.read(65536)
+            if not chunk:
+                break
+            if len(buf) + len(chunk) > max_bytes:
+                raise DocumentSecurityError(
+                    "XLSX archive entry exceeds maximum allowed uncompressed size",
+                    status_code=413,
+                )
+            buf.extend(chunk)
+    actual_size = len(buf)
+    if actual_size > MAX_XLSX_MIN_SIZE_FOR_RATIO_CHECK and (
+        info.compress_size <= 0 or (actual_size / info.compress_size) > MAX_XLSX_COMPRESSION_RATIO
+    ):
+        raise DocumentSecurityError(
+            "XLSX archive exceeds maximum allowed compression ratio",
+            status_code=400,
+        )
+    return bytes(buf)
+
+
+def _iterparse_xlsx_xml(xml_bytes: bytes):
+    depth = 0
+    try:
+        context = ET.iterparse(
+            io.BytesIO(xml_bytes),
+            events=("start", "end"),
+            forbid_dtd=True,
+            forbid_entities=True,
+            forbid_external=True,
+        )
+        for event, elem in context:
+            if event == "start":
+                depth += 1
+                if depth > MAX_XLSX_XML_DEPTH:
+                    raise DocumentSecurityError(
+                        "XLSX XML exceeds maximum allowed nesting depth",
+                        status_code=400,
+                    )
+            else:
+                depth = max(0, depth - 1)
+            yield event, elem
+    except DefusedXmlException as exc:
+        raise DocumentSecurityError(
+            "Unsupported XML construct in XLSX archive",
+            status_code=400,
+        ) from exc
+
+
+def _parse_xlsx_col_index(ref: str) -> int | None:
+    stripped = ref.strip()
+    if not stripped:
+        return None
+    m = _XLSX_CELL_REF_RE.match(stripped)
+    if not m:
+        raise DocumentSecurityError("Invalid XLSX cell reference", status_code=400)
+    col_letters = m.group(1).upper()
+    if len(col_letters) > 3:
+        raise DocumentSecurityError(
+            f"XLSX column reference exceeds maximum allowed columns ({MAX_XLSX_COLS})",
+            status_code=400,
+        )
+    col_idx = 0
+    for ch in col_letters:
+        col_idx = col_idx * 26 + (ord(ch) - ord("A") + 1)
+    col_idx -= 1
+    if col_idx < 0 or col_idx >= MAX_XLSX_COLS:
+        raise DocumentSecurityError(
+            f"XLSX column reference exceeds maximum allowed columns ({MAX_XLSX_COLS})",
+            status_code=400,
+        )
+    return col_idx
+
+
 def _read_xlsx_stdlib(raw_bytes: bytes) -> list[list[Any]]:
-    """Minimal stdlib XLSX reader fallback when openpyxl is not installed."""
-    with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+    """Hardened stdlib + defusedxml XLSX reader enforcing ZIP, XML, row, and column caps."""
+    try:
+        zf_ctx = zipfile.ZipFile(io.BytesIO(raw_bytes))
+    except (zipfile.BadZipFile, OSError) as exc:
+        logger.warning("Invalid XLSX ZIP archive: %s", exc)
+        raise DocumentSecurityError("Invalid XLSX archive", status_code=400) from exc
+
+    with zf_ctx as zf:
+        infos = zf.infolist()
+        _validate_zip_info_bounds(infos)
+        names = [info.filename for info in infos]
+        if not any(n.startswith("xl/") for n in names):
+            raise DocumentSecurityError("Archive is not a valid XLSX workbook", status_code=400)
+
+        remaining_budget = MAX_XLSX_TOTAL_UNCOMPRESSED_BYTES
         shared_strings: list[str] = []
-        if "xl/sharedStrings.xml" in zf.namelist():
-            root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
-            for si in root.iter():
-                if si.tag.endswith("}si") or si.tag == "si":
-                    parts = [t.text or "" for t in si.iter() if t.tag.endswith("}t") or t.tag == "t"]
+        if "xl/sharedStrings.xml" in names:
+            ss_bytes = _read_zip_member_limited(zf, "xl/sharedStrings.xml", remaining_budget)
+            remaining_budget -= len(ss_bytes)
+            for event, elem in _iterparse_xlsx_xml(ss_bytes):
+                if event == "end" and _local_tag(elem.tag) == "si":
+                    if len(shared_strings) >= MAX_XLSX_SHARED_STRINGS:
+                        raise DocumentSecurityError(
+                            "XLSX shared string table exceeds maximum allowed entries",
+                            status_code=400,
+                        )
+                    parts = [
+                        t.text or ""
+                        for t in elem.iter()
+                        if _local_tag(t.tag) == "t"
+                    ]
                     shared_strings.append("".join(parts))
+                    elem.clear()
 
         sheet_names = sorted(
-            n for n in zf.namelist() if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")
+            n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")
         )
         if not sheet_names:
             return []
-        sheet_root = ET.fromstring(zf.read(sheet_names[0]))
+
+        sheet_bytes = _read_zip_member_limited(zf, sheet_names[0], remaining_budget)
         rows: list[list[Any]] = []
-        for row_el in sheet_root.iter():
-            if not (row_el.tag.endswith("}row") or row_el.tag == "row"):
+        row_count = 0
+        for event, elem in _iterparse_xlsx_xml(sheet_bytes):
+            if event != "end" or _local_tag(elem.tag) != "row":
                 continue
+            row_count += 1
+            if row_count > MAX_XLSX_ROWS:
+                raise DocumentSecurityError(
+                    f"XLSX exceeds maximum allowed row count ({MAX_XLSX_ROWS})",
+                    status_code=400,
+                )
             row_vals: list[Any] = []
-            for c_el in row_el:
-                if not (c_el.tag.endswith("}c") or c_el.tag == "c"):
+            for c_el in elem:
+                if _local_tag(c_el.tag) != "c":
                     continue
-                ref = c_el.attrib.get("r", "")
-                col_letters = "".join(ch for ch in ref if ch.isalpha())
-                if col_letters:
-                    col_idx = 0
-                    for ch in col_letters.upper():
-                        col_idx = col_idx * 26 + (ord(ch) - ord("A") + 1)
-                    col_idx -= 1
-                    while len(row_vals) < col_idx:
-                        row_vals.append("")
+                col_idx = _parse_xlsx_col_index(c_el.attrib.get("r", ""))
                 c_type = c_el.attrib.get("t", "")
                 val_text = ""
                 for child in c_el:
-                    if child.tag.endswith("}v") or child.tag == "v":
+                    ctag = _local_tag(child.tag)
+                    if ctag == "v":
                         val_text = child.text or ""
-                    elif child.tag.endswith("}is") or child.tag == "is":
-                        val_text = "".join(t.text or "" for t in child.iter() if t.tag.endswith("}t") or t.tag == "t")
+                    elif ctag == "is":
+                        val_text = "".join(
+                            t.text or "" for t in child.iter() if _local_tag(t.tag) == "t"
+                        )
                 if c_type == "s" and val_text.isdigit():
                     s_idx = int(val_text)
                     val_text = shared_strings[s_idx] if s_idx < len(shared_strings) else ""
-                row_vals.append(val_text)
+                elif c_type == "b":
+                    low_b = val_text.strip().lower()
+                    if low_b in {"1", "true"}:
+                        val_text = "TRUE"
+                    elif low_b in {"0", "false"}:
+                        val_text = "FALSE"
+
+                if col_idx is not None:
+                    while len(row_vals) <= col_idx:
+                        row_vals.append("")
+                    row_vals[col_idx] = val_text
+                else:
+                    if len(row_vals) >= MAX_XLSX_COLS:
+                        raise DocumentSecurityError(
+                            f"XLSX exceeds maximum allowed columns ({MAX_XLSX_COLS})",
+                            status_code=400,
+                        )
+                    row_vals.append(val_text)
             if any(str(v).strip() for v in row_vals):
                 rows.append(row_vals)
+            elem.clear()
         return rows
 
 
 def _parse_xlsx_bytes(raw_bytes: bytes, filename: str) -> dict[str, Any]:
-    rows: list[list[Any]] = []
     try:
-        import openpyxl  # type: ignore[import-untyped]
-
-        wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True, read_only=True)
-        try:
-            ws = wb.active
-            if ws is not None:
-                for row in ws.iter_rows(values_only=True):
-                    if any(c is not None and str(c).strip() for c in row):
-                        rows.append(list(row))
-        finally:
-            wb.close()
-    except ImportError:
-        try:
-            rows = _read_xlsx_stdlib(raw_bytes)
-        except Exception as exc:
-            return {
-                "filename": filename,
-                "parseStatus": "unparseable",
-                "detectedLayout": "xlsx",
-                "lines": [],
-                "warnings": [f"Could not read XLSX ({exc}) — enter values manually."],
-            }
+        rows = _read_xlsx_stdlib(raw_bytes)
+    except DocumentSecurityError:
+        raise
     except Exception as exc:
+        logger.warning("Could not parse XLSX %s: %s", filename, exc)
         return {
             "filename": filename,
             "parseStatus": "unparseable",
             "detectedLayout": "xlsx",
             "lines": [],
-            "warnings": [f"Could not read XLSX ({exc}) — enter values manually."],
+            "warnings": ["Could not read XLSX — enter values manually."],
         }
     return _parse_tabular_rows(rows, filename, "xlsx")
 

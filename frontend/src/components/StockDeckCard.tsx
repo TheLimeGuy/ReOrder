@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Accordion, Badge, Button } from "flowbite-react";
 import { useHorizontalSwipe } from "../hooks/useHorizontalSwipe";
+import { safeHttpUrl } from "../lib/safeHttpUrl";
 import {
   buildCardDeck,
   buildCartItemFromAltMatch,
@@ -215,6 +216,7 @@ export function StockDeckCard({
     const pending = getPendingStatus?.(item.itemNo, item.itemNo);
     const canAddSlide =
       !orderState.isOutOfStockAtSupplier && item.recommendedQty > 0;
+    const safeSlideImageUrl = safeHttpUrl(item.imageUrl);
 
     return (
       <>
@@ -228,16 +230,16 @@ export function StockDeckCard({
           />
         ) : (
           <ProductImage
-            src={item.imageUrl}
+            src={safeSlideImageUrl}
             alt={item.description}
             compact={compactForFeed}
             showPlaceholder={!compactForFeed}
             onAvailabilityChange={setHasHeroImage}
             onOpenLightbox={
-              item.imageUrl
+              safeSlideImageUrl
                 ? () =>
                     onOpenLightbox({
-                      src: item.imageUrl as string,
+                      src: safeSlideImageUrl,
                       sku: item.itemNo,
                       description: item.description,
                     })
@@ -581,6 +583,8 @@ export function StockDeckCard({
     const isAltInStock = match.stockQty !== null && match.stockQty > 0;
     const canOrderAlt = isAltInStock;
     const altPending = getPendingStatus?.(parentItem.itemNo, match.sku);
+    const safeMatchImageUrl = safeHttpUrl(match.imageUrl);
+    const safeMatchUrl = safeHttpUrl(match.url);
     const diff =
       match.price !== null && parentItem.cost > 0
         ? match.price - parentItem.cost
@@ -589,19 +593,19 @@ export function StockDeckCard({
     return (
       <>
         <ProductImage
-          src={match.imageUrl}
+          src={safeMatchImageUrl}
           alt={match.description}
           compact={compactForFeed}
           showPlaceholder={!compactForFeed}
           onAvailabilityChange={setHasHeroImage}
           onOpenLightbox={
-            match.imageUrl
+            safeMatchImageUrl
               ? () =>
                   onOpenLightbox({
-                    src: match.imageUrl as string,
+                    src: safeMatchImageUrl,
                     sku: match.sku,
                     description: match.description,
-                    url: match.url,
+                    url: safeMatchUrl,
                   })
               : undefined
           }
@@ -694,11 +698,11 @@ export function StockDeckCard({
                 compactForFeed ? "line-clamp-2" : "line-clamp-2 min-h-[2.5rem]"
               }`}
             >
-              {match.url ? (
+              {safeMatchUrl ? (
                 <a
-                  href={match.url}
+                  href={safeMatchUrl}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="text-blue-600 hover:underline dark:text-blue-400"
                 >
                   {match.description} ↗

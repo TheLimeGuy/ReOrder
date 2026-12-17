@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Badge } from "flowbite-react";
 import { Link } from "react-router-dom";
+import { safeHttpUrl } from "../lib/safeHttpUrl";
 import { formatNumber, getStockBadgeColor } from "../lib/stockViewHelpers";
 import { OrderTicketItem, TicketDiscrepancy } from "../types/orders";
 import { ImageLightbox, LightboxItem } from "./ImageLightbox";
@@ -153,20 +154,23 @@ export function OrderItemsCardGrid({
               )}
             </div>
 
-            <ProductImage
-              src={item.imageUrl}
-              alt={item.description}
-              showPlaceholder
-              onOpenLightbox={
-                item.imageUrl
-                  ? () =>
-                      setLightboxItem({
-                        src: item.imageUrl as string,
-                        sku: item.sku,
-                        description: item.description,
-                      })
-                  : undefined
-              }
+            {(() => {
+              const safeImageUrl = safeHttpUrl(item.imageUrl);
+              return (
+                <ProductImage
+                  src={safeImageUrl}
+                  alt={item.description}
+                  showPlaceholder
+                  onOpenLightbox={
+                    safeImageUrl
+                      ? () =>
+                          setLightboxItem({
+                            src: safeImageUrl,
+                            sku: item.sku,
+                            description: item.description,
+                          })
+                      : undefined
+                  }
               overlays={
                 <>
                   <div className="pointer-events-none absolute left-2 top-2">
@@ -182,6 +186,8 @@ export function OrderItemsCardGrid({
                 </>
               }
             />
+              );
+            })()}
 
             <div className="flex flex-1 flex-col gap-2 p-3">
               <div className="line-clamp-2 min-h-[2.5rem] text-sm font-medium text-gray-900 dark:text-neutral-100">

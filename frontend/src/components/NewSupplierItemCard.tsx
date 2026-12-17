@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Badge, Button } from "flowbite-react";
+import { safeHttpUrl } from "../lib/safeHttpUrl";
 import {
   buildCartItemFromNewSupplierItem,
   getNewItemKey,
@@ -38,6 +39,8 @@ export function NewSupplierItemCard({
   const isOutOfStock = item.stockQty === 0;
   const pending = getPendingStatus?.(item.sku, item.sku);
   const hasHeroBand = !compactForFeed || hasHeroImage;
+  const safeImageUrl = safeHttpUrl(item.imageUrl);
+  const safeItemUrl = safeHttpUrl(item.url);
 
   return (
     <div
@@ -65,19 +68,19 @@ export function NewSupplierItemCard({
         }`}
       >
         <ProductImage
-          src={item.imageUrl}
+          src={safeImageUrl}
           alt={item.description}
           compact={compactForFeed}
           showPlaceholder={!compactForFeed}
           onAvailabilityChange={setHasHeroImage}
           onOpenLightbox={
-            item.imageUrl
+            safeImageUrl
               ? () =>
                   onOpenLightbox({
-                    src: item.imageUrl as string,
+                    src: safeImageUrl,
                     sku: item.sku,
                     description: item.description,
-                    url: item.url,
+                    url: safeItemUrl,
                   })
               : undefined
           }
@@ -160,11 +163,11 @@ export function NewSupplierItemCard({
                 compactForFeed ? "line-clamp-2" : "line-clamp-2 min-h-[2.5rem]"
               }`}
             >
-              {item.url ? (
+              {safeItemUrl ? (
                 <a
-                  href={item.url}
+                  href={safeItemUrl}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="text-blue-600 hover:underline dark:text-blue-400"
                 >
                   {item.description} ↗
@@ -220,11 +223,11 @@ export function NewSupplierItemCard({
             </div>
           </div>
 
-          {item.url && (
+          {safeItemUrl && (
             <a
-              href={item.url}
+              href={safeItemUrl}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-1 self-start text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
             >
               <span>View on {item.supplierName}</span>

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import io
+import socket
 from pathlib import Path
-from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -245,7 +246,19 @@ def test_csv_upload_url_persistence_and_local_sync(
         headers={"content-type": "text/csv; charset=utf-8"},
         request=httpx.Request("GET", "https://example.com/export?supplier=acme"),
     )
-    monkeypatch.setattr(httpx.AsyncClient, "get", AsyncMock(return_value=mock_resp))
+
+    @asynccontextmanager
+    async def _mock_stream(self, method, url, **kwargs):
+        yield mock_resp
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))
+        ],
+    )
+    monkeypatch.setattr(httpx.AsyncClient, "stream", _mock_stream)
 
     url_res = client.post(
         "/api/xml/url",

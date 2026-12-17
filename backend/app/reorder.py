@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from app.description_matcher import assign_similarity_groups, load_dictionary
+from app.security import sanitize_csv_cell
 
 _PERIOD_COL_RE = re.compile(r"^PERIOD\s+(\d+)$", re.IGNORECASE)
 
@@ -331,7 +332,7 @@ def export_reorder_csv(items: list[dict[str, Any]]) -> str:
             continue
         rows.append(
             {
-                "Item Number": str(item.get("itemNo", "") or ""),
+                "Item Number": sanitize_csv_cell(str(item.get("itemNo", "") or "")),
                 "Quantity": qty,
                 "Unit Price": _resolve_unit_price(item),
             }
