@@ -8,6 +8,7 @@ import {
   Modal,
   TextInput,
 } from "flowbite-react";
+import { apiFetch } from "../lib/apiClient";
 import { extractApiError } from "../lib/apiError";
 import { XmlFeedSummary } from "../types/stock";
 import { ConfirmDatasetResetModal } from "./ConfirmDatasetResetModal";
@@ -132,7 +133,7 @@ export function ImportSupplierProductsModal({
         if (supplierName.trim()) {
           params.set("supplier_name", supplierName.trim());
         }
-        const res = await fetch(
+        const res = await apiFetch(
           `/api/xml/upload${params.toString() ? `?${params.toString()}` : ""}`,
           { method: "POST", body: formData }
         );
@@ -145,7 +146,7 @@ export function ImportSupplierProductsModal({
           setNotice(formatSavedFilesNotice(json.savedFiles));
         }
       } else if (pendingAction.type === "url") {
-        const res = await fetch("/api/xml/url", {
+        const res = await apiFetch("/api/xml/url", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -163,7 +164,7 @@ export function ImportSupplierProductsModal({
           setNotice(formatSavedFilesNotice(json.savedFiles));
         }
       } else if (pendingAction.type === "remove") {
-        const res = await fetch(
+        const res = await apiFetch(
           `/api/xml/${encodeURIComponent(pendingAction.feedId)}`,
           { method: "DELETE" }
         );

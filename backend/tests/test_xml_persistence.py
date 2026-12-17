@@ -12,6 +12,7 @@ import app.main as main_module
 from app.main import app
 from app.session_store import session_store
 from app.xml_feeds import XmlFeedRegistry, xml_registry
+from tests.auth_helpers import make_authenticated_client
 
 
 def _syntech_xml(sku: str, name: str, qty: int = 5) -> bytes:
@@ -55,7 +56,7 @@ def _isolated_xml_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def test_upload_writes_local_file_and_survives_reload(tmp_path: Path) -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
     res = client.post(
         "/api/xml/upload",
         files={"files": ("Syntech_Feed.xml", _syntech_xml("SYN-1", "Syntech Widget"), "application/xml")},
@@ -92,7 +93,7 @@ def test_upload_overwrites_matching_supplier_and_clears_stale_nonlocal(tmp_path:
     xml_registry.add_bytes(_syntech_xml("STALE-1", "Stale Upload"), "stale_syntech.xml", source="upload")
     assert any(fid.startswith("upload:") for fid in xml_registry._feeds)
 
-    client = TestClient(app)
+    client = make_authenticated_client()
     # Upload with a different filename but same detected supplier ("Syntech")
     res = client.post(
         "/api/xml/upload",
@@ -121,7 +122,7 @@ def test_upload_sanitizes_path_traversal_and_rejects_invalid_xml(tmp_path: Path)
     existing.write_bytes(_pinnacle_xml("PIN-OLD", "Old Pinnacle"))
     xml_registry.sync_local_directory(tmp_path)
 
-    client = TestClient(app)
+    client = make_authenticated_client()
     # Invalid XML must fail with 400 and not overwrite existing file
     bad_res = client.post(
         "/api/xml/upload",
@@ -171,7 +172,7 @@ def test_url_import_writes_local_overwrites_and_survives_reload(
     )
     monkeypatch.setattr(httpx.AsyncClient, "stream", _mock_stream)
 
-    client = TestClient(app)
+    client = make_authenticated_client()
     res = client.post(
         "/api/xml/url",
         json={"url": "https://example.com/feeds/syntech.xml?token=abc"},

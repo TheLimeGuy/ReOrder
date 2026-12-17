@@ -29,6 +29,9 @@ describe("App error handling, routing, abort guards, and double-click protection
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/auth/me") {
+        return jsonResponse({ id: 1, username: "staff", isAdmin: true });
+      }
       if (url.startsWith("/api/default")) {
         defaultCalls += 1;
         if (defaultCalls === 1) {
@@ -81,6 +84,9 @@ describe("App error handling, routing, abort guards, and double-click protection
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/auth/me") {
+        return jsonResponse({ id: 1, username: "staff", isAdmin: true });
+      }
       if (url.startsWith("/api/default")) {
         defaultCalls += 1;
         return jsonResponse(
@@ -129,6 +135,11 @@ describe("App error handling, routing, abort guards, and double-click protection
 
     vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
       const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/auth/me") {
+        return Promise.resolve(
+          jsonResponse({ id: 1, username: "staff", isAdmin: true })
+        );
+      }
       if (url.startsWith("/api/default")) {
         signals.push(init?.signal);
         callIdx += 1;
@@ -166,7 +177,7 @@ describe("App error handling, routing, abort guards, and double-click protection
     );
 
     // Open drawer and change Stock Cover Threshold before first request finishes
-    await user.click(screen.getByRole("button", { name: /Open menu/i }));
+    await user.click(await screen.findByRole("button", { name: /Open menu/i }));
     const coverSelect = await screen.findByLabelText("Stock Cover Threshold");
     await user.selectOptions(coverSelect, "0.5");
 
@@ -194,6 +205,11 @@ describe("App error handling, routing, abort guards, and double-click protection
 
     vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
       const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/auth/me") {
+        return Promise.resolve(
+          jsonResponse({ id: 1, username: "staff", isAdmin: true })
+        );
+      }
       if (url.startsWith("/api/default")) {
         return Promise.resolve(jsonResponse(makeAnalyzeResponse()));
       }
@@ -245,6 +261,9 @@ describe("App error handling, routing, abort guards, and double-click protection
   it("renders a 404 route for unknown paths", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/auth/me") {
+        return jsonResponse({ id: 1, username: "staff", isAdmin: true });
+      }
       if (url.startsWith("/api/default")) {
         return jsonResponse(makeAnalyzeResponse());
       }

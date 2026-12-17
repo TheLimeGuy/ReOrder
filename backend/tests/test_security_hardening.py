@@ -23,6 +23,7 @@ from app.reorder import export_reorder_csv, export_reorder_zip
 from app.security import DocumentSecurityError, fetch_public_url_bytes, sanitize_csv_cell
 from app.session_store import DEVICE_COOKIE_NAME, session_store
 from app.xml_feeds import XmlFeedRegistry, parse_xml_feed, xml_registry
+from tests.auth_helpers import make_authenticated_client
 
 
 def _syntech_xml(sku: str, name: str, *, url: str = "", image: str = "") -> bytes:
@@ -161,7 +162,7 @@ def _isolated_security_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     ],
 )
 def test_ssrf_blocks_disallowed_urls_and_schemes(blocked_url: str) -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
     res = client.post("/api/xml/url", json={"url": blocked_url})
     assert res.status_code == 400
     detail = res.json()["detail"].lower()
@@ -191,7 +192,7 @@ def test_ssrf_blocks_redirect_to_loopback_and_excessive_redirects(
 
     monkeypatch.setattr(httpx.AsyncClient, "stream", mock_stream_redirect_loopback)
 
-    client = TestClient(app)
+    client = make_authenticated_client()
     res = client.post("/api/xml/url", json={"url": "https://public.example.test/feed.xml"})
     assert res.status_code == 400
 
@@ -231,7 +232,7 @@ def test_ssrf_aborts_responses_exceeding_byte_cap(monkeypatch: pytest.MonkeyPatc
         )
 
     monkeypatch.setattr(httpx.AsyncClient, "stream", mock_stream_large)
-    client = TestClient(app)
+    client = make_authenticated_client()
     res = client.post("/api/xml/url", json={"url": "https://public.example.test/huge.xml"})
     assert res.status_code == 413
 
@@ -267,7 +268,7 @@ async def test_reusable_fetch_helper_supports_mock_transport(
 
 
 def test_document_upload_rejects_html_svg_and_spoofed_magic_bytes() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
     ticket = _create_po_ticket(client)
     tid = ticket["id"]
 
@@ -301,7 +302,7 @@ def test_document_upload_rejects_html_svg_and_spoofed_magic_bytes() -> None:
 
 
 def test_document_download_headers_safe_types_and_content_disposition_sanitization() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
     ticket = _create_po_ticket(client)
     tid = ticket["id"]
 
@@ -417,7 +418,7 @@ def test_supplier_url_xss_stripped_in_xml_csv_and_cart() -> None:
     assert csv_items[1]["url"] == "https://supplier.example.com/item"
     assert csv_items[1]["imageUrl"] == "https://supplier.example.com/img.png"
 
-    client = TestClient(app)
+    client = make_authenticated_client()
     res = client.post(
         "/api/cart/items",
         json={
@@ -501,7 +502,7 @@ def test_xlsx_stdlib_handles_valid_types_and_rejects_oom_bombs(
     assert big_exc.value.status_code == 413
 
     # Full XLSX upload flow (parse-preview AND documents upload) rejects ZZZZZZ1 & oversized ZipInfo cleanly
-    client = TestClient(app)
+    client = make_authenticated_client()
     ticket = _create_po_ticket(client)
     tid = ticket["id"]
     xlsx_mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -547,7 +548,7 @@ async def test_read_upload_limited_and_upload_endpoints_return_413(
         await read_upload_limited(f, max_bytes=1024, chunk_size=512)
     assert exc_info.value.status_code == 413
 
-    client = TestClient(app)
+    client = make_authenticated_client()
     ticket = _create_po_ticket(client)
     tid = ticket["id"]
 
@@ -589,7 +590,7 @@ def test_pdf_exceeding_page_cap_rejected_cleanly(monkeypatch: pytest.MonkeyPatch
         parse_document_lines(four_page_pdf, "many_pages.pdf", "application/pdf")
     assert exc_info.value.status_code == 400
 
-    client = TestClient(app)
+    client = make_authenticated_client()
     ticket = _create_po_ticket(client)
     tid = ticket["id"]
     res = client.post(
@@ -606,7 +607,7 @@ def test_pdf_exceeding_page_cap_rejected_cleanly(monkeypatch: pytest.MonkeyPatch
 
 
 def test_xml_rejects_doctype_entity_and_excessive_nesting() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     dtd_payload = b'<?xml version="1.0"?><!DOCTYPE foo><syntechstock/>'
     res_dtd = client.post(
@@ -781,7 +782,7 @@ def test_path_containment_and_symlinks(tmp_path: Path, monkeypatch: pytest.Monke
         reg.remove_feed("local:../../outside secret.xml", directory=feeds_dir)
     assert outside_xml.exists()
 
-    client = TestClient(app)
+    client = make_authenticated_client()
     del_trav = client.delete("/api/xml/local:..%2f..%2foutside%20secret.xml")
     assert del_trav.status_code == 400
     assert outside_xml.exists()
@@ -857,7 +858,7 @@ def test_security_headers_httponly_cookie_and_cors(
     monkeypatch.setenv("SERVE_FRONTEND", "true")
     monkeypatch.setenv("FRONTEND_DIST_DIR", str(dist_dir))
 
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     sess = client.get("/api/session")
     assert sess.status_code == 200

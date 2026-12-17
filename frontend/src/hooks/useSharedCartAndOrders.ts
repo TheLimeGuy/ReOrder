@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { apiFetch } from "../lib/apiClient";
 import { extractApiError } from "../lib/apiError";
 import {
   AddToCartItemInput,
@@ -71,7 +72,7 @@ export async function downloadBlobEndpoint(
   url: string,
   fallbackName: string
 ): Promise<void> {
-  const res = await fetch(url, { credentials: "same-origin" });
+  const res = await apiFetch(url);
   if (!res.ok) {
     throw await extractApiError(res, `Download failed (${res.status})`);
   }
@@ -113,7 +114,7 @@ export function useSharedCartAndOrders() {
   const refreshCart = useCallback(async () => {
     setCartLoading(true);
     try {
-      const res = await fetch("/api/cart", { credentials: "same-origin" });
+      const res = await apiFetch("/api/cart");
       if (!res.ok) {
         throw await extractApiError(res, `Failed to load cart (${res.status})`);
       }
@@ -132,7 +133,7 @@ export function useSharedCartAndOrders() {
   const refreshOrders = useCallback(async () => {
     setOrdersLoading(true);
     try {
-      const res = await fetch("/api/orders", { credentials: "same-origin" });
+      const res = await apiFetch("/api/orders");
       if (!res.ok) {
         throw await extractApiError(res, `Failed to load orders (${res.status})`);
       }
@@ -229,9 +230,8 @@ export function useSharedCartAndOrders() {
       addInFlightRef.current = true;
       setBusy(true);
       try {
-        const res = await fetch("/api/cart/items", {
+        const res = await apiFetch("/api/cart/items", {
           method: "POST",
-          credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ items, confirmation: confirmation ?? null }),
         });
@@ -264,9 +264,8 @@ export function useSharedCartAndOrders() {
     clearUndoTimer();
     setUndoState(null);
     try {
-      const res = await fetch("/api/cart/undo", {
+      const res = await apiFetch("/api/cart/undo", {
         method: "POST",
-        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ deltas: prevUndo.deltas }),
       });
@@ -292,9 +291,8 @@ export function useSharedCartAndOrders() {
   }, [clearUndoTimer]);
 
   const updateCartQty = useCallback(async (itemId: number, orderedQty: number) => {
-    const res = await fetch(`/api/cart/items/${itemId}`, {
+    const res = await apiFetch(`/api/cart/items/${itemId}`, {
       method: "PATCH",
-      credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ orderedQty }),
     });
@@ -307,9 +305,8 @@ export function useSharedCartAndOrders() {
   }, []);
 
   const removeCartItem = useCallback(async (itemId: number) => {
-    const res = await fetch(`/api/cart/items/${itemId}`, {
+    const res = await apiFetch(`/api/cart/items/${itemId}`, {
       method: "DELETE",
-      credentials: "same-origin",
     });
     if (!res.ok) {
       throw await extractApiError(res, "Failed to remove cart item");
@@ -320,9 +317,8 @@ export function useSharedCartAndOrders() {
   }, []);
 
   const clearCart = useCallback(async () => {
-    const res = await fetch("/api/cart/clear", {
+    const res = await apiFetch("/api/cart/clear", {
       method: "POST",
-      credentials: "same-origin",
     });
     if (!res.ok) {
       throw await extractApiError(res, "Failed to clear cart");
@@ -336,11 +332,10 @@ export function useSharedCartAndOrders() {
     async (supplierKey: string): Promise<OrderTicket> => {
       setBusy(true);
       try {
-        const res = await fetch(
+        const res = await apiFetch(
           `/api/cart/checkout/${encodeURIComponent(supplierKey)}`,
           {
             method: "POST",
-            credentials: "same-origin",
           }
         );
         if (!res.ok) {
@@ -365,11 +360,10 @@ export function useSharedCartAndOrders() {
     async (supplierKey: string, ticketId: number): Promise<AddToOrderResponse> => {
       setBusy(true);
       try {
-        const res = await fetch(
+        const res = await apiFetch(
           `/api/cart/add-to-order/${encodeURIComponent(supplierKey)}/${ticketId}`,
           {
             method: "POST",
-            credentials: "same-origin",
           }
         );
         if (!res.ok) {
@@ -453,9 +447,8 @@ export function useSharedCartAndOrders() {
         form.append("unexpected_lines_json", JSON.stringify(params.unexpectedLines));
       }
 
-      const res = await fetch(`/api/orders/${ticketId}/documents`, {
+      const res = await apiFetch(`/api/orders/${ticketId}/documents`, {
         method: "POST",
-        credentials: "same-origin",
         body: form,
       });
       if (!res.ok) {
@@ -470,9 +463,8 @@ export function useSharedCartAndOrders() {
 
   const cancelTicket = useCallback(
     async (ticketId: number, reason?: string): Promise<OrderTicket> => {
-      const res = await fetch(`/api/orders/${ticketId}/cancel`, {
+      const res = await apiFetch(`/api/orders/${ticketId}/cancel`, {
         method: "POST",
-        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reason: reason ?? null }),
       });
@@ -488,9 +480,8 @@ export function useSharedCartAndOrders() {
 
   const deleteTicket = useCallback(
     async (ticketId: number): Promise<void> => {
-      const res = await fetch(`/api/orders/${ticketId}`, {
+      const res = await apiFetch(`/api/orders/${ticketId}`, {
         method: "DELETE",
-        credentials: "same-origin",
       });
       if (!res.ok) {
         throw await extractApiError(res, "Failed to delete cancelled ticket");
@@ -502,9 +493,8 @@ export function useSharedCartAndOrders() {
 
   const resolveActionTicket = useCallback(
     async (ticketId: number, note?: string): Promise<OrderTicket> => {
-      const res = await fetch(`/api/orders/${ticketId}/resolve`, {
+      const res = await apiFetch(`/api/orders/${ticketId}/resolve`, {
         method: "POST",
-        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ note: note ?? null }),
       });
@@ -520,9 +510,8 @@ export function useSharedCartAndOrders() {
 
   const readdShortfallToCart = useCallback(
     async (ticketId: number): Promise<void> => {
-      const res = await fetch(`/api/orders/${ticketId}/readd-to-cart`, {
+      const res = await apiFetch(`/api/orders/${ticketId}/readd-to-cart`, {
         method: "POST",
-        credentials: "same-origin",
       });
       if (!res.ok) {
         throw await extractApiError(res, "Failed to re-add shortfall to cart");
@@ -544,9 +533,8 @@ export function useSharedCartAndOrders() {
         note?: string;
       }
     ): Promise<OrderTicket> => {
-      const res = await fetch(`/api/orders/${ticketId}/discrepancies/acknowledge`, {
+      const res = await apiFetch(`/api/orders/${ticketId}/discrepancies/acknowledge`, {
         method: "POST",
-        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(params),
       });
@@ -569,9 +557,8 @@ export function useSharedCartAndOrders() {
         note?: string;
       }
     ): Promise<OrderTicket> => {
-      const res = await fetch(`/api/orders/${ticketId}/discrepancies/escalate`, {
+      const res = await apiFetch(`/api/orders/${ticketId}/discrepancies/escalate`, {
         method: "POST",
-        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(params ?? {}),
       });
@@ -590,9 +577,8 @@ export function useSharedCartAndOrders() {
 
   const rescanTicketDocuments = useCallback(
     async (ticketId: number): Promise<OrderTicket> => {
-      const res = await fetch(`/api/orders/${ticketId}/documents/rescan`, {
+      const res = await apiFetch(`/api/orders/${ticketId}/documents/rescan`, {
         method: "POST",
-        credentials: "same-origin",
       });
       if (!res.ok) {
         throw await extractApiError(res, "Failed to re-scan documents");

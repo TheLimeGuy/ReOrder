@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Flowbite, Spinner } from "flowbite-react";
-import { Link, Route, Routes, useLocation } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AppHeader } from "./components/AppHeader";
 import type { DoubleOrderPreviewItem } from "./components/DoubleOrderConfirmModal";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -12,11 +12,14 @@ import {
   StockTable,
 } from "./components/StockTable";
 import { UndoToast } from "./components/UndoToast";
+import { AuthProvider, AuthUser, useAuth } from "./hooks/useAuth";
 import { useDeviceSession } from "./hooks/useDeviceSession";
 import { useSharedCartAndOrders } from "./hooks/useSharedCartAndOrders";
 import { useTheme } from "./hooks/useTheme";
 import { useViewMode } from "./hooks/useViewMode";
+import { apiFetch } from "./lib/apiClient";
 import { ApiError, extractApiError } from "./lib/apiError";
+import { LoginPage } from "./pages/LoginPage";
 import { parseDate } from "./lib/dateUtils";
 import { fuzzyMatchScore, prepareSearchQuery } from "./lib/fuzzySearch";
 import {
@@ -125,9 +128,50 @@ function loadHidePendingSetting(): boolean {
   }
 }
 
-export default function App() {
+function getSafeLoginRedirect(state: unknown): string {
+  if (!state || typeof state !== "object" || !("from" in state)) {
+    return "/";
+  }
+  const raw = (state as { from?: unknown }).from;
+  if (
+    typeof raw === "string" &&
+    raw.startsWith("/") &&
+    !raw.startsWith("//") &&
+    !raw.startsWith("/login")
+  ) {
+    return raw;
+  }
+  return "/";
+}
+
+function AuthLoadingScreen() {
+  return (
+    <div
+      role="status"
+      aria-label="Checking authentication"
+      className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-black"
+    >
+      <Spinner size="xl" />
+    </div>
+  );
+}
+
+interface AuthenticatedWorkspaceProps {
+  user: AuthUser;
+  onLogout: () => void;
+  loggingOut: boolean;
+  isDark: boolean;
+  onToggleTheme: () => void;
+}
+
+function AuthenticatedWorkspace({
+  user,
+  onLogout,
+  loggingOut,
+  isDark,
+  onToggleTheme,
+}: AuthenticatedWorkspaceProps) {
   const location = useLocation();
-  const { isDark, toggleTheme } = useTheme();
   const { viewMode, setViewMode, isMobile } = useViewMode();
   const stockFileInputRef = useRef<HTMLInputElement>(null);
   const [data, setData] = useState<AnalyzeResponse | null>(null);
@@ -240,8 +284,7 @@ export default function App() {
           cover_months: String(cover),
         });
 
-        const response = await fetch(`/api/default?${params.toString()}`, {
-          credentials: "same-origin",
+        const response = await apiFetch(`/api/default?${params.toString()}`, {
           signal: controller.signal,
         });
 
@@ -340,6 +383,7 @@ export default function App() {
     acknowledgeLocalReset,
     reportPosition,
   } = useDeviceSession({
+    enabled: Boolean(user),
     onRemoteDatasetReset: handleRemoteDatasetReset,
     onCartUpdated: () => void refreshCart(),
     onOrdersUpdated: () => {
@@ -411,8 +455,7 @@ export default function App() {
           params.append("suppliers", sup);
         }
       }
-      fetch(`/api/xml/search?${params.toString()}`, {
-        credentials: "same-origin",
+      apiFetch(`/api/xml/search?${params.toString()}`, {
         signal: controller.signal,
       })
         .then(async (res) => {
@@ -883,9 +926,8 @@ export default function App() {
       });
       const formData = new FormData();
       formData.append("file", pendingStockFile);
-      const response = await fetch(`/api/analyze?${params.toString()}`, {
+      const response = await apiFetch(`/api/analyze?${params.toString()}`, {
         method: "POST",
-        credentials: "same-origin",
         body: formData,
       });
       if (!response.ok) {
@@ -919,7 +961,7 @@ export default function App() {
     setSplitBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/grouping/never-group", {
+      const res = await apiFetch("/api/grouping/never-group", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ itemNo, otherItemNos }),
@@ -1015,7 +1057,6 @@ export default function App() {
   }, [isMobileFeedLayout]);
 
   return (
-    <Flowbite theme={{ theme: amoledTheme }}>
       <div
         className={
           isMobileFeedLayout
@@ -1074,8 +1115,11 @@ export default function App() {
           activeOrderCount={activeOrderCount}
           actionRequiredCount={actionRequiredCount}
           isDark={isDark}
-          onToggleTheme={toggleTheme}
+          onToggleTheme={onToggleTheme}
           sseStatus={sseStatus}
+          username={user.username}
+          onLogout={onLogout}
+          loggingOut={loggingOut}
         />
 
         <OptionsDrawer
@@ -1139,7 +1183,7 @@ export default function App() {
           actionRequiredCount={actionRequiredCount}
           loading={loading}
           isDark={isDark}
-          onToggleTheme={toggleTheme}
+          onToggleTheme={onToggleTheme}
         />
 
       {resetNotice && (
@@ -1591,6 +1635,61 @@ export default function App() {
         </button>
       )}
       </div>
+  );
+}
+
+function AppRoutes() {
+  const { user, loading, loggingOut, logout } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
+  const location = useLocation();
+
+  return (
+    <Routes>
+      <Route
+        path="/login"
+        element={
+          loading ? (
+            <AuthLoadingScreen />
+          ) : user ? (
+            <Navigate to={getSafeLoginRedirect(location.state)} replace />
+          ) : (
+            <LoginPage />
+          )
+        }
+      />
+      {/* Unguarded public route seam reserved for future #84 (/pricing) */}
+      <Route
+        path="*"
+        element={
+          loading ? (
+            <AuthLoadingScreen />
+          ) : !user ? (
+            <Navigate
+              to="/login"
+              replace
+              state={{ from: `${location.pathname}${location.search}` }}
+            />
+          ) : (
+            <AuthenticatedWorkspace
+              user={user}
+              onLogout={() => void logout()}
+              loggingOut={loggingOut}
+              isDark={isDark}
+              onToggleTheme={toggleTheme}
+            />
+          )
+        }
+      />
+    </Routes>
+  );
+}
+
+export default function App() {
+  return (
+    <Flowbite theme={{ theme: amoledTheme }}>
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
     </Flowbite>
   );
 }

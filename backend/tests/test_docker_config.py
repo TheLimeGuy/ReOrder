@@ -12,6 +12,7 @@ from app.db import configure_database
 from app.main import app
 from app.session_store import DeviceSessionStore, session_store
 from app.xml_feeds import XmlFeedRegistry, xml_registry
+from tests.auth_helpers import make_authenticated_client
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -128,7 +129,7 @@ def test_device_state_and_uploaded_stock_persist_across_restart(
         session_store.devices.clear()
         session_store.clear_active_stock()
 
-        client = TestClient(app)
+        client = make_authenticated_client()
         # Fresh container with no STOCKLEVELINFO.TXT returns 404
         assert client.get("/api/default?include_xml=false").status_code == 404
 

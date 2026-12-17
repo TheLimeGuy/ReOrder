@@ -993,6 +993,7 @@ def test_search_unmatched_supplier_items_excludes_catalog_and_keeps_alternatives
 def test_xml_search_endpoint_returns_unmatched_items(monkeypatch, tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
     from app import main as main_module
+    from tests.auth_helpers import make_authenticated_client
     from app.session_store import session_store
     from app.xml_feeds import LoadedXmlFeed, xml_registry
 
@@ -1049,7 +1050,7 @@ def test_xml_search_endpoint_returns_unmatched_items(monkeypatch, tmp_path: Path
         ),
     )
     try:
-        client = TestClient(main_module.app)
+        client = make_authenticated_client()
         # Existing item even with needsOrder=False is excluded
         r_exist = client.get("/api/xml/search", params={"q": "EXIST-1"})
         assert r_exist.status_code == 200
@@ -1075,6 +1076,7 @@ def test_xml_search_endpoint_returns_unmatched_items(monkeypatch, tmp_path: Path
 def test_xml_search_sort_by_cost_asc_and_desc(monkeypatch, tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
     from app import main as main_module
+    from tests.auth_helpers import make_authenticated_client
     from app.session_store import session_store
     from app.xml_feeds import LoadedXmlFeed, xml_registry
 
@@ -1159,7 +1161,7 @@ def test_xml_search_sort_by_cost_asc_and_desc(monkeypatch, tmp_path: Path) -> No
         ),
     )
     try:
-        client = TestClient(main_module.app)
+        client = make_authenticated_client()
 
         r_asc = client.get(
             "/api/xml/search",
@@ -1305,6 +1307,7 @@ def test_search_unmatched_supplier_items_in_stock_only() -> None:
 def test_xml_search_endpoint_in_stock_only(monkeypatch, tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
     from app import main as main_module
+    from tests.auth_helpers import make_authenticated_client
     from app.session_store import session_store
     from app.xml_feeds import LoadedXmlFeed, xml_registry
 
@@ -1375,7 +1378,7 @@ def test_xml_search_endpoint_in_stock_only(monkeypatch, tmp_path: Path) -> None:
         ),
     )
     try:
-        client = TestClient(main_module.app)
+        client = make_authenticated_client()
 
         r_all = client.get("/api/xml/search", params={"q": "Acme Router", "in_stock_only": "false"})
         assert r_all.status_code == 200
