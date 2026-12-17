@@ -21,8 +21,28 @@ A tool that uses the history of sold items to calculate how many items should be
    npm install
    ```
 3. **Data & Database:**
-   - The SQLite database (`backend/data/reorder.db`, overridable via `DATABASE_URL`) is created automatically on startup.
-   - `STOCKLEVELINFO.TXT`, supplier `*.xml` feeds, and distributor `*.csv` stocklists are gitignored; place supplier feeds in `backend/data/feeds/` (and `STOCKLEVELINFO.TXT` in the repository root) or upload them through the UI.
+   - All writable runtime state is stored in `backend/data/` (gitignored):
+     - `backend/data/reorder.db`: SQLite database (overridable via `DATABASE_URL`), created automatically on startup.
+     - `backend/data/feeds/`: local and UI-uploaded/fetched supplier feeds (`*.xml`, `*.csv`, `*.tsv`) scanned automatically (`FEEDS_DIR`).
+     - `backend/data/active_stock.bin` & `backend/data/device_state.json`: UI-uploaded stock file bytes and persisted `activeStockName` / device positions / `datasetEpoch`.
+     - `backend/data/documents/`, `backend/data/dictionary_overrides.json`, `backend/data/stock_import_defaults.json`: uploaded order documents, manual grouping overrides, and Fincon stock-import defaults.
+   - Place `STOCKLEVELINFO.TXT` in the repository root (default fallback) and supplier feeds in `backend/data/feeds/`, or upload both through the UI.
+
+> **Upgrading from Older Checkouts (Feed Migration):** Local `*.xml` and `*.csv` files in the repository root are **no longer scanned** and are ignored. Move or copy existing supplier feeds into `backend/data/feeds/` while keeping `STOCKLEVELINFO.TXT` in the repository root:
+> ```bash
+> mkdir -p backend/data/feeds
+> for f in *.xml *.csv; do [ -e "$f" ] && mv "$f" backend/data/feeds/; done
+> ```
+
+> **`active_stock.bin` Precedence & Reverting to `STOCKLEVELINFO.TXT`:** Uploading a stock file via the UI (`POST /api/analyze`)—or running non-isolated backend tests—creates `backend/data/active_stock.bin` and sets `"activeStockName"` in `backend/data/device_state.json`. When both exist, **`backend/data/active_stock.bin` takes precedence over `STOCKLEVELINFO.TXT`** in the repository root (so replacing `STOCKLEVELINFO.TXT` on disk has no effect while `active_stock.bin` is active). To revert to `STOCKLEVELINFO.TXT`:
+> 1. Stop the backend server (the running process caches the active stock bytes in memory).
+> 2. Delete `backend/data/active_stock.bin` (and optionally clear `"activeStockName"` in or remove `backend/data/device_state.json` if you also want to reset saved device positions):
+>    ```bash
+>    rm -f backend/data/active_stock.bin
+>    ```
+> 3. Restart the backend so `GET /api/default` falls back to `STOCKLEVELINFO.TXT` in the repository root (or upload a new stock file via the UI at any time to replace `active_stock.bin`).
+
+> **Data Directory Across Deployment Modes (#93, #102):** Local source checkouts and standalone `SERVE_FRONTEND=true` archives use `backend/data/`, Docker Compose persists that same directory in the `backend_data` volume (`/app/backend/data`), and the planned public-release documentation overhaul (#93) and zero-prerequisite desktop installer (#102) follow this same self-contained data-directory model (relocating writable state to an OS user-data directory for packaged desktop builds while keeping read-only app assets separate).
 
 ### Starting the app
 
@@ -70,6 +90,8 @@ To allow other devices on your local network to access the app, pass `--host` to
 
 The backend can remain bound to `127.0.0.1:8000` because Vite proxies `/api` requests server-side to it.
 
+- **Where LAN data is read from & saved:** All LAN devices share the host backend's files—local supplier feeds (`*.xml`, `*.csv`, `*.tsv`) are read from `backend/data/feeds/` (files in the repository root are ignored), and the catalog is read from `STOCKLEVELINFO.TXT` in the repository root unless overridden by `backend/data/active_stock.bin` (with `"activeStockName"` in `backend/data/device_state.json`). Files uploaded from any LAN browser save directly to `backend/data/feeds/` and `backend/data/active_stock.bin` on the host and sync to connected clients via `/api/events` SSE. If any client calls the backend API directly cross-origin (outside Vite's `/api` proxy), add that client's origin to `CORS_ORIGINS`.
+
 ---
 
 ## Running with Docker Compose (Recommended for Production / LAN)
@@ -94,7 +116,7 @@ ReOrder ships with hardened, non-root multi-stage images for the FastAPI backend
    docker compose ps
    curl -f http://localhost:8080/api/health
    ```
-   Open `http://localhost:8080/` (or `http://<LAN-IP>:8080/` from other devices on your network).
+   Open `http://localhost:8080/` (or `http://<LAN-IP>:8080/` from other devices on your network—make sure `http://<LAN-IP>:8080` matching your `FRONTEND_PORT` is listed in `CORS_ORIGINS` in `.env` and apply env changes with `docker compose up -d`). Then upload or seed your stock file and supplier feeds as described below.
 
 ### Lightweight SQLite Mode (Single-Host LAN)
 
@@ -102,6 +124,31 @@ To run without the PostgreSQL container and store the SQLite database inside the
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.sqlite.yml up -d --build
 ```
+
+### Seeding Local Stock & Supplier Feeds
+
+Because `.dockerignore` excludes `STOCKLEVELINFO.TXT`, `*.xml`, `*.csv`, and `backend/data/`, a fresh Docker Compose stack starts with no stock file (`GET /api/default` returns HTTP 404) and no supplier feeds. Populate the `backend_data` volume (`/app/backend/data`) using either approach:
+
+- **Option 1 — Upload via the UI (recommended):**
+  Open `http://localhost:8080/` (or `http://<LAN-IP>:8080/`) and upload `STOCKLEVELINFO.TXT` (persisted to `/app/backend/data/active_stock.bin` and `/app/backend/data/device_state.json`) and your `*.xml` / `*.csv` / `*.tsv` supplier feeds (persisted to `/app/backend/data/feeds/`).
+
+- **Option 2 — Seed existing local files into `backend_data` via CLI (`docker compose cp`):**
+  - **Supplier feeds (`*.xml`, `*.csv`, `*.tsv`):** Copy feeds from `backend/data/feeds/` into `/app/backend/data/feeds/` inside the running `backend` container (automatically detected on the next request; `chown` ensures readability by the non-root `appuser`):
+    ```bash
+    for f in backend/data/feeds/*.xml backend/data/feeds/*.csv backend/data/feeds/*.tsv; do
+      [ -e "$f" ] && docker compose cp "$f" backend:/app/backend/data/feeds/
+    done
+    docker compose exec -u 0 backend chown -R appuser:appuser /app/backend/data/feeds
+    ```
+  - **`STOCKLEVELINFO.TXT` / `active_stock.bin`:** Upload `STOCKLEVELINFO.TXT` through the UI so it persists inside `backend_data` as `/app/backend/data/active_stock.bin`, **or** migrate an existing local `backend/data/active_stock.bin` + `backend/data/device_state.json` pair and restart `backend`:
+    ```bash
+    docker compose cp backend/data/active_stock.bin backend:/app/backend/data/active_stock.bin
+    docker compose cp backend/data/device_state.json backend:/app/backend/data/device_state.json
+    docker compose exec -u 0 backend chown appuser:appuser /app/backend/data/active_stock.bin /app/backend/data/device_state.json
+    docker compose restart backend
+    ```
+    (Alternatively, bind-mount `./STOCKLEVELINFO.TXT:/app/STOCKLEVELINFO.TXT:ro` on the `backend` service in a Compose override if you want a host `STOCKLEVELINFO.TXT` fallback when `active_stock.bin` is absent. To clear an uploaded `active_stock.bin` inside Docker and revert to a mounted `/app/STOCKLEVELINFO.TXT`, run `docker compose exec backend rm -f /app/backend/data/active_stock.bin && docker compose restart backend`.)
+  - **Cross-origin / LAN access:** Add `http://<LAN-IP>:8080` (matching `FRONTEND_PORT`) to `CORS_ORIGINS` in `.env` and run `docker compose up -d` so browser requests from LAN devices are permitted.
 
 ### Stopping & Inspecting Services
 
@@ -175,6 +222,7 @@ Prebuilt release archives (`reorder-vX.Y.Z.tar.gz` / `.zip`), checksums (`SHA256
    SERVE_FRONTEND=true .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
    ```
    Open `http://127.0.0.1:8000/` (or `http://<LAN-IP>:8000/` from another device on the LAN). FastAPI serves `/api/*` first and falls back to `frontend/dist/index.html` for client routes. Set `FRONTEND_DIST_DIR` if `frontend/dist` is located elsewhere, and stop the server with `Ctrl+C` (or `SIGTERM`).
+4. Data paths match local source runs: place supplier feeds in `backend/data/feeds/` and `STOCKLEVELINFO.TXT` in the extracted archive root (or upload both via the UI into `backend/data/active_stock.bin` and `backend/data/feeds/`). For upcoming packaged desktop installer data-directory alignment and expanded docs, see #93 and #102.
 
 ### Updating Container Deployments
 
