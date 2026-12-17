@@ -341,3 +341,50 @@ def test_same_brand_duplicate_uses_existing_itemno_in_po_and_skips_stock_import(
     assert t_si.status_code == 200
     t_si_rows = list(csv.reader(io.StringIO(t_si.content.decode("cp1252"))))
     assert [r[0] for r in t_si_rows] == ["CRU-SSD-1TB"]
+
+
+def test_stock_import_disambiguates_25_char_prefix_collisions() -> None:
+    sku_a = "SHARED-PREFIX-12345678901-AAA1"  # 30 chars, shares 25-char prefix
+    sku_b = "SHARED-PREFIX-12345678901-BBB2"  # 30 chars, shares 25-char prefix
+    assert len(sku_a) == 30
+    assert len(sku_b) == 30
+    assert sku_a[:25] == sku_b[:25]
+
+    items = [
+        {"sku": sku_a, "description": "Widget Alpha", "cat": "UNI", "unitPrice": 100.0},
+        {"sku": sku_b, "description": "Widget Beta", "cat": "UNI", "unitPrice": 200.0},
+        {"sku": sku_a, "description": "Widget Alpha Duplicate", "cat": "UNI", "unitPrice": 100.0},
+    ]
+    defaults = stock_import.validate_stock_import_defaults({"includeHeaderRow": True})
+    rows = stock_import.build_stock_import_rows(items, defaults=defaults, xml_index={})
+    assert len(rows) == 2
+    stocknos = [r["STOCKNO"] for r in rows]
+    assert stocknos[0] != stocknos[1]
+    assert all(1 <= len(sn) <= 25 for sn in stocknos)
+
+    # Order-independent deterministic STOCKNO generation
+    rows_rev = stock_import.build_stock_import_rows(
+        [items[1], items[0]], defaults=defaults, xml_index={}
+    )
+    assert [r["STOCKNO"] for r in rows_rev] == [stocknos[1], stocknos[0]]
+
+    # Exact 25-char SKU + colliding 30-char SKU keeps exact 25-char SKU untouched
+    exact_25 = sku_a[:25]
+    mixed_rows = stock_import.build_stock_import_rows(
+        [
+            {"sku": sku_a, "description": "Longer SKU", "cat": "UNI", "unitPrice": 100.0},
+            {"sku": exact_25, "description": "Exact 25 SKU", "cat": "UNI", "unitPrice": 150.0},
+        ],
+        defaults=defaults,
+        xml_index={},
+    )
+    assert len(mixed_rows) == 2
+    assert mixed_rows[1]["STOCKNO"] == exact_25
+    assert mixed_rows[0]["STOCKNO"] != exact_25
+    assert len(mixed_rows[0]["STOCKNO"]) <= 25
+
+    # Fincon CSV export emits both rows distinctly
+    csv_bytes = stock_import.export_stock_import_csv(items, defaults=defaults, xml_index={})
+    parsed = list(csv.reader(io.StringIO(csv_bytes.decode("cp1252"))))
+    assert len(parsed) == 3  # header + 2 items
+    assert parsed[1][0] != parsed[2][0]

@@ -1391,3 +1391,327 @@ def test_add_cart_rejected_after_po_upload_and_invalid_targets() -> None:
     # Missing ticket -> 404
     missing_ticket = client.post("/api/cart/add-to-order/syntech/999999")
     assert missing_ticket.status_code == 404
+
+
+def test_partial_single_item_reconciliation_leaves_other_items_untouched() -> None:
+    client = TestClient(app)
+    client.post(
+        "/api/cart/items",
+        json={
+            "items": [
+                _sample_item("PART-A", "Syntech", qty=5, rec_qty=5, unit_price=100.0),
+                _sample_item("PART-B", "Syntech", qty=3, rec_qty=3, unit_price=100.0),
+                _sample_item("PART-C", "Syntech", qty=2, rec_qty=2, unit_price=100.0),
+            ]
+        },
+    )
+    ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
+    tid = ticket["id"]
+    id_a, id_b, id_c = [it["id"] for it in ticket["items"]]
+
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "po", "is_revision": "false", "po_number": "PO-PART-1"},
+            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        ).status_code
+        == 200
+    )
+
+    # Single-item partial reconciliation_json (omits PART-B and PART-C)
+    q1 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "quote",
+            "is_revision": "false",
+            "reconciliation_mode": "replace",
+            "reconciliation_json": json.dumps(
+                [{"itemId": id_a, "quotedQty": 3, "reason": "Short 2"}]
+            ),
+        },
+        files={"file": ("q1.pdf", b"%PDF-1.4 q1", "application/pdf")},
+    )
+    assert q1.status_code == 200
+    q1_data = q1.json()
+    by_sku = {it["sku"]: it for it in q1_data["items"]}
+    assert by_sku["PART-A"]["quotedQty"] == 3
+    assert by_sku["PART-A"]["currentQty"] == 3
+    assert by_sku["PART-A"]["shortfallQty"] == 2
+    assert by_sku["PART-A"]["qtyLoweredByQuote"] is True
+
+    # Omitted items remain completely untouched (quotedQty stays None, no missing_item)
+    for sku, orig_qty in (("PART-B", 3), ("PART-C", 2)):
+        assert by_sku[sku]["quotedQty"] is None
+        assert by_sku[sku]["currentQty"] == orig_qty
+        assert by_sku[sku]["shortfallQty"] == 0
+        assert by_sku[sku]["qtyLoweredByQuote"] is False
+    assert [(d["rawSku"], d["discrepancyType"]) for d in q1_data["discrepancies"]] == [
+        ("PART-A", "qty_shortfall")
+    ]
+
+
+def test_revised_quote_upward_qty_restores_current_qty_and_clears_stale_grv() -> None:
+    client = TestClient(app)
+    client.post(
+        "/api/cart/items",
+        json={
+            "items": [
+                _sample_item("REV-A", "Syntech", qty=5, rec_qty=5, unit_price=100.0),
+                _sample_item("REV-B", "Syntech", qty=4, rec_qty=4, unit_price=100.0),
+            ]
+        },
+    )
+    ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
+    tid = ticket["id"]
+    id_a, id_b = [it["id"] for it in ticket["items"]]
+
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "po", "is_revision": "false", "po_number": "PO-REV-UP"},
+            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        ).status_code
+        == 200
+    )
+
+    # Initial quote lowers REV-A 5 -> 2
+    q1 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "quote",
+            "is_revision": "false",
+            "reconciliation_json": json.dumps(
+                [
+                    {"itemId": id_a, "quotedQty": 2, "reason": "Initial short"},
+                    {"itemId": id_b, "quotedQty": 4},
+                ]
+            ),
+        },
+        files={"file": ("q1.pdf", b"%PDF-1.4 q1", "application/pdf")},
+    )
+    assert q1.status_code == 200
+    assert q1.json()["items"][0]["currentQty"] == 2
+    assert q1.json()["items"][0]["shortfallQty"] == 3
+
+    # Dispatch + partial GRV (REV-B short-shipped 4 -> 1) -> booked_in
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "sales_order", "is_revision": "false"},
+            files={"file": ("so.pdf", b"%PDF-1.4 so", "application/pdf")},
+        ).status_code
+        == 200
+    )
+    grv = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "grv",
+            "is_revision": "false",
+            "reconciliation_json": json.dumps(
+                [
+                    {"itemId": id_a, "receivedQty": 2},
+                    {"itemId": id_b, "receivedQty": 1, "reason": "GRV short"},
+                ]
+            ),
+        },
+        files={"file": ("grv.pdf", b"%PDF-1.4 grv", "application/pdf")},
+    )
+    assert grv.status_code == 200
+    assert grv.json()["status"] == "booked_in"
+
+    # Revised quote increases REV-A 2 -> 4 (partial recovery) and clears stale GRV state
+    rev1 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "quote",
+            "is_revision": "true",
+            "reconciliation_json": json.dumps(
+                [
+                    {"itemId": id_a, "quotedQty": 4, "reason": "Still short 1"},
+                    {"itemId": id_b, "quotedQty": 4},
+                ]
+            ),
+        },
+        files={"file": ("q_rev1.pdf", b"%PDF-1.4 q_rev1", "application/pdf")},
+    )
+    assert rev1.status_code == 200
+    r1 = rev1.json()
+    assert r1["status"] == "quote_received"
+    by_sku1 = {it["sku"]: it for it in r1["items"]}
+    assert by_sku1["REV-A"]["currentQty"] == 4
+    assert by_sku1["REV-A"]["shortfallQty"] == 1
+    assert by_sku1["REV-A"]["qtyLoweredByQuote"] is True
+    assert by_sku1["REV-A"]["receivedQty"] is None
+    assert by_sku1["REV-A"]["grvQty"] is None
+    assert by_sku1["REV-B"]["receivedQty"] is None
+    assert by_sku1["REV-B"]["grvQty"] is None
+    assert by_sku1["REV-B"]["shortfallQty"] == 0
+    assert by_sku1["REV-B"]["shortfallReason"] is None
+
+    # Second revised quote restores REV-A fully to 5 -> clears shortfall and flag
+    rev2 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "quote",
+            "is_revision": "true",
+            "reconciliation_json": json.dumps(
+                [
+                    {"itemId": id_a, "quotedQty": 5},
+                    {"itemId": id_b, "quotedQty": 4},
+                ]
+            ),
+        },
+        files={"file": ("q_rev2.pdf", b"%PDF-1.4 q_rev2", "application/pdf")},
+    )
+    assert rev2.status_code == 200
+    r2 = rev2.json()
+    by_sku2 = {it["sku"]: it for it in r2["items"]}
+    assert by_sku2["REV-A"]["currentQty"] == 5
+    assert by_sku2["REV-A"]["shortfallQty"] == 0
+    assert by_sku2["REV-A"]["qtyLoweredByQuote"] is False
+    assert by_sku2["REV-A"]["shortfallReason"] is None
+    assert r2["hasLoweredQty"] is False
+    assert r2["totalShortfallUnits"] == 0
+    assert r2["discrepancies"] == []
+
+
+def test_rescan_on_partial_so_preserves_accumulated_qty_and_mode() -> None:
+    client = TestClient(app)
+    client.post(
+        "/api/cart/items",
+        json={
+            "items": [
+                _sample_item("SO-A", "Syntech", qty=4, rec_qty=4, unit_price=100.0),
+                _sample_item("SO-B", "Syntech", qty=2, rec_qty=2, unit_price=50.0),
+                _sample_item("SO-C", "Syntech", qty=3, rec_qty=3, unit_price=75.0),
+            ]
+        },
+    )
+    ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
+    tid = ticket["id"]
+    id_a, id_b, _id_c = [it["id"] for it in ticket["items"]]
+
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "po", "is_revision": "false", "po_number": "PO-RESCAN-PART"},
+            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        ).status_code
+        == 200
+    )
+
+    so1_csv = "SKU,Description,Qty,Unit Price,Line Total\nSO-A,Item A,2,100.00,200.00\n".encode("utf-8")
+    so1 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "sales_order",
+            "is_revision": "false",
+            "label": "JHB",
+            "reconciliation_mode": "accumulate",
+            "reconciliation_json": json.dumps(
+                [{"itemId": id_a, "salesOrderQty": 2, "unitPrice": 100.0}]
+            ),
+        },
+        files={"file": ("so_jhb.csv", so1_csv, "text/csv")},
+    )
+    assert so1.status_code == 200
+
+    so2 = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "sales_order",
+            "is_revision": "false",
+            "label": "DBN",
+            "reconciliation_mode": "accumulate",
+            "reconciliation_json": json.dumps(
+                [{"itemId": id_b, "salesOrderQty": 2, "unitPrice": 50.0}]
+            ),
+        },
+        files={"file": ("so_dbn.pdf", b"%PDF-1.4 manual", "application/pdf")},
+    )
+    assert so2.status_code == 200
+
+    rescan = client.post(f"/api/orders/{tid}/documents/rescan")
+    assert rescan.status_code == 200
+    r_data = rescan.json()
+    by_sku = {it["sku"]: it for it in r_data["items"]}
+    # Both CSV and manual PDF accumulated quantities stay intact, omitted item stays None, no false shortfalls
+    assert by_sku["SO-A"]["salesOrderQty"] == 2
+    assert by_sku["SO-B"]["salesOrderQty"] == 2
+    assert by_sku["SO-C"]["salesOrderQty"] is None
+    assert r_data["discrepancies"] == []
+
+
+def test_status_transition_guards_cancel_booked_in_and_resolve_ar() -> None:
+    client = TestClient(app)
+    client.post(
+        "/api/cart/items",
+        json={
+            "items": [
+                _sample_item("GUARD-1", "Syntech", qty=4, rec_qty=4, unit_price=100.0),
+            ]
+        },
+    )
+    ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
+    tid = ticket["id"]
+    item_id = ticket["items"][0]["id"]
+
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "po", "is_revision": "false", "po_number": "PO-GUARD-1"},
+            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        ).status_code
+        == 200
+    )
+    q = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "quote",
+            "is_revision": "false",
+            "reconciliation_json": json.dumps([{"itemId": item_id, "quotedQty": 2}]),
+        },
+        files={"file": ("q.pdf", b"%PDF-1.4 q", "application/pdf")},
+    )
+    assert q.status_code == 200
+    ar_id_1 = q.json()["createdActionTicketId"]
+
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "sales_order", "is_revision": "false"},
+            files={"file": ("so.pdf", b"%PDF-1.4 so", "application/pdf")},
+        ).status_code
+        == 200
+    )
+    grv = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "grv",
+            "is_revision": "false",
+            "reconciliation_json": json.dumps(
+                [{"itemId": item_id, "receivedQty": 1, "reason": "GRV short"}]
+            ),
+        },
+        files={"file": ("grv.pdf", b"%PDF-1.4 grv", "application/pdf")},
+    )
+    assert grv.status_code == 200
+    assert grv.json()["status"] == "booked_in"
+    ar_id_2 = grv.json()["createdActionTicketId"]
+
+    # Cancelling a booked_in ticket is blocked with 400
+    cancel_booked = client.post(f"/api/orders/{tid}/cancel", json={"reason": "Oops"})
+    assert cancel_booked.status_code == 400
+    assert client.get(f"/api/orders/{tid}").json()["status"] == "booked_in"
+
+    # Resolving an already-resolved AR ticket returns 400
+    res_ok = client.post(f"/api/orders/{ar_id_1}/resolve", json={"note": "Handled"})
+    assert res_ok.status_code == 200
+    assert res_ok.json()["resolved"] is True
+    res_again = client.post(f"/api/orders/{ar_id_1}/resolve", json={"note": "Duplicate"})
+    assert res_again.status_code == 400
+
+    # Resolving a cancelled AR ticket returns 400
+    assert client.post(f"/api/orders/{ar_id_2}/cancel", json={"reason": "No longer needed"}).status_code == 200
+    res_cancelled = client.post(f"/api/orders/{ar_id_2}/resolve", json={"note": "Should fail"})
+    assert res_cancelled.status_code == 400

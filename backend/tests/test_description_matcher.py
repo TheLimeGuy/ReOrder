@@ -3,6 +3,7 @@ from app.description_matcher import (
     _FeatureTable,
     assign_similarity_groups,
     load_dictionary,
+    match_catalog_to_supplier_items,
     normalize_for_grouping,
     normalize_for_search,
     search_unmatched_supplier_items,
@@ -399,3 +400,86 @@ def test_cross_brand_cpu_tier_supplier_xml_search() -> None:
     assert {it["sku"] for it in search_unmatched_supplier_items("i5-1335u", supplier_items, ctx)["items"]} == {"SUP-I5"}
     assert search_unmatched_supplier_items("7520u", supplier_items, ctx)["items"][0]["sku"] == "SUP-R5"
     assert {it["sku"] for it in search_unmatched_supplier_items("r5-7520u", supplier_items, ctx)["items"]} == {"SUP-R5"}
+
+
+def test_attribute_extractor_usbc_cables_and_word_boundary_negatives() -> None:
+    cfg = load_dictionary()
+    items = [
+        {"itemNo": "CUC-1", "description": "Gizzu 2m USB-C to USB-C 100W Charging Cable", "cat": "CUC"},
+        {"itemNo": "CUC-2", "description": "UGREEN 2m Type-C to Type-C 100W Braided Cable", "cat": "CAB"},
+        {"itemNo": "CUC-60", "description": "Gizzu 2m USB-C to USB-C 60W Cable", "cat": "CUC"},
+        {"itemNo": "CUA-1", "description": "UGREEN 2m USB-A to USB-C 100W Cable", "cat": "CAB"},
+        {"itemNo": "HDD-PWR", "description": "Seagate 4TB 3.5 SATA Powered Internal HDD", "cat": "HDD"},
+        {"itemNo": "HDD-WRD", "description": "Seagate 4TB 3.5 SATA Wired Internal HDD", "cat": "HDD"},
+        {"itemNo": "HDD-NAS", "description": "WD Red 4TB 3.5 SATA Internal HDD", "cat": "HDD"},
+        {"itemNo": "RAM-REG", "description": "Kingston 16GB DDR4 3200MHz Regular Desktop DIMM", "cat": "MEM"},
+        {"itemNo": "RAM-ECC", "description": "Kingston 16GB DDR4 3200MHz ECC RDIMM", "cat": "MEM"},
+        {"itemNo": "SW-MSG108", "description": "Generic 8 Port 10/100 Unmanaged Switch", "cat": "NCS"},
+        {"itemNo": "TL-SG108", "description": "TP-Link 8 Port Managed Switch", "cat": "NCS"},
+        {"itemNo": "SSD-GEN4", "description": "Kingston 1TB M.2 NVMe SSD 15.0V 19100", "cat": "SSD"},
+        {"itemNo": "SSD-GEN5", "description": "Samsung 9100 Pro 1TB M.2 NVMe PCIe 5.0 SSD", "cat": "SSD"},
+    ]
+    ft = _FeatureTable(items, cfg)
+    by_id = {items[i]["itemNo"]: ft.attr_keys[i] for i in range(len(items))}
+
+    # USB-C-to-USB-C cable pairs share attribute key; different wattage or direction does not
+    assert by_id["CUC-1"] == ("cable", "usb-c-to-usb-c", "2m", "100w")
+    assert by_id["CUC-1"] == by_id["CUC-2"]
+    assert by_id["CUC-60"] == ("cable", "usb-c-to-usb-c", "2m", "60w")
+    assert by_id["CUA-1"] != by_id["CUC-1"]
+
+    # Grouping via assign_similarity_groups clusters matching USB-C-to-USB-C cables
+    grouped = assign_similarity_groups(items[:4], cfg)
+    g_by_id = {it["itemNo"]: it for it in grouped}
+    assert g_by_id["CUC-1"]["groupId"] is not None
+    assert g_by_id["CUC-1"]["groupId"] == g_by_id["CUC-2"]["groupId"]
+    assert g_by_id["CUC-60"]["groupId"] != g_by_id["CUC-1"]["groupId"]
+    assert g_by_id["CUA-1"]["groupId"] != g_by_id["CUC-1"]["groupId"]
+
+    # "powered" / "wired" HDD != NAS, while WD Red is NAS
+    assert by_id["HDD-PWR"] == ("hdd", "internal", "desktop", "4tb")
+    assert by_id["HDD-WRD"] == ("hdd", "internal", "desktop", "4tb")
+    assert by_id["HDD-NAS"] == ("hdd", "internal", "nas", "4tb")
+
+    # "regular" RAM != ECC RDIMM
+    assert by_id["RAM-REG"] == ("ram", "ddr4", "udimm", "16gb", "3200mhz", False)
+    assert by_id["RAM-ECC"] == ("ram", "ddr4", "ecc-rdimm", "16gb", "3200mhz", False)
+
+    # Switch SKU "sg" and "managed" vs "unmanaged" word boundaries
+    assert by_id["SW-MSG108"] == ("switch", "8", "10/100", False, False)
+    assert by_id["TL-SG108"] == ("switch", "8", "gigabit", False, True)
+
+    # SSD "5.0" / "9100" word boundaries
+    assert by_id["SSD-GEN4"] == ("ssd", "internal", "m2-2280", "1tb")
+    assert by_id["SSD-GEN5"] == ("ssd", "internal", "m2-gen5", "1tb")
+
+
+def test_lowercase_never_group_suppresses_always_group_across_matchers() -> None:
+    cfg = load_dictionary()
+    cfg["neverGroup"] = [["cat-1", "sup-1"], ["item-a", "item-b"]]
+    cfg["alwaysGroup"] = [["CAT-1", "SUP-1"], ["ITEM-A", "ITEM-B"]]
+
+    catalog = [
+        {"itemNo": "CAT-1", "description": "64GB Flash Drive", "supplier": "DistA", "cost": 100.0},
+    ]
+    supplier_items = [
+        {"sku": "SUP-1", "description": "64GB Flash Drive", "supplierName": "DistA", "price": 95.0, "stockQty": 5},
+    ]
+
+    ctx = CatalogMatchContext(catalog, cfg)
+    assert "SUP-1" not in ctx.always_group_codes
+    assert ctx.is_sku_excluded(supplier_items[0]) is False
+    assert ctx.find_fuzzy_matched_indices(supplier_items) == set()
+
+    match_catalog_to_supplier_items(catalog, supplier_items, cfg)
+    assert catalog[0]["supplierMatches"] == []
+
+    grouped = assign_similarity_groups(
+        [
+            {"itemNo": "ITEM-A", "description": "Identical Gadget Alpha"},
+            {"itemNo": "ITEM-B", "description": "Identical Gadget Alpha"},
+        ],
+        cfg,
+    )
+    assert grouped[0]["groupId"] is None
+    assert grouped[1]["groupId"] is None
