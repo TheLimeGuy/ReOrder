@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 import csv
 import hashlib
 import io
 import json
+import math
 import re
 import threading
 from dataclasses import dataclass
@@ -23,7 +25,7 @@ from app.description_templates import (
     sanitize_fincon_ascii,
 )
 from app.reorder import _normalize_supplier_for_export, load_stock_dataframe
-from app.session_store import session_store
+from app.session_store import _atomic_write_bytes, session_store
 from app.xml_feeds import xml_registry
 
 STOCK_IMPORT_COLUMNS: tuple[str, ...] = (
@@ -78,22 +80,26 @@ _catalog_idx_lock = threading.RLock()
 _catalog_idx_cache: tuple[Any, CatalogIndex] | None = None
 
 
-def get_active_catalog_index() -> CatalogIndex:
-    """Return cached lowercased ITEMNO set, categories, and suppliers from active stock."""
-    global _catalog_idx_cache
-    raw = session_store.active_stock_bytes
+def _catalog_index_sig() -> tuple[Any, bytes | None]:
+    raw, epoch, filename = session_store.stock_snapshot()
     if raw is not None:
         sig: Any = (
             "active",
-            session_store.dataset_epoch,
-            session_store.active_stock_filename,
+            epoch,
+            filename,
             hashlib.sha1(raw, usedforsecurity=False).hexdigest(),
         )
-    elif _DEFAULT_STOCK_FILE.exists():
+        return sig, raw
+    if _DEFAULT_STOCK_FILE.exists():
         st = _DEFAULT_STOCK_FILE.stat()
-        sig = ("default", st.st_mtime_ns, st.st_size)
-    else:
-        sig = ("missing",)
+        return ("default", st.st_mtime_ns, st.st_size), None
+    return ("missing",), None
+
+
+def get_active_catalog_index() -> CatalogIndex:
+    """Return cached lowercased ITEMNO set, categories, and suppliers from active stock."""
+    global _catalog_idx_cache
+    sig, raw = _catalog_index_sig()
 
     with _catalog_idx_lock:
         if _catalog_idx_cache is not None and _catalog_idx_cache[0] == sig:
@@ -141,7 +147,11 @@ def get_active_catalog_index() -> CatalogIndex:
         idx = CatalogIndex(skus, cats, sups, items_by_sku)
 
     with _catalog_idx_lock:
-        _catalog_idx_cache = (sig, idx)
+        latest_sig, _ = _catalog_index_sig()
+        if latest_sig == sig:
+            _catalog_idx_cache = (sig, idx)
+        elif _catalog_idx_cache is not None and _catalog_idx_cache[0] == latest_sig:
+            return _catalog_idx_cache[1]
     return idx
 
 
@@ -183,7 +193,7 @@ def resolve_same_brand_duplicate(
     if not src_entry:
         return None
 
-    cfg = config or load_dictionary()
+    cfg = config if config is not None else load_dictionary()
     meta = _lookup_xml_meta(xml_index, supplier_key, sku)
     src_brand = extract_normalized_brand(src_entry.get("description", ""), None, cfg)
     alt_brand = extract_normalized_brand(description, meta.get("brand"), cfg)
@@ -202,10 +212,17 @@ def _clean_str(val: Any, max_len: int, upper: bool = False) -> str:
 def _clean_opt_int(val: Any, min_v: int, max_v: int, field: str) -> int | None:
     if val is None or val == "":
         return None
-    try:
+    if isinstance(val, bool):
+        raise HTTPException(status_code=400, detail=f"{field} must be an integer")
+    if isinstance(val, float):
+        if not math.isfinite(val) or not val.is_integer():
+            raise HTTPException(status_code=400, detail=f"{field} must be an integer")
         num = int(val)
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail=f"{field} must be an integer") from exc
+    else:
+        try:
+            num = int(val)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=f"{field} must be an integer") from exc
     if num < min_v or num > max_v:
         raise HTTPException(status_code=400, detail=f"{field} must be between {min_v} and {max_v}")
     return num
@@ -214,10 +231,14 @@ def _clean_opt_int(val: Any, min_v: int, max_v: int, field: str) -> int | None:
 def _clean_opt_float(val: Any, min_v: float, field: str) -> float | None:
     if val is None or val == "":
         return None
+    if isinstance(val, bool):
+        raise HTTPException(status_code=400, detail=f"{field} must be numeric")
     try:
         num = float(val)
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=f"{field} must be numeric") from exc
+    if not math.isfinite(num):
+        raise HTTPException(status_code=400, detail=f"{field} must be a finite number")
     if num < min_v:
         raise HTTPException(status_code=400, detail=f"{field} must be >= {min_v}")
     return round(num, 4)
@@ -235,7 +256,7 @@ def _clean_enum(val: Any, allowed: tuple[str, ...], default: str, field: str) ->
 
 def validate_stock_import_defaults(payload: dict[str, Any]) -> dict[str, Any]:
     """Validate and normalize StockImportDefaults payload."""
-    merged = {**DEFAULT_STOCK_IMPORT_SETTINGS, **(payload or {})}
+    merged = {**copy.deepcopy(DEFAULT_STOCK_IMPORT_SETTINGS), **(payload or {})}
 
     unit = _clean_str(merged.get("unit"), 10, upper=True)
     if len(unit) > 2:
@@ -313,21 +334,20 @@ def validate_stock_import_defaults(payload: dict[str, Any]) -> dict[str, Any]:
 def load_stock_import_defaults() -> dict[str, Any]:
     path: Path = db_module.STOCK_IMPORT_DEFAULTS_PATH
     if not path.exists():
-        return dict(DEFAULT_STOCK_IMPORT_SETTINGS)
+        return copy.deepcopy(DEFAULT_STOCK_IMPORT_SETTINGS)
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
-            return dict(DEFAULT_STOCK_IMPORT_SETTINGS)
+            return copy.deepcopy(DEFAULT_STOCK_IMPORT_SETTINGS)
         return validate_stock_import_defaults(raw)
     except (OSError, ValueError, HTTPException):
-        return dict(DEFAULT_STOCK_IMPORT_SETTINGS)
+        return copy.deepcopy(DEFAULT_STOCK_IMPORT_SETTINGS)
 
 
 def save_stock_import_defaults(payload: dict[str, Any]) -> dict[str, Any]:
     validated = validate_stock_import_defaults(payload)
     path: Path = db_module.STOCK_IMPORT_DEFAULTS_PATH
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(validated, indent=2) + "\n", encoding="utf-8")
+    _atomic_write_bytes(path, (json.dumps(validated, indent=2) + "\n").encode("utf-8"))
     return validated
 
 
@@ -373,8 +393,8 @@ def preview_item_fincon_fields(
     config: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
     """Return (finconCategory, finconDescription) preview for a cart/ticket item."""
-    cfg = config or load_dictionary()
-    dflts = defaults or load_stock_import_defaults()
+    cfg = config if config is not None else load_dictionary()
+    dflts = defaults if defaults is not None else load_stock_import_defaults()
     meta = _lookup_xml_meta(xml_index, supplier_key, sku)
     resolved_cat = infer_fincon_category(
         item_cat=cat,
@@ -394,15 +414,36 @@ def preview_item_fincon_fields(
 
 
 def _fmt_num4(val: Any) -> str:
-    if val is None or val == "":
+    if val is None or val == "" or isinstance(val, bool):
         return ""
     try:
         num = float(val)
     except (TypeError, ValueError):
         return ""
-    if num <= 0:
+    if not math.isfinite(num) or num <= 0:
         return ""
     return f"{num:.4f}"
+
+
+def _clean_warranty_str(raw: Any) -> str:
+    if raw is None or isinstance(raw, bool):
+        return ""
+    if isinstance(raw, int):
+        return str(raw) if raw >= 0 else ""
+    if isinstance(raw, float):
+        if not math.isfinite(raw) or raw < 0 or not raw.is_integer():
+            return ""
+        return str(int(raw))
+    text = str(raw).strip()
+    if not text:
+        return ""
+    try:
+        num = float(text)
+    except ValueError:
+        return ""
+    if not math.isfinite(num) or num < 0 or not num.is_integer():
+        return ""
+    return str(int(num))
 
 
 def build_stock_import_rows(
@@ -412,9 +453,9 @@ def build_stock_import_rows(
     config: dict[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     """Build deduplicated 54-column Fincon StockImport rows for new item codes."""
-    dflts = defaults or load_stock_import_defaults()
+    dflts = defaults if defaults is not None else load_stock_import_defaults()
     idx = xml_index if xml_index is not None else build_xml_metadata_index()
-    cfg = config or load_dictionary()
+    cfg = config if config is not None else load_dictionary()
 
     seen_stocknos: set[str] = set()
     rows: list[dict[str, str]] = []
@@ -457,14 +498,19 @@ def build_stock_import_rows(
             cost_num = float(item.get("unitPrice") or 0.0)
         except (TypeError, ValueError):
             cost_num = 0.0
-        if cost_num < 0:
+        if not math.isfinite(cost_num) or cost_num < 0:
             cost_num = 0.0
         cost_str = f"{cost_num:.4f}"
 
         retail_str = ""
         markup_pct = dflts.get("retailMarkupPct")
         if markup_pct is not None and cost_num > 0:
-            retail_str = f"{cost_num * (1.0 + float(markup_pct) / 100.0):.4f}"
+            try:
+                markup_val = float(markup_pct)
+            except (TypeError, ValueError):
+                markup_val = None
+            if markup_val is not None and math.isfinite(markup_val):
+                retail_str = f"{cost_num * (1.0 + markup_val / 100.0):.4f}"
 
         sup_entry = supplier_codes.get(supplier_key) or {}
         supp_code = _clean_str(sup_entry.get("suppCode"), 6, upper=True)
@@ -475,9 +521,16 @@ def build_stock_import_rows(
         brand = _clean_str(meta.get("brand"), 15, upper=True)
         url = _clean_str(meta.get("url"), 200)
         warant = meta.get("warranty") if meta.get("warranty") is not None else dflts.get("warant")
-        warant_str = str(int(warant)) if warant is not None and int(warant) >= 0 else ""
+        warant_str = _clean_warranty_str(warant)
         minmargin_val = dflts.get("minmargin")
-        minmargin_str = f"{float(minmargin_val):.2f}" if minmargin_val is not None else ""
+        minmargin_str = ""
+        if minmargin_val is not None:
+            try:
+                mm = float(minmargin_val)
+                if math.isfinite(mm):
+                    minmargin_str = f"{mm:.2f}"
+            except (TypeError, ValueError):
+                pass
 
         row: dict[str, str] = {col: "" for col in STOCK_IMPORT_COLUMNS}
         row.update(
@@ -533,7 +586,7 @@ def export_stock_import_csv(
     config: dict[str, Any] | None = None,
 ) -> bytes:
     """Serialize Stock Import rows to Fincon cp1252 CRLF CSV bytes."""
-    dflts = defaults or load_stock_import_defaults()
+    dflts = defaults if defaults is not None else load_stock_import_defaults()
     rows = build_stock_import_rows(items, defaults=dflts, xml_index=xml_index, config=config)
 
     buf = io.StringIO()

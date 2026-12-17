@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import csv
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
+from defusedxml.common import DefusedXmlException
 from fastapi import Cookie, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -35,14 +37,17 @@ from app.reorder import (
     export_reorder_zip,
     load_stock_dataframe,
 )
-from app.session_store import DEVICE_COOKIE_NAME, session_store
+from app.session_store import DEVICE_COOKIE_NAME, TooManySubscribersError, session_store
 from app.xml_feeds import xml_registry
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
-    yield
+    try:
+        yield
+    finally:
+        session_store.close_all_subscribers()
 
 
 _DEFAULT_CORS_ORIGINS = (
@@ -85,13 +90,13 @@ def _dictionary_signature() -> str:
     return h.hexdigest()
 
 
-def _current_stock_and_dict_sig() -> tuple[Any, str, bytes | None]:
-    raw = session_store.active_stock_bytes
+def _current_stock_and_dict_sig() -> tuple[Any, str, bytes | None, int, str | None]:
+    raw, epoch, filename = session_store.stock_snapshot()
     if raw is not None:
         stock_sig: Any = (
             "active",
-            session_store.dataset_epoch,
-            session_store.active_stock_filename,
+            epoch,
+            filename,
             hashlib.sha1(raw, usedforsecurity=False).hexdigest(),
         )
     elif DEFAULT_STOCK_FILE.exists():
@@ -101,26 +106,12 @@ def _current_stock_and_dict_sig() -> tuple[Any, str, bytes | None]:
         stock_sig = ("missing",)
 
     dict_sig = _dictionary_signature()
-    return stock_sig, dict_sig, raw
+    return stock_sig, dict_sig, raw, epoch, filename
 
 
 def _get_catalog_match_context() -> CatalogMatchContext:
     global _catalog_ctx_cache
-    raw = session_store.active_stock_bytes
-    if raw is not None:
-        stock_sig: Any = (
-            "active",
-            session_store.dataset_epoch,
-            session_store.active_stock_filename,
-            hashlib.sha1(raw, usedforsecurity=False).hexdigest(),
-        )
-    elif DEFAULT_STOCK_FILE.exists():
-        stat = DEFAULT_STOCK_FILE.stat()
-        stock_sig = ("default", stat.st_mtime_ns, stat.st_size)
-    else:
-        stock_sig = ("missing",)
-
-    dict_sig = _dictionary_signature()
+    stock_sig, dict_sig, raw, _epoch, _filename = _current_stock_and_dict_sig()
     cache_key = (stock_sig, dict_sig)
 
     with _catalog_ctx_lock:
@@ -148,7 +139,12 @@ def _get_catalog_match_context() -> CatalogMatchContext:
     config = load_dictionary()
     ctx = CatalogMatchContext(catalog_items, config)
     with _catalog_ctx_lock:
-        _catalog_ctx_cache = (cache_key, ctx)
+        latest_stock_sig, latest_dict_sig, _, _, _ = _current_stock_and_dict_sig()
+        latest_key = (latest_stock_sig, latest_dict_sig)
+        if latest_key == cache_key:
+            _catalog_ctx_cache = (cache_key, ctx)
+        elif _catalog_ctx_cache is not None and _catalog_ctx_cache[0] == latest_key:
+            return _catalog_ctx_cache[1]
     return ctx
 
 
@@ -212,8 +208,8 @@ class AlwaysGroupRequest(BaseModel):
 
 
 class DevicePositionRequest(BaseModel):
-    entryKey: str
-    itemNo: str
+    entryKey: str = Field(max_length=4096)
+    itemNo: str = Field(max_length=4096)
     epoch: int
 
 
@@ -385,28 +381,46 @@ def update_session_position(
     device_id, created = session_store.ensure_device_id(device_cookie)
     if created:
         _set_device_cookie(response, device_id)
-    saved = session_store.set_device_position(
+    saved, current_epoch = session_store.set_device_position_with_epoch(
         device_id, payload.entryKey, payload.itemNo, payload.epoch
     )
-    return {"saved": saved, "datasetEpoch": session_store.dataset_epoch}
+    return {"saved": saved, "datasetEpoch": current_epoch}
 
 
 @app.get("/api/events")
 async def stream_events(request: Request) -> StreamingResponse:
-    queue = session_store.subscribe()
+    if session_store.subscriber_count >= session_store.max_subscribers:
+        raise HTTPException(
+            status_code=503,
+            detail="Too many concurrent SSE connections",
+        )
 
     async def event_generator():
+        queue: asyncio.Queue[dict[str, Any] | None] | None = None
         try:
-            init_payload = json.dumps({"datasetEpoch": session_store.dataset_epoch})
+            try:
+                queue = session_store.subscribe()
+            except TooManySubscribersError:
+                return
+            init_payload = json.dumps({"datasetEpoch": session_store.current_epoch()})
             yield f"event: connected\ndata: {init_payload}\n\n"
+            idle_seconds = 0.0
             while not await request.is_disconnected():
                 try:
-                    event = await asyncio.wait_for(queue.get(), timeout=25.0)
-                    yield f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
+                    event = await asyncio.wait_for(queue.get(), timeout=1.0)
                 except asyncio.TimeoutError:
-                    yield ": keepalive\n\n"
+                    idle_seconds += 1.0
+                    if idle_seconds >= 25.0:
+                        idle_seconds = 0.0
+                        yield ": keepalive\n\n"
+                    continue
+                if event is None:
+                    break
+                idle_seconds = 0.0
+                yield f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
         finally:
-            session_store.unsubscribe(queue)
+            if queue is not None:
+                session_store.unsubscribe(queue)
 
     return StreamingResponse(
         event_generator(),
@@ -464,25 +478,27 @@ async def xml_upload(
     files: list[UploadFile] = File(...),
     supplier_name: str | None = Query(default=None),
 ) -> dict[str, Any]:
-    saved_files: list[dict[str, Any]] = []
+    if not files:
+        raise HTTPException(status_code=400, detail="At least one supplier feed file is required")
+    entries: list[tuple[bytes, str | None, str | None]] = []
     for file in files:
         raw = await file.read()
         if not raw:
             raise HTTPException(status_code=400, detail=f"Uploaded file '{file.filename}' is empty")
-        try:
-            saved = xml_registry.save_local_bytes(
-                raw,
-                filename=file.filename or "supplier.xml",
-                directory=FEEDS_DIR,
-                supplier_override=supplier_name,
-                content_type=file.content_type,
-            )
-        except (ET.ParseError, ValueError) as exc:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invalid feed file '{file.filename}': {exc}",
-            ) from exc
-        saved_files.append(saved)
+        entries.append((raw, file.filename or "supplier.xml", file.content_type))
+
+    try:
+        saved_files = xml_registry.save_local_batch(
+            entries,
+            directory=FEEDS_DIR,
+            supplier_override=supplier_name,
+        )
+    except (ET.ParseError, DefusedXmlException, ValueError, csv.Error) as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid supplier feed: {exc}",
+        ) from exc
+
     feeds = xml_registry.sync_local_directory(FEEDS_DIR)
     new_epoch = session_store.bump_dataset_epoch("Supplier feed updated")
     return {"feeds": feeds, "datasetEpoch": new_epoch, "savedFiles": saved_files}
@@ -526,7 +542,7 @@ def analyze_default(
     if created:
         _set_device_cookie(response, device_id)
 
-    stock_sig, dict_sig, raw = _current_stock_and_dict_sig()
+    stock_sig, dict_sig, raw, epoch, active_filename = _current_stock_and_dict_sig()
     if raw is None and not DEFAULT_STOCK_FILE.exists():
         raise HTTPException(status_code=404, detail="STOCKLEVELINFO.TXT not found in project root")
 
@@ -538,8 +554,11 @@ def analyze_default(
         cached = _default_analyze_cache.get(cache_key)
         if cached is None:
             stock_bytes = raw if raw is not None else DEFAULT_STOCK_FILE.read_bytes()
-            df = load_stock_dataframe(stock_bytes)
-            computed = analyze_stock(df, needs_order_only=needs_order_only, cover_months=cover_months)
+            try:
+                df = load_stock_dataframe(stock_bytes)
+                computed = analyze_stock(df, needs_order_only=needs_order_only, cover_months=cover_months)
+            except (ValueError, csv.Error) as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid stock file: {exc}") from exc
             if include_xml:
                 match_catalog_to_supplier_items(
                     computed["items"], xml_registry.all_items(), computed["dictionary"]
@@ -553,8 +572,8 @@ def analyze_default(
     return {
         **cached,
         "loadedFeeds": feeds,
-        "datasetEpoch": session_store.dataset_epoch,
-        "activeStockName": session_store.active_stock_filename,
+        "datasetEpoch": epoch,
+        "activeStockName": active_filename,
     }
 
 
@@ -575,8 +594,11 @@ async def analyze_upload(
     if not raw:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
     filename = file.filename or "STOCKLEVELINFO.TXT"
-    df = load_stock_dataframe(raw)
-    result = analyze_stock(df, needs_order_only=needs_order_only, cover_months=cover_months)
+    try:
+        df = load_stock_dataframe(raw)
+        result = analyze_stock(df, needs_order_only=needs_order_only, cover_months=cover_months)
+    except (ValueError, csv.Error) as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid stock CSV: {exc}") from exc
     result = _attach_xml_matches(result, include_xml=include_xml)
 
     session_store.set_active_stock(raw, filename)
@@ -588,7 +610,10 @@ async def analyze_upload(
 
 @app.post("/api/export", deprecated=True)
 def export_csv(payload: ExportRequest) -> Response:
-    zip_bytes = export_reorder_zip(payload.items)
+    try:
+        zip_bytes = export_reorder_zip(payload.items)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return Response(
         content=zip_bytes,
         media_type="application/zip",
@@ -865,10 +890,13 @@ async def upload_order_document(
     if not incoming_files:
         raise HTTPException(status_code=400, detail="At least one document file is required")
 
+    def _reject_nonfinite_constant(val: str) -> Any:
+        raise ValueError(f"Non-standard JSON constant '{val}' is not allowed")
+
     labels: list[str | None] = []
     if labels_json:
         try:
-            parsed_labels = json.loads(labels_json)
+            parsed_labels = json.loads(labels_json, parse_constant=_reject_nonfinite_constant)
             if not isinstance(parsed_labels, list):
                 raise ValueError("labels_json must be a JSON array")
             labels = [str(x).strip() if x is not None else None for x in parsed_labels]
@@ -878,20 +906,32 @@ async def upload_order_document(
     reconciliation: list[dict[str, Any]] | None = None
     if reconciliation_json:
         try:
-            parsed = json.loads(reconciliation_json)
-            if isinstance(parsed, list):
-                reconciliation = parsed
+            parsed = json.loads(reconciliation_json, parse_constant=_reject_nonfinite_constant)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="Invalid reconciliation_json") from exc
+        if not isinstance(parsed, list) or not all(isinstance(entry, dict) for entry in parsed):
+            raise HTTPException(
+                status_code=400,
+                detail="reconciliation_json must be a JSON array of objects",
+            )
+        reconciliation = parsed
 
     unexpected_lines: list[dict[str, Any]] | None = None
     if unexpected_lines_json:
         try:
-            parsed_unexpected = json.loads(unexpected_lines_json)
-            if isinstance(parsed_unexpected, list):
-                unexpected_lines = parsed_unexpected
+            parsed_unexpected = json.loads(
+                unexpected_lines_json, parse_constant=_reject_nonfinite_constant
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="Invalid unexpected_lines_json") from exc
+        if not isinstance(parsed_unexpected, list) or not all(
+            isinstance(entry, dict) for entry in parsed_unexpected
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="unexpected_lines_json must be a JSON array of objects",
+            )
+        unexpected_lines = parsed_unexpected
 
     uploads: list[tuple[str, str | None, bytes, str | None]] = []
     for idx, f in enumerate(incoming_files):
