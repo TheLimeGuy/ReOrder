@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 import re
 from collections import Counter
 from pathlib import Path
@@ -151,9 +152,11 @@ def _parse_float(raw: str) -> float | None:
     cleaned = raw.replace(",", "").strip()
     try:
         val = float(cleaned)
-        return val if val >= 0 else None
     except ValueError:
         return None
+    if not math.isfinite(val) or val < 0:
+        return None
+    return val
 
 
 def _parse_int(raw: str) -> int | None:
@@ -161,9 +164,12 @@ def _parse_int(raw: str) -> int | None:
         return None
     cleaned = raw.replace(",", "").strip().rstrip("+").strip()
     try:
-        return int(float(cleaned))
+        val = float(cleaned)
     except ValueError:
         return None
+    if not math.isfinite(val):
+        return None
+    return int(val)
 
 
 def _parse_csv_price(raw: str) -> float | None:
@@ -201,9 +207,11 @@ def _parse_csv_price(raw: str) -> float | None:
 
     try:
         val = float(s)
-        return val if val >= 0 else None
     except ValueError:
         return None
+    if not math.isfinite(val) or val < 0:
+        return None
+    return val
 
 
 def _parse_csv_stock_qty(raw: str) -> int | None:
@@ -225,10 +233,12 @@ def _parse_csv_stock_qty(raw: str) -> int | None:
     if not cleaned:
         return None
     try:
-        val = int(float(cleaned))
-        return max(0, val)
+        val = float(cleaned)
     except ValueError:
         return None
+    if not math.isfinite(val):
+        return None
+    return max(0, int(val))
 
 
 def _is_inactive_status(raw: str) -> bool:
@@ -932,7 +942,10 @@ def parse_csv_feed(
     text = _decode_csv_bytes(raw)
     delimiter = _detect_delimiter(text)
 
-    all_rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+    try:
+        all_rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+    except csv.Error as exc:
+        raise ValueError(f"Malformed CSV feed: {exc}") from exc
     header_idx = _find_header_row(all_rows)
     headers = [h.strip() for h in all_rows[header_idx]]
     data_rows = [
