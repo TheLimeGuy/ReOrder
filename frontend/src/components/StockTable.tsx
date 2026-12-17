@@ -2,6 +2,7 @@ import { Fragment, ReactNode } from "react";
 import { Badge, Button, Spinner, Table } from "flowbite-react";
 import { NewSupplierItem, SortKey } from "../types/stock";
 import { useMergedStockEntries } from "../hooks/useMergedStockEntries";
+import { safeHttpUrl } from "../lib/safeHttpUrl";
 import {
   buildCartItemFromAltMatch,
   buildCartItemFromNewSupplierItem,
@@ -514,18 +515,21 @@ export function StockTable({
                             {m.sku}
                           </td>
                           <td className="px-2.5 py-1.5 text-gray-800 dark:text-neutral-200">
-                            {m.url ? (
-                              <a
-                                href={m.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-blue-600 hover:underline dark:text-blue-400"
-                              >
-                                {m.description}
-                              </a>
-                            ) : (
-                              m.description
-                            )}
+                            {(() => {
+                              const safeMatchUrl = safeHttpUrl(m.url);
+                              return safeMatchUrl ? (
+                                <a
+                                  href={safeMatchUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-blue-600 hover:underline dark:text-blue-400"
+                                >
+                                  {m.description}
+                                </a>
+                              ) : (
+                                m.description
+                              );
+                            })()}
                             {m.eta && (
                               <span className="ml-2 text-[11px] text-gray-500 dark:text-neutral-400">
                                 ETA: {m.eta}
@@ -713,18 +717,21 @@ export function StockTable({
         </Table.Cell>
         <Table.Cell className="min-w-[220px] whitespace-normal text-sm text-gray-800 dark:text-neutral-200">
           <div>
-            {item.url ? (
-              <a
-                href={item.url}
-                target="_blank"
-                rel="noreferrer"
-                className="text-blue-600 hover:underline dark:text-blue-400"
-              >
-                {item.description} ↗
-              </a>
-            ) : (
-              item.description
-            )}
+            {(() => {
+              const safeItemUrl = safeHttpUrl(item.url);
+              return safeItemUrl ? (
+                <a
+                  href={safeItemUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  {item.description} ↗
+                </a>
+              ) : (
+                item.description
+              );
+            })()}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">

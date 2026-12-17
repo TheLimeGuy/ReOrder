@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { safeHttpUrl } from "../lib/safeHttpUrl";
 
 export interface LightboxItem {
   src: string;
@@ -68,6 +69,8 @@ export function ImageLightbox({ item, onClose }: ImageLightboxProps) {
   }, [item, onClose]);
 
   if (!item) return null;
+  const safeSrc = safeHttpUrl(item.src);
+  const safeUrl = safeHttpUrl(item.url);
 
   return (
     <div
@@ -93,22 +96,24 @@ export function ImageLightbox({ item, onClose }: ImageLightboxProps) {
         onClick={(e) => e.stopPropagation()}
         className="flex max-w-[94vw] flex-col items-center gap-3"
       >
-        <div className="flex items-center justify-center rounded-xl bg-white p-3 shadow-2xl">
-          <img
-            src={item.src}
-            alt={item.description}
-            referrerPolicy="no-referrer"
-            className="max-h-[78dvh] max-w-[88vw] object-contain"
-          />
-        </div>
+        {safeSrc && (
+          <div className="flex items-center justify-center rounded-xl bg-white p-3 shadow-2xl">
+            <img
+              src={safeSrc}
+              alt={item.description}
+              referrerPolicy="no-referrer"
+              className="max-h-[78dvh] max-w-[88vw] object-contain"
+            />
+          </div>
+        )}
         <div className="max-w-xl text-center text-sm text-white">
           <div className="font-mono text-xs text-neutral-300">{item.sku}</div>
           <div className="mt-0.5 font-medium text-white">{item.description}</div>
-          {item.url && (
+          {safeUrl && (
             <a
-              href={item.url}
+              href={safeUrl}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-blue-300 hover:text-blue-200 hover:underline"
             >
               Open supplier page ↗

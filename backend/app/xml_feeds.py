@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import logging
 import os
 import re
 import tempfile
@@ -11,12 +12,18 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 from urllib.parse import urlparse
 
 import defusedxml.ElementTree as SafeET
-import httpx
+from defusedxml import DefusedXmlException
 
 from app.csv_feeds import parse_csv_feed
+from app.security import _parse_http_url, fetch_public_url_bytes, resolve_contained_path
 
 if TYPE_CHECKING:
     from xml.etree.ElementTree import Element as XmlElement
+
+logger = logging.getLogger(__name__)
+
+MAX_XML_DEPTH = 64
+MAX_XML_RECORDS = 100_000
 
 
 def _strip_ns(tag: str) -> str:
@@ -43,12 +50,10 @@ def _text(elem: XmlElement, *names: str) -> str:
 
 
 def _parse_image_url(raw: str) -> str | None:
-    cleaned = raw.strip()
+    cleaned = _parse_http_url(raw)
     if not cleaned:
         return None
     lower = cleaned.lower()
-    if not lower.startswith(("http://", "https://")):
-        return None
     if "no_selection" in lower or "placeholder" in lower:
         return None
     return cleaned
@@ -131,7 +136,7 @@ def _parse_syntech_product(elem: XmlElement, supplier_name: str) -> dict[str, An
         "stockQty": cpt + jhb + dbn,
         "stockBreakdown": f"CPT: {cpt}, JHB: {jhb}, DBN: {dbn}",
         "eta": _text(elem, "nextshipmenteta") or None,
-        "url": _text(elem, "url") or None,
+        "url": _parse_http_url(_text(elem, "url")),
         "imageUrl": image_url,
         "category": _text(elem, "categories", "categorytree") or None,
         "weight": _parse_float(_text(elem, "weight")),
@@ -158,7 +163,7 @@ def _parse_pinnacle_product(elem: XmlElement, supplier_name: str) -> dict[str, A
         "stockQty": _parse_int(_text(elem, "ProdQty")),
         "stockBreakdown": None,
         "eta": None,
-        "url": _text(elem, "ProdExternalURL") or None,
+        "url": _parse_http_url(_text(elem, "ProdExternalURL")),
         "imageUrl": _parse_image_url(_text(elem, "ProdImg")),
         "category": _text(elem, "TopCat", "category_tree") or None,
     }
@@ -209,7 +214,7 @@ def _parse_asbis_product(elem: XmlElement, supplier_name: str) -> dict[str, Any]
         "stockQty": stock_qty,
         "stockBreakdown": None,
         "eta": None,
-        "url": _text(elem, "ProductCard") or None,
+        "url": _parse_http_url(_text(elem, "ProductCard")),
         "imageUrl": image_url,
         "category": _text(elem, "ProductType", "Category") or None,
         "weight": _parse_float(_text(elem, "Weight")),
@@ -234,7 +239,7 @@ def _parse_asbis_price_product(elem: XmlElement, supplier_name: str) -> dict[str
         "stockQty": _parse_int(_text(elem, "AVAIL")),
         "stockBreakdown": None,
         "eta": None,
-        "url": _text(elem, "PRODUCT_CARD") or None,
+        "url": _parse_http_url(_text(elem, "PRODUCT_CARD")),
         "imageUrl": _parse_image_url(_text(elem, "SMALL_IMAGE")),
         "category": _text(elem, "GROUP_NAME") or None,
         "warranty": _parse_int(_text(elem, "WARRANTYTERM")),
@@ -273,7 +278,7 @@ def _parse_generic_product(elem: XmlElement, supplier_name: str) -> dict[str, An
         "stockQty": qty,
         "stockBreakdown": None,
         "eta": _text(elem, "eta", "nextshipmenteta") or None,
-        "url": _text(elem, "url", "prodexternalurl", "productcard") or None,
+        "url": _parse_http_url(_text(elem, "url", "prodexternalurl", "productcard")),
         "imageUrl": image_url,
         "category": _text(elem, "category", "categories", "categorytree", "topcat", "category_tree", "producttype") or None,
         "weight": _parse_float(_text(elem, "weight")),
@@ -309,10 +314,21 @@ def parse_xml_feed(
     parser_fn = _parse_generic_product
     root_elem: XmlElement | None = None
 
-    context = SafeET.iterparse(stream, events=("start", "end"))
+    context = SafeET.iterparse(
+        stream,
+        events=("start", "end"),
+        forbid_dtd=True,
+        forbid_entities=True,
+        forbid_external=True,
+    )
+    depth = 0
+    record_count = 0
     for event, elem in context:
         tag = _strip_ns(elem.tag)
         if event == "start":
+            depth += 1
+            if depth > MAX_XML_DEPTH:
+                raise ValueError(f"XML nesting depth exceeds maximum allowed ({MAX_XML_DEPTH})")
             if feed_kind is None:
                 root_elem = elem
                 feed_kind, detected_name = _detect_supplier_from_root(tag, filename)
@@ -334,6 +350,7 @@ def parse_xml_feed(
 
         if event != "end":
             continue
+        depth = max(0, depth - 1)
 
         is_record = (
             (record_tag is not None and tag == record_tag)
@@ -344,6 +361,9 @@ def parse_xml_feed(
             )
         )
         if is_record:
+            record_count += 1
+            if record_count > MAX_XML_RECORDS:
+                raise ValueError(f"XML feed exceeds maximum allowed records ({MAX_XML_RECORDS})")
             parsed = parser_fn(elem, supplier_name)
             if parsed is not None:
                 items.append(parsed)
@@ -488,10 +508,11 @@ class XmlFeedRegistry:
         self._feeds: dict[str, LoadedXmlFeed] = {}
 
     def sync_local_directory(self, directory: Path) -> list[dict[str, Any]]:
-        """Load or refresh all *.xml and *.csv supplier files in the project root, caching by mtime & size."""
+        """Load or refresh all *.xml and *.csv supplier files in directory, caching by mtime & size."""
         if not directory.exists():
             return self.summaries()
 
+        base_dir = directory.resolve()
         feed_files = sorted(
             [*directory.glob("*.xml"), *directory.glob("*.csv")],
             key=lambda p: p.name,
@@ -499,8 +520,17 @@ class XmlFeedRegistry:
         active_local_ids: set[str] = set()
 
         for path in feed_files:
+            if path.is_symlink():
+                logger.warning("Skipping symlinked feed file: %s", path.name)
+                continue
             try:
-                stat = path.stat()
+                resolved_path = path.resolve(strict=True)
+            except OSError:
+                continue
+            if not resolved_path.is_relative_to(base_dir) or not resolved_path.is_file():
+                continue
+            try:
+                stat = resolved_path.stat()
             except OSError:
                 continue
             feed_id = f"local:{path.name}"
@@ -514,15 +544,19 @@ class XmlFeedRegistry:
                 continue
             if path.suffix.lower() == ".csv":
                 try:
-                    with path.open("rb") as f:
+                    with resolved_path.open("rb") as f:
                         supplier_name, items, detected_columns = parse_csv_feed(f, filename=path.name)
-                except ValueError:
-                    # Skip unrelated non-product CSV files in the project root
+                except (OSError, ValueError):
+                    # Skip unrelated non-product CSV files
                     continue
                 feed_format = "csv"
             else:
-                with path.open("rb") as f:
-                    supplier_name, items = parse_xml_feed(f, filename=path.name)
+                try:
+                    with resolved_path.open("rb") as f:
+                        supplier_name, items = parse_xml_feed(f, filename=path.name)
+                except (OSError, SafeET.ParseError, DefusedXmlException, ValueError) as exc:
+                    logger.warning("Skipping invalid local XML feed %s: %s", path.name, exc)
+                    continue
                 feed_format = "xml"
                 detected_columns = None
             active_local_ids.add(feed_id)
@@ -575,12 +609,10 @@ class XmlFeedRegistry:
         return feed.to_summary()
 
     async def add_url(self, url: str, supplier_override: str | None = None) -> dict[str, Any]:
-        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
-            resp = await client.get(url)
-            resp.raise_for_status()
-            raw = resp.content
-            content_type = resp.headers.get("content-type")
-        parsed_path = urlparse(url).path.rstrip("/")
+        fetched = await fetch_public_url_bytes(url)
+        raw = fetched.data
+        content_type = fetched.content_type
+        parsed_path = urlparse(fetched.final_url).path.rstrip("/")
         raw_name = Path(parsed_path).name
         feed_format = detect_feed_format(raw, filename=raw_name, content_type=content_type)
         fallback = "remote-feed.csv" if feed_format == "csv" else "remote-feed.xml"
@@ -601,6 +633,7 @@ class XmlFeedRegistry:
         sanitized_filename: str,
         supplier_name: str,
         feed_format: str = "xml",
+        allow_supplier_match: bool = True,
     ) -> str:
         """Match an existing local feed file by filename (case-insensitive) or supplier name + format."""
         if (directory / sanitized_filename).exists():
@@ -614,7 +647,7 @@ class XmlFeedRegistry:
         for feed in local_feeds:
             if feed.name.lower() == want_name:
                 return feed.name
-        if want_supplier:
+        if allow_supplier_match and want_supplier:
             for feed in local_feeds:
                 if (
                     feed.feed_format == feed_format
@@ -657,17 +690,28 @@ class XmlFeedRegistry:
         )
 
         self.sync_local_directory(directory)
+        # Prevent arbitrary cross-supplier file overwrites when supplier_override is explicitly specified
+        allow_supplier_match = not bool(supplier_override and supplier_override.strip())
         target_filename = self._resolve_local_target_filename(
-            directory, sanitized_filename, supplier_name, feed_format=feed_format
+            directory,
+            sanitized_filename,
+            supplier_name,
+            feed_format=feed_format,
+            allow_supplier_match=allow_supplier_match,
         )
-        target_path = directory / target_filename
+        if (directory.resolve() / target_filename).is_symlink():
+            raise ValueError("Target feed path cannot be a symlink")
+        target_path = resolve_contained_path(directory, target_filename, allow_subdirs=False)
         overwritten = target_path.exists()
 
         _atomic_write_bytes(target_path, raw)
 
         # Force sync_local_directory to reload the newly written file even if size/mtime match
         self._feeds.pop(f"local:{target_filename}", None)
-        self._remove_stale_nonlocal_feeds(target_filename, sanitized_filename, supplier_name)
+        if allow_supplier_match:
+            self._remove_stale_nonlocal_feeds(target_filename, sanitized_filename, supplier_name)
+        else:
+            self._remove_stale_nonlocal_feeds(target_filename, sanitized_filename, "")
         self.sync_local_directory(directory)
 
         return {
@@ -684,14 +728,12 @@ class XmlFeedRegistry:
         supplier_override: str | None = None,
     ) -> dict[str, Any]:
         """Fetch an XML or CSV feed from url, validate, atomically write to directory, and sync."""
-        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
-            resp = await client.get(url)
-            resp.raise_for_status()
-            raw = resp.content
-            content_type = resp.headers.get("content-type")
+        fetched = await fetch_public_url_bytes(url)
+        raw = fetched.data
+        content_type = fetched.content_type
         if not raw:
             raise ValueError("Fetched supplier feed is empty")
-        parsed_path = urlparse(url).path.rstrip("/")
+        parsed_path = urlparse(fetched.final_url).path.rstrip("/")
         raw_filename = Path(parsed_path).name
         feed_format = detect_feed_format(raw, filename=raw_filename, content_type=content_type)
         fallback = "remote-feed.csv" if feed_format == "csv" else "remote-feed.xml"
@@ -707,16 +749,21 @@ class XmlFeedRegistry:
         )
 
     def remove_feed(self, feed_id: str, directory: Path | None = None) -> bool:
+        target: Path | None = None
+        if feed_id.startswith("local:"):
+            rel = feed_id.removeprefix("local:")
+            if not rel or "\x00" in rel or "/" in rel or "\\" in rel or rel in {".", ".."} or ".." in rel:
+                raise ValueError("Invalid local feed identifier")
+            if directory is not None:
+                target = resolve_contained_path(directory, rel, allow_subdirs=False)
+
         removed = self._feeds.pop(feed_id, None) is not None
-        if removed and directory is not None and feed_id.startswith("local:"):
-            filename = Path(feed_id.removeprefix("local:")).name
-            if filename:
-                target = directory / filename
-                try:
-                    if target.is_file():
-                        target.unlink()
-                except OSError:
-                    pass
+        if removed and target is not None:
+            try:
+                if not target.is_symlink() and target.is_file():
+                    target.unlink()
+            except OSError:
+                pass
         return removed
 
     def clear_uploaded(self) -> None:

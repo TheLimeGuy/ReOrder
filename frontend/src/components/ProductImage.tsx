@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useState } from "react";
+import { safeHttpUrl } from "../lib/safeHttpUrl";
 
 interface ProductImageProps {
   src?: string | null;
@@ -23,21 +24,22 @@ export function ProductImage({
   compact = false,
   showPlaceholder = false,
 }: ProductImageProps) {
+  const safeSrc = safeHttpUrl(src);
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     setFailed(false);
     setLoaded(false);
-  }, [src]);
+  }, [safeSrc]);
 
-  const available = Boolean(src) && !failed;
+  const available = Boolean(safeSrc) && !failed;
 
   useEffect(() => {
     onAvailabilityChange?.(available);
   }, [available, onAvailabilityChange]);
 
-  if (!available || !src) {
+  if (!available || !safeSrc) {
     if (!showPlaceholder) {
       return null;
     }
@@ -90,7 +92,7 @@ export function ProductImage({
         }`}
       >
         <img
-          src={src}
+          src={safeSrc}
           alt={alt}
           loading="lazy"
           decoding="async"

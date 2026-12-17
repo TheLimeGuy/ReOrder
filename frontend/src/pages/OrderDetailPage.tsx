@@ -8,6 +8,7 @@ import { OrderItemsTable } from "../components/OrderItemsTable";
 import { UploadTicketDocModal } from "../components/UploadTicketDocModal";
 import { downloadBlobEndpoint, triggerFileDownload } from "../hooks/useSharedCartAndOrders";
 import { extractApiError } from "../lib/apiError";
+import { safeDocumentUrl } from "../lib/safeHttpUrl";
 import {
   AggregateOrderDetailResponse,
   OrderTicket,
@@ -957,12 +958,34 @@ export function OrderDetailPage({
                     doc.originalFilename,
                     doc.notes ? `— ${doc.notes}` : null,
                   ].filter(Boolean);
+                  const safeDownloadHref = safeDocumentUrl(doc.downloadUrl);
+                  if (!safeDownloadHref) {
+                    return (
+                      <span
+                        key={doc.id}
+                        title={titleParts.join(" ")}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-800 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
+                      >
+                        <Badge color={badgeColor} size="xs">
+                          {badgeText}
+                        </Badge>
+                        {doc.label && (
+                          <span className="rounded bg-gray-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-gray-700 dark:bg-neutral-800 dark:text-neutral-300">
+                            {doc.label}
+                          </span>
+                        )}
+                        <span className="max-w-[180px] truncate">
+                          {doc.originalFilename}
+                        </span>
+                      </span>
+                    );
+                  }
                   return (
                     <a
                       key={doc.id}
-                      href={doc.downloadUrl}
+                      href={safeDownloadHref}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       title={titleParts.join(" ")}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-100 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
                     >

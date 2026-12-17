@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
-from unittest.mock import AsyncMock
+import socket
 
 import httpx
 import pytest
@@ -156,8 +157,19 @@ def test_url_import_writes_local_overwrites_and_survives_reload(
         content=new_bytes,
         request=httpx.Request("GET", "https://example.com/feeds/syntech.xml?token=abc"),
     )
-    mock_get = AsyncMock(return_value=mock_resp)
-    monkeypatch.setattr(httpx.AsyncClient, "get", mock_get)
+
+    @asynccontextmanager
+    async def _mock_stream(self, method, url, **kwargs):
+        yield mock_resp
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))
+        ],
+    )
+    monkeypatch.setattr(httpx.AsyncClient, "stream", _mock_stream)
 
     client = TestClient(app)
     res = client.post(

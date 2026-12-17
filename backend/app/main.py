@@ -3,13 +3,15 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import threading
-import defusedxml.ElementTree as ET
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
+import defusedxml.ElementTree as ET
+from defusedxml import DefusedXmlException
 from fastapi import Cookie, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -18,6 +20,14 @@ from sqlalchemy.orm import Session
 
 from app import order_service, stock_import
 from app.db import FEEDS_DIR as DEFAULT_FEEDS_DIR, get_db, init_db
+from app.security import (
+    RemoteFetchError,
+    RemoteFetchTooLargeError,
+    build_content_disposition,
+    resolve_contained_path,
+    validate_public_http_url,
+    validate_uploaded_document,
+)
 from app.description_matcher import (
     DICTIONARY_OVERRIDES_PATH,
     DICTIONARY_PATH,
@@ -37,6 +47,111 @@ from app.reorder import (
 )
 from app.session_store import DEVICE_COOKIE_NAME, session_store
 from app.xml_feeds import xml_registry
+
+
+logger = logging.getLogger(__name__)
+
+MAX_FEED_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_FEED_BATCH_FILES = 10
+MAX_FEED_REQUEST_BYTES = 100 * 1024 * 1024
+MAX_STOCK_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_DOC_UPLOAD_BYTES = 20 * 1024 * 1024
+MAX_DOC_BATCH_FILES = 10
+MAX_DOC_REQUEST_BYTES = 50 * 1024 * 1024
+
+_CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' https: http: data: blob:; "
+    "font-src 'self' data:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'none'; "
+    "form-action 'self'"
+)
+
+
+class SecurityHeadersMiddleware:
+    """ASGI middleware setting baseline security headers without buffering streaming responses."""
+
+    def __init__(self, asgi_app: Any) -> None:
+        self.asgi_app = asgi_app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.asgi_app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: Any) -> None:
+            if message["type"] == "http.response.start":
+                raw_headers = list(message.get("headers") or [])
+                existing = {name.lower() for name, _ in raw_headers}
+                defaults = (
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"x-frame-options", b"DENY"),
+                    (b"referrer-policy", b"no-referrer"),
+                    (b"content-security-policy", _CSP_POLICY.encode("ascii")),
+                )
+                for name, value in defaults:
+                    if name not in existing:
+                        raw_headers.append((name, value))
+                message = {**message, "headers": raw_headers}
+            await send(message)
+
+        await self.asgi_app(scope, receive, send_with_headers)
+
+
+async def read_upload_limited(
+    file: UploadFile,
+    max_bytes: int,
+    chunk_size: int = 65536,
+) -> bytes:
+    """Stream-read an UploadFile up to max_bytes, raising HTTP 413 when exceeded."""
+    declared_size = getattr(file, "size", None)
+    if isinstance(declared_size, int) and declared_size > max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail="Uploaded file exceeds maximum allowed size",
+        )
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail="Uploaded file exceeds maximum allowed size",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+async def read_upload_batch_limited(
+    files: list[UploadFile],
+    *,
+    max_files: int,
+    max_file_bytes: int,
+    max_total_bytes: int,
+) -> list[tuple[UploadFile, bytes]]:
+    """Stream-read a batch of UploadFile objects enforcing file-count, per-file, and total byte caps."""
+    if len(files) > max_files:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Upload batch exceeds maximum allowed file count ({max_files})",
+        )
+    results: list[tuple[UploadFile, bytes]] = []
+    remaining = max_total_bytes
+    for file in files:
+        cap = min(max_file_bytes, remaining)
+        raw = await read_upload_limited(file, cap)
+        remaining = max(0, remaining - len(raw))
+        results.append((file, raw))
+    return results
 
 
 @asynccontextmanager
@@ -61,9 +176,10 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept", "Authorization", "Cache-Control", "Last-Event-ID"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 FEEDS_DIR = DEFAULT_FEEDS_DIR
@@ -288,7 +404,7 @@ def _set_device_cookie(response: Response, device_id: str) -> None:
         max_age=60 * 60 * 24 * 365,
         path="/",
         samesite="lax",
-        httponly=False,
+        httponly=True,
         secure=_cookie_secure,
     )
 
@@ -464,11 +580,16 @@ async def xml_upload(
     files: list[UploadFile] = File(...),
     supplier_name: str | None = Query(default=None),
 ) -> dict[str, Any]:
+    batch = await read_upload_batch_limited(
+        files,
+        max_files=MAX_FEED_BATCH_FILES,
+        max_file_bytes=MAX_FEED_UPLOAD_BYTES,
+        max_total_bytes=MAX_FEED_REQUEST_BYTES,
+    )
     saved_files: list[dict[str, Any]] = []
-    for file in files:
-        raw = await file.read()
+    for file, raw in batch:
         if not raw:
-            raise HTTPException(status_code=400, detail=f"Uploaded file '{file.filename}' is empty")
+            raise HTTPException(status_code=400, detail="Uploaded feed file is empty")
         try:
             saved = xml_registry.save_local_bytes(
                 raw,
@@ -477,10 +598,11 @@ async def xml_upload(
                 supplier_override=supplier_name,
                 content_type=file.content_type,
             )
-        except (ET.ParseError, ValueError) as exc:
+        except (ET.ParseError, DefusedXmlException, ValueError) as exc:
+            logger.warning("Rejected invalid uploaded feed file %r: %s", file.filename, exc)
             raise HTTPException(
                 status_code=400,
-                detail=f"Invalid feed file '{file.filename}': {exc}",
+                detail="Invalid or unsupported supplier feed file",
             ) from exc
         saved_files.append(saved)
     feeds = xml_registry.sync_local_directory(FEEDS_DIR)
@@ -490,16 +612,27 @@ async def xml_upload(
 
 @app.post("/api/xml/url")
 async def xml_from_url(payload: XmlUrlRequest) -> dict[str, Any]:
-    if not payload.url.strip().startswith(("http://", "https://")):
-        raise HTTPException(status_code=400, detail="URL must start with http:// or https://")
+    raw_url = payload.url.strip()
     try:
+        validated_url = validate_public_http_url(raw_url)
         saved = await xml_registry.save_local_url(
-            payload.url.strip(),
+            validated_url,
             directory=FEEDS_DIR,
             supplier_override=payload.supplierName,
         )
+    except RemoteFetchTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=exc.safe_message) from exc
+    except RemoteFetchError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
+    except (ET.ParseError, DefusedXmlException, ValueError) as exc:
+        logger.warning("Invalid supplier feed fetched from URL %s: %s", raw_url, exc)
+        raise HTTPException(
+            status_code=400,
+            detail="Fetched supplier feed is invalid or unsupported",
+        ) from exc
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Failed to fetch supplier feed: {exc}") from exc
+        logger.exception("Unexpected error fetching supplier feed from URL %s", raw_url)
+        raise HTTPException(status_code=400, detail="Failed to fetch supplier feed") from exc
     feeds = xml_registry.sync_local_directory(FEEDS_DIR)
     new_epoch = session_store.bump_dataset_epoch("Supplier feed imported from URL")
     return {"feeds": feeds, "datasetEpoch": new_epoch, "savedFiles": [saved]}
@@ -507,7 +640,11 @@ async def xml_from_url(payload: XmlUrlRequest) -> dict[str, Any]:
 
 @app.delete("/api/xml/{feed_id:path}")
 def xml_delete(feed_id: str) -> dict[str, Any]:
-    if not xml_registry.remove_feed(feed_id, directory=FEEDS_DIR):
+    try:
+        removed = xml_registry.remove_feed(feed_id, directory=FEEDS_DIR)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid supplier feed identifier") from exc
+    if not removed:
         raise HTTPException(status_code=404, detail="Supplier feed not found")
     feeds = xml_registry.summaries()
     new_epoch = session_store.bump_dataset_epoch("Supplier feed removed")
@@ -571,7 +708,7 @@ async def analyze_upload(
     if created:
         _set_device_cookie(response, device_id)
 
-    raw = await file.read()
+    raw = await read_upload_limited(file, MAX_STOCK_UPLOAD_BYTES)
     if not raw:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
     filename = file.filename or "STOCKLEVELINFO.TXT"
@@ -592,7 +729,11 @@ def export_csv(payload: ExportRequest) -> Response:
     return Response(
         content=zip_bytes,
         media_type="application/zip",
-        headers={"Content-Disposition": 'attachment; filename="reorder-export.zip"'},
+        headers={
+            "Content-Disposition": build_content_disposition(
+                "reorder-export.zip", disposition="attachment", fallback="reorder-export.zip"
+            )
+        },
     )
 
 
@@ -692,7 +833,7 @@ def export_cart_all_po(db: Session = Depends(get_db)) -> Response:
     return Response(
         content=zip_bytes,
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": build_content_disposition(filename, disposition="attachment")},
     )
 
 
@@ -702,7 +843,7 @@ def export_cart_stock_import(db: Session = Depends(get_db)) -> Response:
     return Response(
         content=csv_bytes,
         media_type="text/csv; charset=cp1252",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": build_content_disposition(filename, disposition="attachment")},
     )
 
 
@@ -715,7 +856,7 @@ def export_cart_supplier_stock_import(
     return Response(
         content=csv_bytes,
         media_type="text/csv; charset=cp1252",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": build_content_disposition(filename, disposition="attachment")},
     )
 
 
@@ -772,7 +913,7 @@ def export_orders_all_po(
     return Response(
         content=zip_bytes,
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": build_content_disposition(filename, disposition="attachment")},
     )
 
 
@@ -793,7 +934,7 @@ def export_ticket_po(
     return Response(
         content=csv_text,
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": build_content_disposition(filename, disposition="attachment")},
     )
 
 
@@ -806,13 +947,16 @@ def export_ticket_stock_import(
     return Response(
         content=csv_bytes,
         media_type="text/csv; charset=cp1252",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": build_content_disposition(filename, disposition="attachment")},
     )
 
 
 @app.post("/api/orders/extract-po-number")
 async def extract_po_number(file: UploadFile = File(...)) -> dict[str, str | None]:
-    raw = await file.read()
+    raw = await read_upload_limited(file, MAX_DOC_UPLOAD_BYTES)
+    ext, _mime = validate_uploaded_document(file.filename or "po.pdf", file.content_type, raw)
+    if ext != ".pdf":
+        raise HTTPException(status_code=400, detail="Only PDF files are supported for PO extraction")
     po_number = order_service.extract_po_number_from_pdf(raw, file.filename or "")
     return {"poNumber": po_number}
 
@@ -830,10 +974,16 @@ async def preview_order_document_parse(
     incoming_files = [*(files or []), *([file] if file is not None else [])]
     if not incoming_files:
         raise HTTPException(status_code=400, detail="At least one document file is required")
-    uploads: list[tuple[str, str | None, bytes]] = []
-    for f in incoming_files:
-        raw = await f.read()
-        uploads.append((f.filename or "document.bin", f.content_type, raw))
+    batch = await read_upload_batch_limited(
+        incoming_files,
+        max_files=MAX_DOC_BATCH_FILES,
+        max_file_bytes=MAX_DOC_UPLOAD_BYTES,
+        max_total_bytes=MAX_DOC_REQUEST_BYTES,
+    )
+    uploads: list[tuple[str, str | None, bytes]] = [
+        (f.filename or "document.bin", f.content_type, raw)
+        for f, raw in batch
+    ]
     return order_service.preview_ticket_document_parse(
         db=db,
         ticket_id=ticket_id,
@@ -893,9 +1043,14 @@ async def upload_order_document(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="Invalid unexpected_lines_json") from exc
 
+    batch = await read_upload_batch_limited(
+        incoming_files,
+        max_files=MAX_DOC_BATCH_FILES,
+        max_file_bytes=MAX_DOC_UPLOAD_BYTES,
+        max_total_bytes=MAX_DOC_REQUEST_BYTES,
+    )
     uploads: list[tuple[str, str | None, bytes, str | None]] = []
-    for idx, f in enumerate(incoming_files):
-        raw = await f.read()
+    for idx, (f, raw) in enumerate(batch):
         item_label = labels[idx] if idx < len(labels) and labels[idx] else label
         uploads.append((f.filename or "document.bin", f.content_type, raw, item_label))
 
@@ -922,11 +1077,17 @@ def download_order_document(
     doc_id: int,
     db: Session = Depends(get_db),
 ) -> FileResponse:
-    doc, path = order_service.get_document_file(db, ticket_id, doc_id)
+    doc, path, media_type, disposition = order_service.get_document_download(db, ticket_id, doc_id)
     return FileResponse(
         path=path,
-        media_type=doc.content_type,
-        headers={"Content-Disposition": f'inline; filename="{doc.original_filename}"'},
+        media_type=media_type,
+        headers={
+            "Content-Disposition": build_content_disposition(
+                doc.original_filename, disposition=disposition, fallback="document"
+            ),
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
     )
 
 
@@ -1039,18 +1200,22 @@ def serve_frontend_spa(full_path: str) -> Response:
     if normalized == "api" or normalized.startswith("api/"):
         raise HTTPException(status_code=404, detail="Not Found")
 
-    dist_dir = _get_frontend_dist_dir()
-    index_file = dist_dir / "index.html"
-    if not index_file.is_file():
+    dist_dir = _get_frontend_dist_dir().resolve()
+    index_file = (dist_dir / "index.html").resolve()
+    if not index_file.is_relative_to(dist_dir) or not index_file.is_file():
         raise HTTPException(
             status_code=503,
             detail="Frontend build not found; build frontend/dist or disable SERVE_FRONTEND.",
         )
 
+    if "\x00" in full_path or "\\" in full_path:
+        raise HTTPException(status_code=404, detail="Not Found")
+
     if normalized:
-        candidate = (dist_dir / normalized).resolve()
         try:
-            candidate.relative_to(dist_dir)
+            candidate = resolve_contained_path(
+                dist_dir, normalized, allow_subdirs=True, allow_base=False
+            )
         except ValueError as exc:
             raise HTTPException(status_code=404, detail="Not Found") from exc
         if candidate.is_file():

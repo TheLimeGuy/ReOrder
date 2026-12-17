@@ -8,7 +8,12 @@ from pathlib import Path
 from typing import Any, BinaryIO
 from urllib.parse import urlparse
 
+from app.security import _parse_http_url
+
 _CANDIDATE_DELIMITERS = (",", ";", "\t", "|")
+MAX_FEED_CSV_ROWS = 100_000
+MAX_FEED_CSV_COLS = 256
+MAX_FEED_CSV_TOTAL_CELLS = 2_000_000
 
 _INACTIVE_STATUSES = frozenset(
     {
@@ -134,12 +139,10 @@ _DATE_OR_VERSION_RE = re.compile(r"^(?:\d{4}[-_]?\d{2}[-_]?\d{2}|v\d+(?:\.\d+)*|
 
 
 def _parse_image_url(raw: str) -> str | None:
-    cleaned = raw.strip()
+    cleaned = _parse_http_url(raw)
     if not cleaned:
         return None
     lower = cleaned.lower()
-    if not lower.startswith(("http://", "https://")):
-        return None
     if "no_selection" in lower or "placeholder" in lower:
         return None
     return cleaned
@@ -900,9 +903,7 @@ def _detect_csv_supplier_name(
         for row in data_rows[:25]:
             if col >= len(row):
                 continue
-            parsed_url = _parse_image_url(row[col]) or (
-                row[col].strip() if row[col].strip().lower().startswith(("http://", "https://")) else None
-            )
+            parsed_url = _parse_image_url(row[col]) or _parse_http_url(row[col])
             if not parsed_url:
                 continue
             host = (urlparse(parsed_url).hostname or "").lower()
@@ -932,7 +933,17 @@ def parse_csv_feed(
     text = _decode_csv_bytes(raw)
     delimiter = _detect_delimiter(text)
 
-    all_rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+    all_rows: list[list[str]] = []
+    total_cells = 0
+    for row in csv.reader(io.StringIO(text), delimiter=delimiter):
+        if len(all_rows) >= MAX_FEED_CSV_ROWS:
+            raise ValueError(f"CSV feed exceeds maximum allowed rows ({MAX_FEED_CSV_ROWS})")
+        if len(row) > MAX_FEED_CSV_COLS:
+            raise ValueError(f"CSV feed exceeds maximum allowed columns ({MAX_FEED_CSV_COLS})")
+        total_cells += len(row)
+        if total_cells > MAX_FEED_CSV_TOTAL_CELLS:
+            raise ValueError(f"CSV feed exceeds maximum allowed cells ({MAX_FEED_CSV_TOTAL_CELLS})")
+        all_rows.append(row)
     header_idx = _find_header_row(all_rows)
     headers = [h.strip() for h in all_rows[header_idx]]
     data_rows = [
@@ -997,12 +1008,7 @@ def parse_csv_feed(
         image_url = _parse_image_url(_cell(row, "imageUrl")) or _parse_image_url(
             _cell(row, "thumbnailUrl")
         )
-        raw_url = _cell(row, "url")
-        url = (
-            raw_url
-            if raw_url.lower().startswith(("http://", "https://"))
-            else None
-        )
+        url = _parse_http_url(_cell(row, "url"))
 
         raw_eta = _cell(row, "eta")
         eta: str | None = None

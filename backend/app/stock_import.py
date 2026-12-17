@@ -23,6 +23,7 @@ from app.description_templates import (
     sanitize_fincon_ascii,
 )
 from app.reorder import _normalize_supplier_for_export, load_stock_dataframe
+from app.security import _parse_http_url, sanitize_csv_cell
 from app.session_store import session_store
 from app.xml_feeds import xml_registry
 
@@ -473,7 +474,8 @@ def build_stock_import_rows(
         raw_barcode = re.sub(r"\s+", "", sanitize_fincon_ascii(str(meta.get("barcode") or "")))
         stockbar = raw_barcode[:20]
         brand = _clean_str(meta.get("brand"), 15, upper=True)
-        url = _clean_str(meta.get("url"), 200)
+        safe_url = _parse_http_url(meta.get("url"))
+        url = _clean_str(safe_url, 200) if safe_url else ""
         warant = meta.get("warranty") if meta.get("warranty") is not None else dflts.get("warant")
         warant_str = str(int(warant)) if warant is not None and int(warant) >= 0 else ""
         minmargin_val = dflts.get("minmargin")
@@ -546,6 +548,7 @@ def export_stock_import_csv(
     if dflts.get("includeHeaderRow", False):
         writer.writeheader()
     for r in rows:
-        writer.writerow(r)
+        safe_row = {k: sanitize_csv_cell(v) for k, v in r.items()}
+        writer.writerow(safe_row)
 
     return buf.getvalue().encode("cp1252", errors="replace")
