@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 from urllib.parse import urlparse
 
 import defusedxml.ElementTree as SafeET
-import defusedxml.ElementTree as SafeET
 from defusedxml import DefusedXmlException
 
 from app.csv_feeds import parse_csv_feed
@@ -521,7 +520,7 @@ class XmlFeedRegistry:
         self._feeds: dict[str, LoadedXmlFeed] = {}
 
     def sync_local_directory(self, directory: Path) -> list[dict[str, Any]]:
-        """Load or refresh all *.xml, *.csv, and *.tsv supplier files in directory, caching by mtime & size."""
+        """Load or refresh *.xml, *.csv, and *.tsv supplier feeds in the configured feeds directory (``FEEDS_DIR``), caching by mtime & size."""
         with self._lock:
             if not directory.exists():
                 for fid in list(self._feeds.keys()):
@@ -564,7 +563,7 @@ class XmlFeedRegistry:
                         with resolved_path.open("rb") as f:
                             supplier_name, items, detected_columns = parse_csv_feed(f, filename=path.name)
                     except (ValueError, OSError, csv.Error):
-                        # Skip corrupt or unrelated non-product CSV/TSV files
+                        # Skip corrupt or unrelated non-product CSV/TSV files in FEEDS_DIR
                         continue
                     feed_format = "csv"
                 else:
@@ -589,7 +588,7 @@ class XmlFeedRegistry:
                     detected_columns=detected_columns,
                 )
 
-            # Remove local feeds whose files were deleted or became unreadable
+            # Remove local feeds whose files were deleted from FEEDS_DIR or became unreadable
             for fid in list(self._feeds.keys()):
                 if fid.startswith("local:") and fid not in active_local_ids:
                     del self._feeds[fid]
@@ -681,7 +680,7 @@ class XmlFeedRegistry:
     def _remove_stale_nonlocal_feeds(
         self, target_filename: str, sanitized_filename: str, supplier_name: str
     ) -> None:
-        """Remove any in-memory upload:/url: feeds superseded by a saved local XML file."""
+        """Remove any in-memory upload:/url: feeds superseded by a saved local feed file."""
         want_names = {target_filename.lower(), sanitized_filename.lower()}
         want_supplier = supplier_name.strip().lower()
         for fid in list(self._feeds.keys()):
