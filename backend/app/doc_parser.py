@@ -733,6 +733,16 @@ def _parse_pdf_bytes(raw_bytes: bytes, filename: str) -> dict[str, Any]:
     }
 
 
+_HDR_SKU_STRONG_RE = re.compile(
+    r"\b(?:sku|item\s*(?:no|num(?:ber)?|code|id)|product\s*(?:no|num(?:ber)?|code)|stock\s*(?:no|num(?:ber)?|code)|part\s*(?:no|num(?:ber)?|code))\b"
+)
+_HDR_SKU_WEAK_RE = re.compile(r"\b(?:parts?|code|id)\b")
+_HDR_DESC_RE = re.compile(r"\b(?:description|desc|particulars|product(?:\s+name)?|item\s+name)\b")
+_HDR_QTY_RE = re.compile(r"\b(?:qty|quantity|units?|qreq)\b")
+_HDR_PRICE_RE = re.compile(r"\b(?:unit\s*price|unitpr|price|cost|rate)\b")
+_HDR_TOTAL_RE = re.compile(r"\b(?:line\s*total|total(?:\s*(?:excl|incl))?|nett|amount)\b")
+
+
 def _parse_tabular_rows(rows: list[list[Any]], filename: str, layout: str) -> dict[str, Any]:
     if not rows:
         return {
@@ -748,18 +758,24 @@ def _parse_tabular_rows(rows: list[list[Any]], filename: str, layout: str) -> di
     for idx, row in enumerate(rows[:20]):
         cells = [str(c or "").strip().lower() for c in row]
         candidate: dict[str, int] = {}
+        sku_strong = False
         for ci, cell in enumerate(cells):
             if not cell:
                 continue
-            if "sku" not in candidate and any(k in cell for k in ("sku", "item no", "item code", "product code", "part", "code", "id")):
+            if _HDR_SKU_STRONG_RE.search(cell):
+                if "sku" not in candidate or not sku_strong:
+                    candidate["sku"] = ci
+                    sku_strong = True
+                continue
+            if "sku" not in candidate and _HDR_SKU_WEAK_RE.search(cell):
                 candidate["sku"] = ci
-            elif "desc" not in candidate and any(k in cell for k in ("description", "desc", "product", "item name")):
+            elif "desc" not in candidate and _HDR_DESC_RE.search(cell):
                 candidate["desc"] = ci
-            elif "qty" not in candidate and any(k in cell for k in ("qty", "quantity", "units", "qreq")):
+            elif "qty" not in candidate and _HDR_QTY_RE.search(cell):
                 candidate["qty"] = ci
-            elif "price" not in candidate and any(k in cell for k in ("unit price", "unitpr", "price", "cost", "rate")):
+            elif "price" not in candidate and _HDR_PRICE_RE.search(cell):
                 candidate["price"] = ci
-            elif "total" not in candidate and any(k in cell for k in ("line total", "total", "nett", "amount")):
+            elif "total" not in candidate and _HDR_TOTAL_RE.search(cell):
                 candidate["total"] = ci
         if "sku" in candidate and "qty" in candidate:
             header_idx = idx
@@ -775,9 +791,10 @@ def _parse_tabular_rows(rows: list[list[Any]], filename: str, layout: str) -> di
             "warnings": ["Could not locate SKU and Quantity header columns — enter values manually."],
         }
 
+    req_max = max(col_map["sku"], col_map["qty"])
     parsed: list[dict[str, Any]] = []
     for row in rows[header_idx + 1 :]:
-        if not row or len(row) <= max(col_map.values()):
+        if not row or len(row) <= req_max:
             continue
         raw_sku = str(row[col_map["sku"]] or "").strip()
         if not raw_sku or raw_sku.lower() in ("total", "sub-total", "subtotal", "vat"):
@@ -786,9 +803,14 @@ def _parse_tabular_rows(rows: list[list[Any]], filename: str, layout: str) -> di
         if qty_val is None or qty_val < 0:
             continue
         qty = int(round(qty_val))
-        desc = str(row[col_map["desc"]] or "").strip() if "desc" in col_map else ""
-        unit_price = parse_decimal(row[col_map["price"]]) if "price" in col_map else None
-        line_total = parse_decimal(row[col_map["total"]]) if "total" in col_map else None
+
+        def _opt_cell(key: str) -> Any:
+            ci = col_map.get(key)
+            return row[ci] if ci is not None and ci < len(row) else None
+
+        desc = str(_opt_cell("desc") or "").strip()
+        unit_price = parse_decimal(_opt_cell("price"))
+        line_total = parse_decimal(_opt_cell("total"))
         if unit_price is not None:
             unit_price = round(unit_price, 2)
         if line_total is not None:
@@ -1190,7 +1212,7 @@ def match_lines_to_ticket_items(
             ak = _alnum_key(c)
             if ak and ak not in alnum_map:
                 alnum_map[ak] = it
-            for v in _normalized_sku_variants(c):
+            for v in _normalized_sku_variants(c, is_catalog=True):
                 if v and v not in variant_map:
                     variant_map[v] = it
             suf = _trailing_numeric_suffix(c)
@@ -1213,7 +1235,12 @@ def match_lines_to_ticket_items(
         matched_item = exact_map.get(low) or alnum_map.get(ak)
         match_method = "exact"
         if matched_item is None:
-            for v in _normalized_sku_variants(raw_sku):
+            for v in _normalized_sku_variants(raw_sku, is_catalog=False):
+                if v in variant_map:
+                    matched_item = variant_map[v]
+                    break
+        if matched_item is None:
+            for v in _normalized_sku_variants(raw_sku, is_catalog=True):
                 if v in variant_map:
                     matched_item = variant_map[v]
                     break

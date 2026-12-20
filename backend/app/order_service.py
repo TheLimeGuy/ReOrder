@@ -538,6 +538,26 @@ def _extract_doc_short_ref(filename: str) -> str | None:
     return m.group(1) if m else None
 
 
+def _doc_order_key(d: TicketDocument) -> tuple[datetime, int]:
+    dt = (
+        d.uploaded_at.replace(tzinfo=timezone.utc)
+        if d.uploaded_at and d.uploaded_at.tzinfo is None
+        else (d.uploaded_at or datetime.min.replace(tzinfo=timezone.utc))
+    )
+    return (dt, d.id)
+
+
+def _latest_upstream_revision_key(documents: list[TicketDocument]) -> tuple[datetime, int] | None:
+    return max(
+        (
+            _doc_order_key(d)
+            for d in documents
+            if d.is_revision and d.doc_type in ("po", "quote", "sales_order")
+        ),
+        default=None,
+    )
+
+
 def _build_ticket_delivery_context(ticket: OrderTicket) -> dict[str, Any]:
     docs = list(getattr(ticket, "documents", None) or [])
     doc_lines = list(getattr(ticket, "document_lines", None) or [])
@@ -547,6 +567,9 @@ def _build_ticket_delivery_context(ticket: OrderTicket) -> dict[str, Any]:
     so_seq_by_id: dict[int, int] = {d.id: idx + 1 for idx, d in enumerate(active_so_docs)}
 
     active_grv_docs = _active_docs_for_type(docs, "grv")
+    latest_rev_key = _latest_upstream_revision_key(docs)
+    if latest_rev_key is not None:
+        active_grv_docs = [d for d in active_grv_docs if _doc_order_key(d) > latest_rev_key]
     active_grv_ids = {d.id for d in active_grv_docs}
     has_grv_doc = len(active_grv_docs) > 0
 
@@ -1761,15 +1784,7 @@ def _active_docs_for_type(documents: list[TicketDocument], doc_type: str) -> lis
     docs = [d for d in documents if d.doc_type == doc_type]
     if not docs:
         return []
-    ordered = sorted(
-        docs,
-        key=lambda d: (
-            d.uploaded_at.replace(tzinfo=timezone.utc)
-            if d.uploaded_at and d.uploaded_at.tzinfo is None
-            else (d.uploaded_at or datetime.min.replace(tzinfo=timezone.utc)),
-            d.id,
-        ),
-    )
+    ordered = sorted(docs, key=_doc_order_key)
     last_rev_idx = -1
     for idx, d in enumerate(ordered):
         if d.is_revision:
@@ -1784,6 +1799,7 @@ def _recompute_doc_type_aggregates_and_discrepancies(
     ticket: OrderTicket,
     doc_type: str,
     mode: str,
+    allow_omitted_zero: bool = True,
 ) -> None:
     """Aggregate active TicketDocumentLines for doc_type and rebuild TicketDiscrepancy rows."""
     if doc_type not in ("quote", "sales_order"):
@@ -1821,7 +1837,9 @@ def _recompute_doc_type_aggregates_and_discrepancies(
     # Update item-level aggregated fields when lines exist
     if active_lines:
         for item in ticket.items:
-            agg_qty = item_qty_sum.get(item.id, 0) if item.id in item_qty_sum else (0 if active_lines else None)
+            if item.id not in item_qty_sum and not allow_omitted_zero:
+                continue
+            agg_qty = item_qty_sum.get(item.id, 0)
             agg_price = (
                 round(item_price_num[item.id] / item_price_den[item.id], 2)
                 if item.id in item_price_den and item_price_den[item.id] > 0
@@ -1853,6 +1871,8 @@ def _recompute_doc_type_aggregates_and_discrepancies(
     is_partial = mode == "accumulate"
 
     for item in ticket.items:
+        if not allow_omitted_zero and item.id not in item_qty_sum:
+            continue
         doc_qty = item.quoted_qty if doc_type == "quote" else item.sales_order_qty
         doc_price = item.quoted_unit_price if doc_type == "quote" else item.sales_order_unit_price
         if doc_qty is None and doc_price is None:
@@ -1928,6 +1948,90 @@ def _recompute_doc_type_aggregates_and_discrepancies(
                 acknowledged_at=ack_info[2] if ack_info else None,
             )
         )
+
+
+def _clear_stale_grv_state(db: Session, ticket: OrderTicket) -> None:
+    """Clear stale GRV quantities and GRV-only shortfalls when a revision rolls back before booked_in."""
+    for item in ticket.items:
+        item.received_qty = None
+        if item.qty_lowered_by_quote:
+            item.shortfall_qty = max(0, item.original_ordered_qty - item.current_qty)
+            if item.shortfall_qty == 0:
+                item.qty_lowered_by_quote = False
+                item.shortfall_reason = None
+        else:
+            item.shortfall_qty = 0
+            item.shortfall_reason = None
+    for ln in list(ticket.document_lines or []):
+        if ln.doc_type == "grv":
+            ticket.document_lines.remove(ln)
+            db.delete(ln)
+    for d in list(ticket.discrepancies or []):
+        if d.doc_type == "grv":
+            ticket.discrepancies.remove(d)
+            db.delete(d)
+
+
+def _apply_quote_revision_qty(
+    item: OrderTicketItem,
+    doc_qty: int,
+    entry: dict[str, Any],
+    shortfall_entries: list[tuple[OrderTicketItem, int, str]],
+) -> None:
+    """Update item current_qty and shortfall state for a revised quote (upward or downward)."""
+    target_qty = min(doc_qty, item.original_ordered_qty)
+    if target_qty < item.current_qty:
+        diff = item.current_qty - target_qty
+        reason = str(entry.get("reason") or "Lower quantity on supplier quote").strip()
+        item.current_qty = target_qty
+        item.qty_lowered_by_quote = True
+        item.shortfall_qty = item.original_ordered_qty - target_qty
+        item.shortfall_reason = reason
+        shortfall_entries.append((item, diff, reason))
+    else:
+        item.current_qty = target_qty
+        remaining_shortfall = max(0, item.original_ordered_qty - target_qty)
+        item.shortfall_qty = remaining_shortfall
+        if remaining_shortfall == 0:
+            item.qty_lowered_by_quote = False
+            item.shortfall_reason = None
+        else:
+            item.qty_lowered_by_quote = True
+            if entry.get("reason"):
+                item.shortfall_reason = str(entry.get("reason")).strip()
+
+
+def _resolve_doc_type_rescan_mode(
+    ticket: OrderTicket,
+    active_docs: list[TicketDocument],
+    doc_type: str,
+) -> str:
+    """Infer effective reconciliation mode ('accumulate', 'finalize', or 'replace') for active docs."""
+    mode = "replace"
+    saw_explicit_mode = False
+    for d in active_docs:
+        if d.reconciliation_mode in ("accumulate", "finalize", "replace"):
+            mode = d.reconciliation_mode
+            saw_explicit_mode = True
+    if saw_explicit_mode:
+        return mode
+    doc_word = "quote" if doc_type == "quote" else "sales order"
+    partial_marker = f"partial {doc_word} quantities recorded"
+    events_chrono = sorted(
+        getattr(ticket, "events", None) or [],
+        key=lambda ev: (
+            ev.created_at.replace(tzinfo=timezone.utc)
+            if ev.created_at and ev.created_at.tzinfo is None
+            else (ev.created_at or datetime.min.replace(tzinfo=timezone.utc)),
+            ev.id,
+        ),
+    )
+    for ev in events_chrono:
+        if ev.event_type == "document_revision" and doc_word in (ev.summary or "").lower():
+            mode = "replace"
+        elif ev.event_type == "document_uploaded" and partial_marker in (ev.summary or "").lower():
+            mode = "accumulate"
+    return mode
 
 
 def _validate_and_inspect_upload(
@@ -2180,6 +2284,7 @@ def upload_ticket_documents(
         .options(
             selectinload(OrderTicket.items),
             selectinload(OrderTicket.documents),
+            selectinload(OrderTicket.events),
             selectinload(OrderTicket.document_lines),
             selectinload(OrderTicket.discrepancies),
         )
@@ -2275,6 +2380,16 @@ def upload_ticket_documents(
     items_by_id = {it.id: it for it in ticket.items}
     shortfall_entries: list[tuple[OrderTicketItem, int, str]] = []
     pending_doc_lines: list[dict[str, Any]] = []
+    reconciled_item_ids: set[int] = set()
+
+    is_upstream_rollback = (
+        is_revision
+        and doc_type in ("po", "quote", "sales_order")
+        and STAGE_ORDER.get(target_status, 0) < STAGE_ORDER["booked_in"]
+        and (prev_status == "booked_in" or any(it.received_qty is not None for it in ticket.items))
+    )
+    if is_upstream_rollback:
+        _clear_stale_grv_state(db, ticket)
 
     if doc_type in ("quote", "sales_order") and reconciliation:
         qty_field = "quotedQty" if doc_type == "quote" else "salesOrderQty"
@@ -2287,6 +2402,7 @@ def upload_ticket_documents(
             item = items_by_id.get(item_id)
             if not item:
                 continue
+            reconciled_item_ids.add(item.id)
 
             raw_qty = entry.get(qty_field)
             if raw_qty is None:
@@ -2348,17 +2464,17 @@ def upload_ticket_documents(
 
             if doc_type == "quote":
                 if mode == "replace":
-                    if doc_qty < item.current_qty:
+                    item.quoted_qty = doc_qty
+                    if is_revision:
+                        _apply_quote_revision_qty(item, doc_qty, entry, shortfall_entries)
+                    elif doc_qty < item.current_qty:
                         diff = item.current_qty - doc_qty
                         reason = str(entry.get("reason") or "Lower quantity on supplier quote").strip()
-                        item.quoted_qty = doc_qty
                         item.current_qty = doc_qty
                         item.qty_lowered_by_quote = True
                         item.shortfall_qty = (item.shortfall_qty or 0) + diff
                         item.shortfall_reason = reason
                         shortfall_entries.append((item, diff, reason))
-                    else:
-                        item.quoted_qty = doc_qty
                     if doc_unit_price is not None:
                         item.quoted_unit_price = doc_unit_price
                 else:
@@ -2367,14 +2483,17 @@ def upload_ticket_documents(
                     item.quoted_qty = new_total
                     if doc_unit_price is not None:
                         item.quoted_unit_price = doc_unit_price
-                    if mode == "finalize" and new_total < item.current_qty:
-                        diff = item.current_qty - new_total
-                        reason = str(entry.get("reason") or "Lower quantity on supplier quote").strip()
-                        item.current_qty = new_total
-                        item.qty_lowered_by_quote = True
-                        item.shortfall_qty = (item.shortfall_qty or 0) + diff
-                        item.shortfall_reason = reason
-                        shortfall_entries.append((item, diff, reason))
+                    if mode == "finalize":
+                        if is_revision:
+                            _apply_quote_revision_qty(item, new_total, entry, shortfall_entries)
+                        elif new_total < item.current_qty:
+                            diff = item.current_qty - new_total
+                            reason = str(entry.get("reason") or "Lower quantity on supplier quote").strip()
+                            item.current_qty = new_total
+                            item.qty_lowered_by_quote = True
+                            item.shortfall_qty = (item.shortfall_qty or 0) + diff
+                            item.shortfall_reason = reason
+                            shortfall_entries.append((item, diff, reason))
             else:
                 # sales_order
                 if mode == "replace":
@@ -2510,6 +2629,14 @@ def upload_ticket_documents(
             written_paths.append(target_path)
             target_path.write_bytes(raw_bytes)
 
+            stored_mode = (
+                mode
+                if (
+                    doc_type in ("quote", "sales_order")
+                    and (reconciliation or unexpected_lines or mode != "replace" or is_revision)
+                )
+                else None
+            )
             clean_orig_name = Path(fname.replace("\\", "/")).name or safe_name
             doc = TicketDocument(
                 ticket_id=ticket.id,
@@ -2517,6 +2644,7 @@ def upload_ticket_documents(
                 version=ver,
                 is_revision=is_revision,
                 label=clean_label,
+                reconciliation_mode=stored_mode,
                 original_filename=clean_orig_name,
                 stored_filename=stored_filename,
                 content_type=validated_mimes[idx],
@@ -2557,7 +2685,16 @@ def upload_ticket_documents(
             db.flush()
 
         if doc_type in ("quote", "sales_order") and (reconciliation or unexpected_lines):
-            _recompute_doc_type_aggregates_and_discrepancies(db, ticket, doc_type, mode)
+            allow_omitted_zero = bool(reconciliation) and (
+                {it.id for it in ticket.items} <= reconciled_item_ids
+            )
+            _recompute_doc_type_aggregates_and_discrepancies(
+                db,
+                ticket,
+                doc_type,
+                mode,
+                allow_omitted_zero=allow_omitted_zero,
+            )
 
         # Update stage (non-revisions only advance forward; revisions can roll back)
         if doc_type in DOC_TARGET_STATUS:
@@ -2934,6 +3071,7 @@ def rescan_ticket_documents(
         .options(
             selectinload(OrderTicket.items),
             selectinload(OrderTicket.documents),
+            selectinload(OrderTicket.events),
             selectinload(OrderTicket.document_lines),
             selectinload(OrderTicket.discrepancies),
         )
@@ -2955,8 +3093,12 @@ def rescan_ticket_documents(
     scanned_docs = 0
     parsed_docs = 0
 
+    latest_rev_key = _latest_upstream_revision_key(ticket.documents)
+
     for doc_type in ("quote", "sales_order", "grv"):
         active_docs = _active_docs_for_type(ticket.documents, doc_type)
+        if doc_type == "grv" and latest_rev_key is not None:
+            active_docs = [d for d in active_docs if _doc_order_key(d) > latest_rev_key]
         if not active_docs:
             continue
         active_doc_ids = {d.id for d in active_docs}
@@ -2994,14 +3136,14 @@ def rescan_ticket_documents(
                     doc.notes = str(res["backorderNote"])
             parsed_results.append((doc, res))
 
-        if any(r["parseStatus"] == "parsed" for _d, r in parsed_results):
+        parsed_doc_ids = {d.id for d, r in parsed_results if r["parseStatus"] == "parsed"}
+        if parsed_doc_ids:
             for existing_ln in list(ticket.document_lines or []):
-                if existing_ln.doc_type == doc_type and existing_ln.document_id in active_doc_ids:
+                if existing_ln.doc_type == doc_type and existing_ln.document_id in parsed_doc_ids:
                     ticket.document_lines.remove(existing_ln)
                     db.delete(existing_ln)
             db.flush()
 
-            grv_qty_by_item: dict[int, int] = {}
             for doc, res in parsed_results:
                 if res["parseStatus"] != "parsed":
                     continue
@@ -3011,8 +3153,6 @@ def rescan_ticket_documents(
                 for ml in matched_lines:
                     mid = int(ml["matchedItemId"])
                     mqty = max(0, int(ml.get("qty") or 0))
-                    if doc_type == "grv":
-                        grv_qty_by_item[mid] = grv_qty_by_item.get(mid, 0) + mqty
                     ln_row = TicketDocumentLine(
                         ticket_id=ticket.id,
                         document_id=doc.id,
@@ -3051,11 +3191,27 @@ def rescan_ticket_documents(
 
             db.flush()
             if doc_type == "grv":
+                grv_qty_by_item: dict[int, int] = {}
+                for ln in ticket.document_lines or []:
+                    if (
+                        ln.doc_type == "grv"
+                        and ln.document_id in active_doc_ids
+                        and not ln.is_unexpected
+                        and ln.ticket_item_id is not None
+                    ):
+                        grv_qty_by_item[ln.ticket_item_id] = (
+                            grv_qty_by_item.get(ln.ticket_item_id, 0) + max(0, ln.qty)
+                        )
                 for it in ticket.items:
                     it.received_qty = grv_qty_by_item.get(it.id, 0)
             else:
+                effective_mode = _resolve_doc_type_rescan_mode(ticket, active_docs, doc_type)
                 _recompute_doc_type_aggregates_and_discrepancies(
-                    db, ticket, doc_type, mode="replace"
+                    db,
+                    ticket,
+                    doc_type,
+                    mode=effective_mode,
+                    allow_omitted_zero=(effective_mode != "accumulate"),
                 )
 
     clean_actor = actor_name.strip() if actor_name else None
@@ -3118,6 +3274,11 @@ def cancel_ticket(
         raise HTTPException(status_code=404, detail="Order ticket not found")
     if ticket.status == "cancelled":
         return get_ticket_detail(db, ticket_id)
+    if ticket.ticket_kind == "standard" and ticket.status == "booked_in":
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot cancel a ticket that is already booked in",
+        )
 
     prev_status = ticket.status
     ticket.status = "cancelled"
@@ -3172,17 +3333,42 @@ def resolve_action_ticket(
         raise HTTPException(status_code=404, detail="Ticket not found")
     if ticket.ticket_kind != "action_required":
         raise HTTPException(status_code=400, detail="Only Action Required tickets can be resolved")
-    ticket.resolved = True
-    ticket.resolved_note = note.strip() if note else "Marked resolved"
-    ticket.resolved_at = _utcnow()
+    if ticket.status == "cancelled":
+        raise HTTPException(status_code=400, detail="Cannot resolve a cancelled Action Required ticket")
+    if ticket.resolved:
+        raise HTTPException(status_code=400, detail="Action Required ticket is already resolved")
+
+    clean_note = note.strip() if note else "Marked resolved"
     clean_actor = actor_name.strip() if actor_name else None
+    now = _utcnow()
+    claim = db.execute(
+        update(OrderTicket)
+        .where(
+            OrderTicket.id == ticket_id,
+            OrderTicket.ticket_kind == "action_required",
+            OrderTicket.resolved.is_(False),
+            OrderTicket.status != "cancelled",
+        )
+        .values(
+            resolved=True,
+            resolved_note=clean_note,
+            resolved_at=now,
+            updated_at=now,
+        )
+    )
+    if claim.rowcount != 1:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail="Action Required ticket is already resolved or cancelled",
+        )
     db.add(
         TicketEvent(
             ticket_id=ticket.id,
             event_type="action_resolved",
             from_status=ticket.status,
             to_status=ticket.status,
-            summary=ticket.resolved_note,
+            summary=clean_note,
             actor_name=clean_actor,
         )
     )

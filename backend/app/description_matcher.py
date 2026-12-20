@@ -479,6 +479,21 @@ def _pair_match_score(
     return None
 
 
+def _norm_pair(a: str, b: str) -> tuple[str, str]:
+    na, nb = a.strip().upper(), b.strip().upper()
+    return (na, nb) if na <= nb else (nb, na)
+
+
+def _build_never_pairs(config: dict[str, Any]) -> set[tuple[str, str]]:
+    pairs: set[tuple[str, str]] = set()
+    for pair in config.get("neverGroup", []):
+        if isinstance(pair, (list, tuple)) and len(pair) == 2:
+            a, b = str(pair[0]).strip().upper(), str(pair[1]).strip().upper()
+            if a and b:
+                pairs.add((a, b) if a <= b else (b, a))
+    return pairs
+
+
 def _shared_vocab(config: dict[str, Any]) -> tuple[set[str], set[str]]:
     brand_vocab = {w.lower() for w in config.get("brandTokens", [])}
     generic_type_words = (
@@ -508,7 +523,9 @@ def assign_similarity_groups(
     ft = _FeatureTable(items, config, code_key="itemNo")
     itemno_to_idx: dict[str, int] = {}
     for idx, item in enumerate(items):
-        itemno_to_idx[ft.codes[idx]] = idx
+        code_norm = ft.codes[idx].strip().upper()
+        if code_norm and code_norm not in itemno_to_idx:
+            itemno_to_idx[code_norm] = idx
         item["normalizedDescription"] = ft.search_texts[idx]
 
     def is_high_volume(idx: int) -> bool:
@@ -523,15 +540,10 @@ def assign_similarity_groups(
             return False
 
     # Build neverGroup pair set
-    never_pairs: set[tuple[str, str]] = set()
-    for pair in config.get("neverGroup", []):
-        if len(pair) == 2:
-            a, b = str(pair[0]), str(pair[1])
-            never_pairs.add((min(a, b), max(a, b)))
+    never_pairs = _build_never_pairs(config)
 
     def is_forbidden(i: int, j: int) -> bool:
-        a, b = ft.codes[i], ft.codes[j]
-        return (min(a, b), max(a, b)) in never_pairs
+        return _norm_pair(ft.codes[i], ft.codes[j]) in never_pairs
 
     brand_vocab, generic_type_words = _shared_vocab(config)
 
@@ -616,7 +628,11 @@ def assign_similarity_groups(
 
     # Apply manual alwaysGroup overrides
     for group_list in config.get("alwaysGroup", []):
-        indices = [itemno_to_idx[ino] for ino in group_list if ino in itemno_to_idx]
+        indices: list[int] = []
+        for ino in group_list:
+            key = str(ino).strip().upper()
+            if key in itemno_to_idx:
+                indices.append(itemno_to_idx[key])
         for k in range(1, len(indices)):
             if not is_forbidden(indices[0], indices[k]):
                 uf.union(indices[0], indices[k])
@@ -656,7 +672,7 @@ def _is_primary_supplier(item_supplier: str, feed_supplier: str) -> bool:
 
 
 _SKU_SEP_RE = re.compile(r"[-/\s]+")
-_TP_PREFIX_RE = re.compile(r"^(?:TL|TP)[-\s]+(.+)$")
+_TP_PREFIX_RE = re.compile(r"^(?:TL|TP)[-\s]+(.+)$", re.IGNORECASE)
 _UG_CAT_5D_RE = re.compile(r"^UG-[A-Z0-9]+-(\d{5})$")
 _UG_SUP_5D_RE = re.compile(r"^[A-Z0-9]+-(\d{5})$")
 
@@ -667,16 +683,19 @@ def _is_alnum_sku(code: str) -> bool:
 
 def _normalized_sku_variants(code: str, is_catalog: bool = False) -> list[str]:
     """Return safe normalized SKU variants (stripped separators, TP-Link prefix, Apple ZA prefix)."""
+    norm_code = (code or "").strip().upper()
+    if not norm_code:
+        return []
     variants: list[str] = []
-    compact = _SKU_SEP_RE.sub("", code)
+    compact = _SKU_SEP_RE.sub("", norm_code)
     if _is_alnum_sku(compact):
         variants.append(compact)
-    m_tp = _TP_PREFIX_RE.match(code)
+    m_tp = _TP_PREFIX_RE.match(norm_code)
     if m_tp:
         tp_compact = _SKU_SEP_RE.sub("", m_tp.group(1))
         if _is_alnum_sku(tp_compact) and tp_compact not in variants:
             variants.append(tp_compact)
-    if is_catalog and code.startswith("ZA") and len(compact) >= 8:
+    if is_catalog and norm_code.startswith("ZA") and len(compact) >= 8:
         za_stripped = compact[2:]
         if _is_alnum_sku(za_stripped) and za_stripped not in variants:
             variants.append(za_stripped)
@@ -957,11 +976,7 @@ def match_catalog_to_supplier_items(
     max_bucket = max(80, int(len(supplier_items) * 0.20))
 
     # Build neverGroup pairs so manual splits can also suppress false cross-catalog links
-    never_pairs: set[tuple[str, str]] = set()
-    for pair in config.get("neverGroup", []):
-        if len(pair) == 2:
-            a, b = str(pair[0]), str(pair[1])
-            never_pairs.add((min(a, b), max(a, b)))
+    never_pairs = _build_never_pairs(config)
 
     # Build alwaysGroup lookup so manual SKU mappings link catalog <-> supplier items
     always_peers: dict[str, set[str]] = defaultdict(set)
@@ -993,7 +1008,7 @@ def match_catalog_to_supplier_items(
         for peer_code in always_peers.get(c_code, ()):
             for j in sku_index.get(peer_code, []):
                 s_code = ft_sup.codes[j]
-                if (min(ft_cat.codes[i], s_code), max(ft_cat.codes[i], s_code)) not in never_pairs:
+                if _norm_pair(ft_cat.codes[i], s_code) not in never_pairs:
                     matched_map.setdefault(j, ("exact", 100))
 
         # 2) Fuzzy description match via supplier inverted index
@@ -1011,7 +1026,7 @@ def match_catalog_to_supplier_items(
             if j in matched_map:
                 continue
             s_code = ft_sup.codes[j]
-            if (min(ft_cat.codes[i], s_code), max(ft_cat.codes[i], s_code)) in never_pairs:
+            if _norm_pair(ft_cat.codes[i], s_code) in never_pairs:
                 continue
             score = _pair_match_score(
                 ft_cat, i, ft_sup, j, threshold, brand_vocab, generic_type_words
@@ -1028,6 +1043,8 @@ def match_catalog_to_supplier_items(
                 matched_map.setdefault(j, ("exact", 100))
             for j in cand_indices:
                 if j in matched_map:
+                    continue
+                if _norm_pair(ft_cat.codes[i], ft_sup.codes[j]) in never_pairs:
                     continue
                 if c_code_lower in ft_sup.desc_token_sets[j]:
                     if (
@@ -1051,7 +1068,7 @@ def match_catalog_to_supplier_items(
             if s_qty is None or s_qty <= 0:
                 continue
             s_code = ft_sup.codes[j]
-            if (min(ft_cat.codes[i], s_code), max(ft_cat.codes[i], s_code)) in never_pairs:
+            if _norm_pair(ft_cat.codes[i], s_code) in never_pairs:
                 continue
             alt_score = _alternative_match_score(ft_cat, i, ft_sup, j, brand_vocab)
             if alt_score is not None:
@@ -1154,11 +1171,7 @@ class CatalogMatchContext:
         self.ft_cat = _FeatureTable(catalog_items, config, code_key="itemNo")
         self.brand_vocab, self.generic_type_words = _shared_vocab(config)
 
-        self.never_pairs: set[tuple[str, str]] = set()
-        for pair in config.get("neverGroup", []):
-            if len(pair) == 2:
-                a, b = str(pair[0]), str(pair[1])
-                self.never_pairs.add((min(a, b), max(a, b)))
+        self.never_pairs = _build_never_pairs(config)
 
         self.exact_codes: set[str] = set()
         self.norm_sku_variants: set[str] = set()
@@ -1200,7 +1213,7 @@ class CatalogMatchContext:
                 if peer in self.exact_codes:
                     continue
                 if any(
-                    (min(cm, peer), max(cm, peer)) not in self.never_pairs
+                    _norm_pair(cm, peer) not in self.never_pairs
                     for cm in cat_members
                 ):
                     self.always_group_codes.add(peer)
@@ -1269,7 +1282,7 @@ class CatalogMatchContext:
 
             for ci in cat_indices:
                 c_code_raw = self.ft_cat.codes[ci]
-                if (min(c_code_raw, s_code), max(c_code_raw, s_code)) in self.never_pairs:
+                if _norm_pair(c_code_raw, s_code) in self.never_pairs:
                     continue
                 c_lower = c_code_raw.lower()
                 if (

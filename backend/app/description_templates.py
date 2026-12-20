@@ -135,6 +135,20 @@ _STOP_MODEL_WORDS = frozenset(
 )
 
 
+_FILAMENT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("PLA+", re.compile(r"(?<![a-z0-9])pla\+(?![a-z0-9])")),
+    ("PLA", re.compile(r"\bpla\b")),
+    ("PETG", re.compile(r"\bpetg\b")),
+    ("ABS", re.compile(r"\babs\b")),
+    ("TPU", re.compile(r"\btpu\b")),
+)
+
+
+def _has_word(text: str, words_pattern: str) -> bool:
+    """Return True if any whole-word alternation in words_pattern matches text."""
+    return bool(re.search(rf"\b(?:{words_pattern})\b", text))
+
+
 def sanitize_fincon_ascii(text: str) -> str:
     """Normalize text to clean cp1252-safe ASCII uppercase-ready characters."""
     if not text:
@@ -174,87 +188,91 @@ def infer_fincon_category(
                     return mapped
 
     # Hardware keyword heuristics matching STOCKLEVELINFO.TXT categories
-    if "enclosure" in desc_l:
+    if _has_word(desc_l, "enclosures?"):
         return "ENC"
-    if "flash drive" in desc_l or "flashdrive" in desc_l or "pendrive" in desc_l or "thumbdrive" in desc_l:
+    if _has_word(desc_l, r"flash\s*drives?|pendrives?|thumbdrives?"):
         return "FD"
-    if "microsd" in desc_l or "micro sd" in desc_l or "sd card" in desc_l or "sdhc" in desc_l or "sdxc" in desc_l:
+    if _has_word(desc_l, r"micro\s*sd(?:hc|xc)?|sd\s*cards?|sdhc|sdxc"):
         return "SD"
-    if "nvme" in desc_l or "ssd" in desc_l:
-        return "EXT" if ("external" in desc_l or "portable" in desc_l) else "SSD"
-    if "hard drive" in desc_l or "hdd" in desc_l:
-        return "EXT" if ("external" in desc_l or "portable" in desc_l) else "HDD"
-    if _DDR_RE.search(desc_l) and not any(w in desc_l for w in ("gpu", "gddr", "graphics", "notebook", "laptop", "motherboard")):
+    if _has_word(desc_l, "nvme|ssd"):
+        return "EXT" if _has_word(desc_l, "external|portable") else "SSD"
+    if _has_word(desc_l, r"hard\s*drives?|hdd"):
+        return "EXT" if _has_word(desc_l, "external|portable") else "HDD"
+    if _DDR_RE.search(desc_l) and not _has_word(
+        desc_l, r"gpu|gddr\d*|graphics|notebooks?|laptops?|motherboards?"
+    ):
         return "MEM"
-    if "monitor" in desc_l or ("display" in desc_l and _INCH_RE.search(desc_l)):
+    if _has_word(desc_l, "monitors?") or (_has_word(desc_l, "display") and _INCH_RE.search(desc_l)):
         return "MON"
-    if "notebook" in desc_l or "laptop" in desc_l:
-        if "charger" in desc_l or "adapter" in desc_l or "adaptor" in desc_l:
+    if _has_word(desc_l, "notebooks?|laptops?"):
+        if _has_word(desc_l, "chargers?|adapters?|adaptors?"):
             return "PSL"
-        if "backpack" in desc_l or "sleeve" in desc_l or "toploader" in desc_l or "bag" in desc_l:
+        if _has_word(desc_l, "backpacks?|sleeves?|toploaders?|bags?"):
             return "BAG"
         return "LAP"
-    if "backpack" in desc_l or "sleeve" in desc_l or "toploader" in desc_l:
+    if _has_word(desc_l, "backpacks?|sleeves?|toploaders?"):
         return "BAG"
-    if "switch" in desc_l and ("port" in desc_l or "gigabit" in desc_l or "poe" in desc_l):
+    if _has_word(desc_l, "switch(?:es)?") and (
+        _has_word(desc_l, "ports?|gigabit") or bool(re.search(r"\bpoe\+?(?![a-z0-9])", desc_l))
+    ):
         return "NCS"
-    if "router" in desc_l:
+    if _has_word(desc_l, "routers?"):
         return "NCR"
-    if "access point" in desc_l or "mesh" in desc_l:
+    if _has_word(desc_l, r"access\s+points?|mesh"):
         return "NC"
-    if "powerbank" in desc_l or "power bank" in desc_l or "ups" in desc_l:
+    if _has_word(desc_l, r"power\s*banks?|powerbanks?|(?:mini[-\s]?)?ups"):
         return "UPS"
-    if "psu" in desc_l or "power supply" in desc_l:
+    if _has_word(desc_l, r"psu|power\s+supply"):
         return "PSU"
-    if "cat5" in desc_l or "cat6" in desc_l or "cat7" in desc_l:
+    if _has_word(desc_l, r"cat\s*[567][ae]?"):
         return "CNC"
-    if "hdmi" in desc_l and "cable" in desc_l:
+    if _has_word(desc_l, "hdmi") and _has_word(desc_l, "cables?"):
         return "CVG"
-    if "usb-c to usb-c" in desc_l or "type-c to type-c" in desc_l or "type c to c" in desc_l:
+    if _has_word(desc_l, r"usb-c\s+to\s+usb-c|type-c\s+to\s+type-c|type\s+c\s+to\s+c"):
         return "CUC"
-    if "cable" in desc_l and "usb" in desc_l:
+    if _has_word(desc_l, "cables?") and _has_word(desc_l, r"usb[-\w]*"):
         return "CUS"
-    if "cable" in desc_l:
+    if _has_word(desc_l, "cables?"):
         return "CAB"
-    if "mouse" in desc_l:
-        if "gaming" in desc_l:
+    if _has_word(desc_l, "mouse|mice"):
+        if _has_word(desc_l, "gaming"):
             return "MSG"
-        if "wireless" in desc_l or "bluetooth" in desc_l or "2.4ghz" in desc_l:
+        if _has_word(desc_l, r"wireless|bluetooth|2\.4ghz"):
             return "MSW"
         return "MS"
-    if "keyboard" in desc_l:
-        if "mouse" in desc_l or "combo" in desc_l:
+    if _has_word(desc_l, "keyboards?"):
+        if _has_word(desc_l, "mouse|mice|combo"):
             return "KBC"
-        if "gaming" in desc_l:
+        if _has_word(desc_l, "gaming"):
             return "KBG"
         return "KB"
-    if "headset" in desc_l or "earphone" in desc_l or "buds" in desc_l:
-        return "HSG" if "gaming" in desc_l else "HS"
-    if "toner" in desc_l:
+    if _has_word(desc_l, "headsets?|earphones?|earbuds|buds"):
+        return "HSG" if _has_word(desc_l, "gaming") else "HS"
+    if _has_word(desc_l, "toners?"):
         return "TON"
-    if "ink" in desc_l or "cartridge" in desc_l:
-        return "CHP" if "hp" in desc_l else "CCN" if "canon" in desc_l else "CEP" if "epson" in desc_l else "CHP"
-    if "printer" in desc_l:
+    if _has_word(desc_l, "ink|cartridges?"):
+        return "CHP" if _has_word(desc_l, "hp") else "CCN" if _has_word(desc_l, "canon") else "CEP" if _has_word(desc_l, "epson") else "CHP"
+    if _has_word(desc_l, "printers?"):
         return "PRC"
-    if "filament" in desc_l:
+    if _has_word(desc_l, "filaments?"):
         return "PR"
-    if "motherboard" in desc_l:
+    if _has_word(desc_l, "motherboards?"):
         return "MB"
-    if "graphics" in desc_l or _GPU_RE.search(desc_l):
+    if _has_word(desc_l, "graphics") or _GPU_RE.search(desc_l):
         return "GRA"
-    if "chassis" in desc_l or "mid tower" in desc_l or "mid-tower" in desc_l:
+    if _has_word(desc_l, r"chassis|mid[-\s]?tower"):
         return "CS"
-    if "liquid cooler" in desc_l or "air cooler" in desc_l or "cpu cooler" in desc_l:
+    if _has_word(desc_l, r"(?:liquid|air|cpu)\s+coolers?"):
         return "FCP"
-    if "fan" in desc_l:
+    if _has_word(desc_l, "fans?"):
         return "FAN"
-    if "webcam" in desc_l:
+    if _has_word(desc_l, "webcams?"):
         return "CAM"
-    if "speaker" in desc_l or "soundbar" in desc_l:
+    if _has_word(desc_l, "speakers?|soundbars?"):
         return "SP"
-    if "hub" in desc_l:
+    if _has_word(desc_l, "hubs?"):
         return "HUB"
-    if "adapter" in desc_l or "adaptor" in desc_l:
+    if _has_word(desc_l, "adapters?|adaptors?"):
         return "ADA"
 
     fallback = sanitize_fincon_ascii(default_category).upper()[:3]
@@ -319,20 +337,20 @@ def _extract_connectors(desc_l: str) -> str:
         left = m.group(1).upper().replace("TYPE-C", "TYPE-C").replace("TYPE C", "TYPE-C").replace("DISPLAYPORT", "DP")
         right = m.group(2).upper().replace("TYPE-C", "TYPE-C").replace("TYPE C", "TYPE-C").replace("DISPLAYPORT", "DP")
         return f"{left} TO {right}"
-    for kw, label in (
-        ("usb-c", "TYPE-C"),
-        ("type-c", "TYPE-C"),
-        ("type c", "TYPE-C"),
-        ("hdmi", "HDMI"),
-        ("displayport", "DP"),
-        ("vga", "VGA"),
-        ("lightning", "LIGHTNING"),
-        ("3.5mm", "3.5MM"),
-        ("usb3", "USB3"),
-        ("usb 3", "USB3"),
-        ("usb", "USB"),
+    for kw_pat, label in (
+        (r"usb-c", "TYPE-C"),
+        (r"type-c", "TYPE-C"),
+        (r"type\s+c", "TYPE-C"),
+        (r"hdmi", "HDMI"),
+        (r"displayport", "DP"),
+        (r"vga", "VGA"),
+        (r"lightning", "LIGHTNING"),
+        (r"3\.5mm", "3.5MM"),
+        (r"usb3(?:\.\d+)?", "USB3"),
+        (r"usb\s+3(?:\.\d+)?", "USB3"),
+        (r"usb\d*", "USB"),
     ):
-        if kw in desc_l:
+        if _has_word(desc_l, kw_pat):
             return label
     return ""
 
@@ -347,6 +365,7 @@ def extract_description_slots(
     cfg = config or load_dictionary()
     cleaned = sanitize_fincon_ascii(raw_desc)
     norm = normalize_for_search(cleaned, cfg)
+    norm_tokens = set(norm.split())
     desc_l = cleaned.lower()
     brand_tokens = {b.lower() for b in cfg.get("brandTokens", [])}
 
@@ -391,20 +410,35 @@ def extract_description_slots(
     ram_spd_m = _RAM_SPEED_RE.search(cleaned)
     ram_speed = f"{ram_spd_m.group(1)}MHZ" if ram_spd_m else ""
 
-    if "sodimm" in norm or "so-dimm" in desc_l or "laptop" in desc_l or "notebook" in norm:
+    is_non_ecc = "nonecc" in norm_tokens or _has_word(desc_l, r"non[-\s]?ecc")
+    if (
+        "sodimm" in norm_tokens
+        or "notebook" in norm_tokens
+        or _has_word(desc_l, r"so-dimm|laptop|notebook")
+    ):
         ram_form = "NB"
-    elif "udimm" in norm or "desktop" in norm or "dimm" in norm:
-        ram_form = "DK"
-    elif "ecc" in norm or "rdimm" in norm:
+    elif (
+        "rdimm" in norm_tokens
+        or "lrdimm" in norm_tokens
+        or _has_word(desc_l, r"rdimm|lrdimm|registered|server")
+        or (("ecc" in norm_tokens or _has_word(desc_l, "ecc")) and not is_non_ecc)
+    ):
         ram_form = "ECC"
+    elif (
+        "udimm" in norm_tokens
+        or "desktop" in norm_tokens
+        or "dimm" in norm_tokens
+        or _has_word(desc_l, r"u-?dimm|dimm|desktop")
+    ):
+        ram_form = "DK"
     else:
         ram_form = ""
 
-    if "nvme" in desc_l or "m.2" in desc_l:
-        ssd_form = "M.2 NVME" if "nvme" in desc_l else "M.2 SATA"
-    elif "msata" in desc_l:
+    if _has_word(desc_l, r"nvme|m\.2"):
+        ssd_form = "M.2 NVME" if _has_word(desc_l, "nvme") else "M.2 SATA"
+    elif _has_word(desc_l, r"m\.?sata"):
         ssd_form = "MSATA"
-    elif "2.5" in desc_l:
+    elif re.search(r"(?<![\d.])2\.5(?![\da-z])", desc_l):
         ssd_form = '2.5"'
     else:
         ssd_form = ""
@@ -412,19 +446,51 @@ def extract_description_slots(
     gen_m = re.search(r"\bgen\s*([345])\b", desc_l)
     ssd_gen = f"GEN{gen_m.group(1)}" if gen_m else ""
 
-    hdd_form = '3.5"' if "3.5" in desc_l else ('2.5"' if "2.5" in desc_l else "")
+    hdd_form = (
+        '3.5"'
+        if re.search(r"(?<![\d.])3\.5(?![\da-z])", desc_l)
+        else ('2.5"' if re.search(r"(?<![\d.])2\.5(?![\da-z])", desc_l) else "")
+    )
     workload = (
-        "SKYHAWK" if "skyhawk" in desc_l else
-        "IRONWOLF" if "ironwolf" in desc_l else
-        "SURVEILLANCE" if "surveillance" in desc_l else
-        "NAS" if "nas" in desc_l else
-        "ENTERPRISE" if "enterprise" in desc_l else ""
+        "SKYHAWK" if _has_word(desc_l, "skyhawk") else
+        "IRONWOLF" if _has_word(desc_l, "ironwolf") else
+        "SURVEILLANCE" if _has_word(desc_l, "surveillance") else
+        "NAS" if _has_word(desc_l, "nas") else
+        "ENTERPRISE" if _has_word(desc_l, "enterprise") else ""
     )
 
-    usb_ver = "USB3" if ("usb 3" in desc_l or "usb3" in desc_l or "3.2" in desc_l or "3.1" in desc_l) else ("USB2" if ("usb 2" in desc_l or "usb2" in desc_l) else ("USB-C" if ("usb-c" in desc_l or "type-c" in desc_l or "type c" in desc_l) else "USB"))
+    usb_ver = (
+        "USB3"
+        if (_has_word(desc_l, r"usb\s*3(?:\.\d+)?") or re.search(r"(?<![\d.])3\.[12](?![\d.])", desc_l))
+        else (
+            "USB2"
+            if _has_word(desc_l, r"usb\s*2(?:\.0)?")
+            else (
+                "USB-C"
+                if _has_word(desc_l, r"usb-c|type-c|type\s+c")
+                else "USB"
+            )
+        )
+    )
 
-    card_type = "MICRO SDXC" if "microsdxc" in norm or "micro sdxc" in desc_l else ("MICRO SDHC" if "microsdhc" in norm or "micro sdhc" in desc_l else ("MICRO SD" if "microsd" in norm or "micro sd" in desc_l else "SD CARD"))
-    enc_form = "M.2 NVME" if ("m.2" in desc_l or "nvme" in desc_l) else ('3.5"' if "3.5" in desc_l else '2.5"')
+    card_type = (
+        "MICRO SDXC"
+        if ("microsdxc" in norm_tokens or _has_word(desc_l, r"micro\s*sdxc"))
+        else (
+            "MICRO SDHC"
+            if ("microsdhc" in norm_tokens or _has_word(desc_l, r"micro\s*sdhc"))
+            else (
+                "MICRO SD"
+                if ("microsd" in norm_tokens or _has_word(desc_l, r"micro\s*sd"))
+                else "SD CARD"
+            )
+        )
+    )
+    enc_form = (
+        "M.2 NVME"
+        if _has_word(desc_l, r"m\.2|nvme")
+        else ('3.5"' if re.search(r"(?<![\d.])3\.5(?![\da-z])", desc_l) else '2.5"')
+    )
 
     res_m = _RES_RE.search(cleaned)
     resolution = res_m.group(1).upper() if res_m else ""
@@ -437,34 +503,42 @@ def extract_description_slots(
 
     ref_m = _REFRESH_RE.search(cleaned)
     refresh = f"{ref_m.group(1)}HZ" if ref_m else ""
-    curved = "CURVED" if "curved" in desc_l else ""
+    curved = "CURVED" if _has_word(desc_l, "curved") else ""
 
-    bag_type = "BACKPACK" if "backpack" in desc_l else ("SLEEVE" if "sleeve" in desc_l else ("TOPLOADER" if "toploader" in desc_l else "BAG"))
+    bag_type = (
+        "BACKPACK"
+        if _has_word(desc_l, "backpacks?")
+        else ("SLEEVE" if _has_word(desc_l, "sleeves?") else ("TOPLOADER" if _has_word(desc_l, "toploaders?") else "BAG"))
+    )
 
-    poe = "POE+" if "poe+" in desc_l else ("POE" if "poe" in desc_l else "")
-    net_speed = "GIGABIT" if ("gigabit" in desc_l or "1000" in desc_l) else ("10/100" if "10/100" in desc_l else "")
+    poe = "POE+" if re.search(r"(?<![a-z0-9])poe\+(?![a-z0-9])", desc_l) else ("POE" if _has_word(desc_l, "poe") else "")
+    net_speed = "GIGABIT" if _has_word(desc_l, "gigabit|1000") else ("10/100" if _has_word(desc_l, "10/100") else "")
     wifi_m = _WIFI_RE.search(cleaned)
     wifi_class = wifi_m.group(1).upper() if wifi_m else ""
-    nc_type = "ACCESS POINT" if "access point" in desc_l else ("RANGE EXTENDER" if "extender" in desc_l else ("MESH" if "mesh" in desc_l else "ADAPTER"))
+    nc_type = (
+        "ACCESS POINT"
+        if _has_word(desc_l, r"access\s+points?")
+        else ("RANGE EXTENDER" if _has_word(desc_l, "extenders?") else ("MESH" if _has_word(desc_l, "mesh") else "ADAPTER"))
+    )
 
     cat_cbl_m = _CAT_CABLE_RE.search(cleaned)
     cat_cable = re.sub(r"\s+", "", cat_cbl_m.group(1).upper()) if cat_cbl_m else ""
 
     connectivity = (
-        "BT/2.4GHZ" if ("bluetooth" in desc_l or "bt" in norm.split()) and "2.4ghz" in norm else
-        "BT" if ("bluetooth" in desc_l or "bt" in norm.split()) else
-        "2.4GHZ" if "2.4ghz" in norm else
-        "WIRELESS" if "wireless" in norm else
-        "3.5MM" if "3.5mm" in desc_l else
-        "USB" if "usb" in desc_l else
-        "WIRED" if "wired" in norm else ""
+        "BT/2.4GHZ" if (_has_word(desc_l, "bluetooth") or "bt" in norm_tokens) and "2.4ghz" in norm_tokens else
+        "BT" if (_has_word(desc_l, "bluetooth") or "bt" in norm_tokens) else
+        "2.4GHZ" if "2.4ghz" in norm_tokens else
+        "WIRELESS" if "wireless" in norm_tokens else
+        "3.5MM" if _has_word(desc_l, r"3\.5mm") else
+        "USB" if _has_word(desc_l, r"usb[-\w]*") else
+        "WIRED" if "wired" in norm_tokens else ""
     )
 
-    if "win 11 pro" in desc_l or "windows 11 pro" in desc_l or "w11p" in desc_l or "11pro" in desc_l:
+    if _has_word(desc_l, r"win(?:dows)?\s*11\s*pro|w11p|win11p|11pro"):
         os_val = "11PRO"
-    elif "win 11 home" in desc_l or "windows 11 home" in desc_l or "w11h" in desc_l or "11h" in desc_l:
+    elif _has_word(desc_l, r"win(?:dows)?\s*11\s*home|w11h|win11h|11h(?:ome)?"):
         os_val = "11H"
-    elif "win 10 pro" in desc_l or "windows 10 pro" in desc_l or "w10p" in desc_l:
+    elif _has_word(desc_l, r"win(?:dows)?\s*10\s*pro|w10p|win10p"):
         os_val = "W10P"
     else:
         os_val = ""
@@ -482,16 +556,35 @@ def extract_description_slots(
     clock_m = _CLOCK_RE.search(cleaned)
     clock = re.sub(r"\s+", "", clock_m.group(1).upper()) if clock_m else ""
 
-    mb_form = "M-ATX" if ("m-atx" in desc_l or "matx" in desc_l or "micro-atx" in desc_l) else ("ITX" if "itx" in desc_l else ("E-ATX" if "e-atx" in desc_l else ("ATX" if "atx" in desc_l else "")))
-    lighting = "ARGB" if "argb" in desc_l else ("RGB" if "rgb" in desc_l else "")
-    cooler_type = "LIQUID COOLER" if "liquid" in desc_l else ("AIR COOLER" if "cooler" in desc_l else "FAN")
-    psu_rating = "PLATINUM" if "platinum" in desc_l else ("GOLD" if "gold" in desc_l else ("BRONZE" if "bronze" in desc_l else ""))
-    modular = "SEMI MOD" if "semi" in desc_l and "mod" in desc_l else ("MODULAR" if "modular" in desc_l else "")
-    ups_type = "POWER BANK" if ("power bank" in desc_l or "powerbank" in desc_l) else ("MINI UPS" if "mini ups" in desc_l else "UPS")
-    kb_type = "COMBO" if ("combo" in desc_l or "deskset" in desc_l) else "KB"
-    consumable_type = "TONER" if "toner" in desc_l else ("INK" if "ink" in desc_l else "CARTRIDGE")
-    printer_type = "3-IN-1" if ("3-in-1" in desc_l or "3 in 1" in desc_l) else ("4-IN-1" if ("4-in-1" in desc_l or "4 in 1" in desc_l) else ("ECOTANK" if "ecotank" in desc_l else "LASER" if "laser" in desc_l else ""))
-    filament_mat = next((m for m in ("PLA+", "PLA", "PETG", "ABS", "TPU") if m.lower() in desc_l), "PLA")
+    mb_form = (
+        "M-ATX"
+        if _has_word(desc_l, r"m-?atx|micro-atx")
+        else ("ITX" if _has_word(desc_l, r"(?:mini-)?itx") else ("E-ATX" if _has_word(desc_l, "e-atx") else ("ATX" if _has_word(desc_l, "atx") else "")))
+    )
+    lighting = "ARGB" if _has_word(desc_l, "argb") else ("RGB" if _has_word(desc_l, "rgb") else "")
+    cooler_type = "LIQUID COOLER" if _has_word(desc_l, "liquid") else ("AIR COOLER" if _has_word(desc_l, "coolers?") else "FAN")
+    psu_rating = "PLATINUM" if _has_word(desc_l, "platinum") else ("GOLD" if _has_word(desc_l, "gold") else ("BRONZE" if _has_word(desc_l, "bronze") else ""))
+    modular = (
+        "SEMI MOD"
+        if _has_word(desc_l, r"semi[-\s]?mod(?:ular)?")
+        else ("MODULAR" if (_has_word(desc_l, "modular") and not _has_word(desc_l, r"non[-\s]?modular")) else "")
+    )
+    ups_type = (
+        "POWER BANK"
+        if _has_word(desc_l, r"power\s*banks?|powerbanks?")
+        else ("MINI UPS" if _has_word(desc_l, r"mini[-\s]?ups") else "UPS")
+    )
+    kb_type = "COMBO" if _has_word(desc_l, "combo|deskset") else "KB"
+    consumable_type = "TONER" if _has_word(desc_l, "toners?") else ("INK" if _has_word(desc_l, "ink") else "CARTRIDGE")
+    printer_type = (
+        "3-IN-1"
+        if _has_word(desc_l, r"3-in-1|3\s+in\s+1")
+        else ("4-IN-1" if _has_word(desc_l, r"4-in-1|4\s+in\s+1") else ("ECOTANK" if _has_word(desc_l, "ecotank") else "LASER" if _has_word(desc_l, "laser") else ""))
+    )
+    filament_mat = next(
+        (name for name, pat in _FILAMENT_PATTERNS if pat.search(desc_l)),
+        "PLA" if (cat == "PR" or _has_word(desc_l, "filaments?")) else "",
+    )
     wt_m = _WEIGHT_KG_RE.search(cleaned)
     weight_kg = re.sub(r"\s+", "", wt_m.group(1).upper()) if wt_m else ""
 

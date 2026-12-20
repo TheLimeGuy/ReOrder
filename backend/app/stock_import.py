@@ -447,6 +447,29 @@ def _clean_warranty_str(raw: Any) -> str:
     return str(int(num))
 
 
+def _disambiguate_stockno(
+    clean_full: str,
+    base: str,
+    seen_stocknos: set[str],
+) -> str:
+    """Return a deterministic <=25-char STOCKNO avoiding collisions with seen_stocknos."""
+    digest = hashlib.sha256(
+        clean_full.upper().encode("ascii", errors="ignore")
+    ).hexdigest()[:5].upper()
+    stem = base[:19].rstrip(" -") or base[:19].strip() or "SKU"
+    cand = f"{stem[:19]}-{digest}"[:25].strip()
+    if cand and cand.lower() not in seen_stocknos:
+        return cand
+    for suffix_idx in range(1, 10_000):
+        suffix = f"-{suffix_idx}"
+        prefix_len = max(1, 25 - len(suffix))
+        fallback_stem = base[:prefix_len].rstrip(" -") or base[:prefix_len].strip() or "SKU"
+        alt = f"{fallback_stem[:prefix_len]}{suffix}"[:25].strip()
+        if alt and alt.lower() not in seen_stocknos:
+            return alt
+    return cand
+
+
 def build_stock_import_rows(
     items: list[dict[str, Any]],
     defaults: dict[str, Any] | None = None,
@@ -458,19 +481,40 @@ def build_stock_import_rows(
     idx = xml_index if xml_index is not None else build_xml_metadata_index()
     cfg = config if config is not None else load_dictionary()
 
+    # Pre-scan distinct SKUs sharing the same 25-char truncated prefix
+    base_to_distinct_fulls: dict[str, set[str]] = {}
+    for item in items:
+        raw_sku = str(item.get("sku") or item.get("itemNo") or "").strip()
+        clean_full = sanitize_fincon_ascii(raw_sku)
+        base = clean_full[:25].strip()
+        if not base:
+            continue
+        base_to_distinct_fulls.setdefault(base.lower(), set()).add(clean_full.lower())
+
+    seen_full_skus: set[str] = set()
     seen_stocknos: set[str] = set()
     rows: list[dict[str, str]] = []
     supplier_codes: dict[str, dict[str, str]] = dflts.get("supplierCodes") or {}
 
     for item in items:
         raw_sku = str(item.get("sku") or item.get("itemNo") or "").strip()
-        stockno = sanitize_fincon_ascii(raw_sku)[:25].strip()
-        if not stockno:
+        clean_full = sanitize_fincon_ascii(raw_sku)
+        base = clean_full[:25].strip()
+        if not base:
             continue
-        dedupe_key = stockno.lower()
-        if dedupe_key in seen_stocknos:
+        full_key = clean_full.lower()
+        if full_key in seen_full_skus:
             continue
-        seen_stocknos.add(dedupe_key)
+        seen_full_skus.add(full_key)
+
+        colliding_skus = base_to_distinct_fulls.get(base.lower(), set())
+        if len(colliding_skus) <= 1 and base.lower() not in seen_stocknos:
+            stockno = base
+        elif len(clean_full) <= 25 and clean_full.lower() not in seen_stocknos:
+            stockno = clean_full
+        else:
+            stockno = _disambiguate_stockno(clean_full, base, seen_stocknos)
+        seen_stocknos.add(stockno.lower())
 
         supplier_key = str(item.get("supplierKey") or "").strip()
         if not supplier_key:

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.doc_parser import (
+    _read_xlsx_stdlib,
     evaluate_item_discrepancies,
     match_lines_to_ticket_items,
     parse_decimal,
@@ -267,3 +268,121 @@ def test_suffix_and_prefix_sku_matching() -> None:
     assert {m["matchedItemId"] for m in matched} == {1, 2}
     assert len(unmatched) == 1
     assert unmatched[0]["rawSku"] == "HD104-10110"
+
+
+def test_tabular_ignores_valid_until_width_and_preserves_ragged_rows() -> None:
+    csv_bytes = (
+        "Valid Until,Width,SKU,Description,Qty,Unit Price,Line Total\n"
+        "2026-12-31,150mm,SKU-FULL,Full Row Item,2,100.00,200.00\n"
+        "2026-12-31,120mm,SKU-RAGGED-1,Missing Total Row,3,50.00\n"
+        "2026-12-31,80mm,SKU-RAGGED-2,Missing Price And Total,4\n"
+    ).encode("utf-8")
+
+    csv_parsed = parse_document_lines(csv_bytes, "quote.csv", "text/csv")
+    assert csv_parsed["parseStatus"] == "parsed"
+    assert [ln["rawSku"] for ln in csv_parsed["lines"]] == [
+        "SKU-FULL",
+        "SKU-RAGGED-1",
+        "SKU-RAGGED-2",
+    ]
+    assert csv_parsed["lines"][1]["qty"] == 3
+    assert csv_parsed["lines"][1]["unitPrice"] == 50.0
+    assert csv_parsed["lines"][1]["lineTotal"] is None
+    assert csv_parsed["lines"][2]["qty"] == 4
+    assert csv_parsed["lines"][2]["unitPrice"] is None
+    assert csv_parsed["lines"][2]["lineTotal"] is None
+
+    xlsx_rows = [
+        ["Valid Until", "Width", "SKU", "Description", "Qty", "Unit Price", "Line Total"],
+        ["2026-12-31", "150mm", "SKU-FULL", "Full Row Item", "2", "100.00", "200.00"],
+        ["2026-12-31", "120mm", "SKU-RAGGED-1", "Missing Total Row", "3", "50.00"],
+    ]
+    xlsx_bytes = _build_minimal_xlsx(xlsx_rows)
+    stdlib_rows = _read_xlsx_stdlib(xlsx_bytes)
+    assert len(stdlib_rows) == 3
+    assert len(stdlib_rows[2]) == 6
+
+    xlsx_parsed = parse_document_lines(xlsx_bytes, "quote.xlsx")
+    assert xlsx_parsed["parseStatus"] == "parsed"
+    assert [ln["rawSku"] for ln in xlsx_parsed["lines"]] == ["SKU-FULL", "SKU-RAGGED-1"]
+    assert xlsx_parsed["lines"][1]["qty"] == 3
+    assert xlsx_parsed["lines"][1]["unitPrice"] == 50.0
+    assert xlsx_parsed["lines"][1]["lineTotal"] is None
+
+
+def test_apple_za_and_lowercase_tp_link_sku_variants_match() -> None:
+    ticket_items = [
+        SimpleNamespace(
+            id=1,
+            sku="ZAMHFF4ZEA",
+            item_no="ZAMHFF4ZEA",
+            source_item_no=None,
+            description="APPLE MACBOOK NEO 8GB 256GB",
+        ),
+        SimpleNamespace(
+            id=2,
+            sku="WN881ND",
+            item_no="WN881ND",
+            source_item_no=None,
+            description="TP-LINK 300MBPS PCIE ADAPTER",
+        ),
+        SimpleNamespace(
+            id=3,
+            sku="tl-sg105",
+            item_no="tl-sg105",
+            source_item_no=None,
+            description="TP-LINK 5 PORT GIGABIT SWITCH",
+        ),
+        SimpleNamespace(
+            id=4,
+            sku="MXK33ZE/A",
+            item_no="MXK33ZE/A",
+            source_item_no=None,
+            description="APPLE MACBOOK AIR M3",
+        ),
+    ]
+    extracted = [
+        {
+            "rawSku": "mhff4ze/a",
+            "description": "Apple MacBook Neo",
+            "qty": 1,
+            "unitPrice": 15000.0,
+            "lineTotal": 15000.0,
+            "sourceFilename": "quote.csv",
+            "parseConfidence": 0.9,
+            "isFreight": False,
+        },
+        {
+            "rawSku": "tl-wn881nd",
+            "description": "TP-Link TL-WN881ND",
+            "qty": 2,
+            "unitPrice": 200.0,
+            "lineTotal": 400.0,
+            "sourceFilename": "quote.csv",
+            "parseConfidence": 0.9,
+            "isFreight": False,
+        },
+        {
+            "rawSku": "SG105",
+            "description": "TP-Link SG105 Switch",
+            "qty": 3,
+            "unitPrice": 300.0,
+            "lineTotal": 900.0,
+            "sourceFilename": "quote.csv",
+            "parseConfidence": 0.9,
+            "isFreight": False,
+        },
+        {
+            "rawSku": "zamxk33zea",
+            "description": "Apple MacBook Air M3",
+            "qty": 1,
+            "unitPrice": 20000.0,
+            "lineTotal": 20000.0,
+            "sourceFilename": "grv.csv",
+            "parseConfidence": 0.9,
+            "isFreight": False,
+        },
+    ]
+    matched, unmatched = match_lines_to_ticket_items(extracted, ticket_items)
+    assert unmatched == []
+    assert {m["matchedItemId"] for m in matched} == {1, 2, 3, 4}

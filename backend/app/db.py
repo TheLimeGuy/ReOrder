@@ -109,9 +109,15 @@ def init_db() -> None:
                     )
     if inspector.has_table("ticket_documents"):
         cols = {c["name"] for c in inspector.get_columns("ticket_documents")}
-        if "label" not in cols:
-            with engine.begin() as conn:
-                conn.execute(text("ALTER TABLE ticket_documents ADD COLUMN label VARCHAR(128)"))
+        for col_name, col_def in (
+            ("label", "VARCHAR(128)"),
+            ("reconciliation_mode", "VARCHAR(32)"),
+        ):
+            if col_name not in cols:
+                with engine.begin() as conn:
+                    conn.execute(
+                        text(f"ALTER TABLE ticket_documents ADD COLUMN {col_name} {col_def}")
+                    )
     _initialized = True
 
 

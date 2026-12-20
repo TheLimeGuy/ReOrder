@@ -6,7 +6,11 @@ import pandas as pd
 import pytest
 
 from app.description_matcher import load_dictionary
-from app.description_templates import format_fincon_description, infer_fincon_category
+from app.description_templates import (
+    extract_description_slots,
+    format_fincon_description,
+    infer_fincon_category,
+)
 
 
 def test_dictionary_covers_all_stocklevelinfo_categories() -> None:
@@ -98,3 +102,37 @@ def test_infer_fincon_category_from_xml_and_description() -> None:
     assert infer_fincon_category("—", "Port 15.6 inch Toploader Bag", "computing/bags-sleeves/toploaders", cfg) == "BAG"
     assert infer_fincon_category("SSD", "Inherited cat", None, cfg) == "SSD"
     assert infer_fincon_category("—", "Unknown Widget XYZ", None, cfg, default_category="UNI") == "UNI"
+
+
+def test_category_inference_rdimm_and_word_boundaries() -> None:
+    cfg = load_dictionary()
+
+    # RDIMM / ECC DIMM classifies as Server (ECC), not Desktop (DK)
+    assert infer_fincon_category("—", "16GB DDR4 ECC RDIMM", None, cfg) == "MEM"
+    rdimm_slots = extract_description_slots("16GB DDR4 ECC RDIMM", cat="MEM", config=cfg)
+    assert rdimm_slots["ramForm"] == "ECC"
+    ecc_dimm_slots = extract_description_slots("16GB DDR4 ECC DIMM", cat="MEM", config=cfg)
+    assert ecc_dimm_slots["ramForm"] == "ECC"
+    rdimm_desc = format_fincon_description("16GB DDR4 ECC RDIMM", cat="MEM", config=cfg)
+    assert "ECC" in rdimm_desc
+    assert "DK" not in rdimm_desc
+
+    nonecc_slots = extract_description_slots("16GB DDR4 Non-ECC UDIMM", cat="MEM", config=cfg)
+    assert nonecc_slots["ramForm"] == "DK"
+
+    # Word boundary guards on fan / ups / 11h / abs
+    assert infer_fincon_category("—", "fanless switch", None, cfg) != "FAN"
+    assert infer_fincon_category("—", "Fanless 8 Port Gigabit Switch", None, cfg) == "NCS"
+
+    assert infer_fincon_category("—", "cloud backup", None, cfg) != "UPS"
+    assert infer_fincon_category("—", "cloud backups", None, cfg) != "UPS"
+    assert infer_fincon_category("—", "quick setup guide", None, cfg) != "UPS"
+    assert infer_fincon_category("—", "team group widget", None, cfg) != "UPS"
+
+    assert infer_fincon_category("—", "network cables", None, cfg) == "CAB"
+    assert extract_description_slots("network cables", config=cfg)["filamentMat"] != "ABS"
+    assert extract_description_slots("Network Cabs and Labs", config=cfg)["filamentMat"] != "ABS"
+    assert extract_description_slots("Creality ABS 1kg Filament", cat="PR", config=cfg)["filamentMat"] == "ABS"
+
+    assert extract_description_slots('27" 111Hz Monitor', cat="MON", config=cfg)["os"] == ""
+    assert extract_description_slots('Lenovo 15.6" Win 11 Home', cat="LAP", config=cfg)["os"] == "11H"
