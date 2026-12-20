@@ -22,6 +22,8 @@ function levenshtein(a: string, b: string): number {
 const CPU_TIER_RE =
   /(?<![a-z0-9-])(?:(?:core[\s-]+)?ultra[\s-]+|core[\s-]+(?:i)?|ryzen(?:\s+ai)?[\s-]+|ci|[ir])([3579])(?:(-)(?=[a-z0-9])|-(?=$|[^a-z0-9])|(?=$|[^a-z0-9.]))/gi;
 const USB3_RE = /\busb\s+3(?:\.0)?(?!\s*(?:in|port|pack|way|\d))/gi;
+const NET_GIGABIT_RE = /(?<![a-z0-9/])10\/100\/1000(?:\s*mbps)?(?![a-z0-9/])/gi;
+const NET_FAST_RE = /(?<![a-z0-9/])10\/100(?:\s*mbps)?(?![a-z0-9/])/gi;
 const COLOR_SUFFIX_RE = /^([a-z0-9]*(?:[a-z]\d|\d[a-z])[a-z0-9]*)-(?:bk|blk|wh|wht|c|m|y)$/i;
 const MS_NON_MOUSE_PREV = new Set(["mprt", "gtg", "stereo", "mono", "uc"]);
 const MS_NON_MOUSE_NEXT = new Set([
@@ -30,6 +32,16 @@ const MS_NON_MOUSE_NEXT = new Set([
   "microsoft",
   "win",
   "windows",
+  "win11pro",
+  "win11home",
+  "win10pro",
+  "w11p",
+  "w11h",
+  "w10p",
+  "11pro",
+  "11home",
+  "11p",
+  "11h",
   "teams",
   "project",
   "visio",
@@ -102,6 +114,8 @@ export function normalizeQuery(query: string, dictionary?: DictionaryConfig): st
     }
   }
 
+  text = text.replace(NET_GIGABIT_RE, "gigabit");
+  text = text.replace(NET_FAST_RE, "fast-ethernet");
   text = text.replace(USB3_RE, "usb3");
   text = text.replace(
     CPU_TIER_RE,
@@ -120,7 +134,7 @@ export function normalizeQuery(query: string, dictionary?: DictionaryConfig): st
       const prev = normalized.length > 0 ? normalized[normalized.length - 1] : "";
       const next = i + 1 < rawTokens.length ? rawTokens[i + 1] : "";
       const blockedPrev = Boolean(prev && (/^\d/.test(prev) || MS_NON_MOUSE_PREV.has(prev)));
-      const blockedNext = MS_NON_MOUSE_NEXT.has(next);
+      const blockedNext = MS_NON_MOUSE_NEXT.has(next) && prev !== "keyboard" && prev !== "kb";
       if (!blockedPrev && !blockedNext) {
         tok = "mouse";
       }

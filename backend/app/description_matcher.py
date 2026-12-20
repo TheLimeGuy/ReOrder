@@ -43,6 +43,16 @@ _MS_NON_MOUSE_NEXT = frozenset(
         "microsoft",
         "win",
         "windows",
+        "win11pro",
+        "win11home",
+        "win10pro",
+        "w11p",
+        "w11h",
+        "w10p",
+        "11pro",
+        "11home",
+        "11p",
+        "11h",
         "teams",
         "project",
         "visio",
@@ -96,6 +106,8 @@ _GENERIC_STANDARD_CODES = frozenset(
 _PHRASE_REGEX_CACHE: dict[tuple[tuple[str, str], ...], tuple[re.Pattern[str], dict[str, str]]] = {}
 _PHRASE_REGEX_CACHE_MAX = 16
 _USB3_RE = re.compile(r"\busb\s+3(?:\.0)?(?!\s*(?:in|port|pack|way|\d))", re.IGNORECASE)
+_NET_GIGABIT_RE = re.compile(r"(?<![a-z0-9/])10/100/1000(?:\s*mbps)?(?![a-z0-9/])", re.IGNORECASE)
+_NET_FAST_RE = re.compile(r"(?<![a-z0-9/])10/100(?:\s*mbps)?(?![a-z0-9/])", re.IGNORECASE)
 _NOTEBOOK_SERIES_RE = re.compile(
     r"\b(?:thinkpad|latitude|elitebook|probook|ideapad|vivobook|expertbook|zenbook|macbook)\b",
     re.IGNORECASE,
@@ -223,6 +235,8 @@ def normalize_for_search(text: str, config: dict[str, Any]) -> str:
     pre_fixed = pre_fixed.replace("™", "").replace("®", "")
 
     replaced = _apply_phrase_replacements(pre_fixed, phrases)
+    replaced = _NET_GIGABIT_RE.sub("gigabit", replaced)
+    replaced = _NET_FAST_RE.sub("fast-ethernet", replaced)
     replaced = _USB3_RE.sub("usb3", replaced)
     replaced = _CPU_TIER_RE.sub(
         lambda m: f"cpu-tier-{m.group(1)}{' ' if m.group(2) else ''}",
@@ -240,11 +254,9 @@ def normalize_for_search(text: str, config: dict[str, Any]) -> str:
         if tok == "ms":
             prev_tok = normalized[-1] if normalized else ""
             next_tok = raw_tokens[idx + 1] if idx + 1 < len(raw_tokens) else ""
-            if (
-                prev_tok
-                and (re.match(r"^\d", prev_tok) or prev_tok in _MS_NON_MOUSE_PREV)
-                or next_tok in _MS_NON_MOUSE_NEXT
-            ):
+            blocked_prev = bool(prev_tok and (re.match(r"^\d", prev_tok) or prev_tok in _MS_NON_MOUSE_PREV))
+            blocked_next = next_tok in _MS_NON_MOUSE_NEXT and prev_tok not in ("keyboard", "kb")
+            if blocked_prev or blocked_next:
                 pass
             else:
                 tok = "mouse"

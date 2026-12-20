@@ -327,7 +327,10 @@ def extract_attribute_key(
             or cat == "ADA"
         )
         and not any(w in toks for w in ("hub", "dock", "monitor", "enclosure", "switch", "psu"))
-        and not _has_word(raw_l, r"power\s+supply|psu|80\s*plus|80\+|bronze|gold|platinum|modular")
+        and not _has_word(
+            raw_l,
+            r"power\s+supply|psu|80\s*plus|80\+|bronze|platinum|modular|80\+?\s*(?:plus\s*)?gold|gold\s+(?:modular|rated|certified)",
+        )
         and not ("cable" in toks and not _has_word(raw_l, "chargers?") and "adapter" not in toks)
     ):
         wm = re.search(r"\b(\d{2,3})w\b", norm_search)

@@ -1585,3 +1585,118 @@ def test_real_dataset_regressions_fuzzy_and_alternatives() -> None:
     match_catalog_to_supplier_items(catalog, supplier_items, cfg)
     for item in catalog:
         assert item["supplierMatches"] == [], f"Unexpected false match for {item['itemNo']}: {item['supplierMatches']}"
+
+
+def test_alternative_match_superset_upgrades_and_guardrails() -> None:
+    cfg = load_dictionary()
+    catalog = [
+        {
+            "itemNo": "HV-NOAUD",
+            "description": "HDMI TO VGA NO AUDIO ADAPTER BRAND-A",
+            "cat": "ADA",
+            "supplier": "DistA",
+            "cost": 120.0,
+        },
+        {
+            "itemNo": "HV-AUD",
+            "description": "HDMI TO VGA WITH AUDIO ADAPTER BRAND-A",
+            "cat": "ADA",
+            "supplier": "DistA",
+            "cost": 140.0,
+        },
+        {
+            "itemNo": "MON-27-100",
+            "description": '27" FHD 100HZ IPS MONITOR BRAND-A',
+            "cat": "MON",
+            "supplier": "DistA",
+            "cost": 2100.0,
+        },
+        {
+            "itemNo": "MON-27-144",
+            "description": '27" FHD 144HZ IPS MONITOR BRAND-A',
+            "cat": "MON",
+            "supplier": "DistA",
+            "cost": 2500.0,
+        },
+    ]
+    supplier_items = [
+        {
+            "supplierName": "DistB",
+            "sku": "SUP-HV-AUD",
+            "vendorCode": "SUP-HV-AUD",
+            "brand": "BRAND-B",
+            "description": "Brand-B 1080P HDMI to VGA Adapter with Audio",
+            "price": 110.0,
+            "stockQty": 12,
+        },
+        {
+            "supplierName": "DistB",
+            "sku": "SUP-HV-NOAUD",
+            "vendorCode": "SUP-HV-NOAUD",
+            "brand": "BRAND-B",
+            "description": "Brand-B 1080P HDMI to VGA Adapter No Audio",
+            "price": 95.0,
+            "stockQty": 10,
+        },
+        {
+            "supplierName": "DistB",
+            "sku": "SUP-MON-27-144",
+            "vendorCode": "SUP-MON-27-144",
+            "brand": "BRAND-B",
+            "description": 'Brand-B 27" FHD 144Hz IPS Monitor',
+            "price": 2300.0,
+            "stockQty": 6,
+        },
+        {
+            "supplierName": "DistB",
+            "sku": "SUP-MON-27-100",
+            "vendorCode": "SUP-MON-27-100",
+            "brand": "BRAND-B",
+            "description": 'Brand-B 27" FHD 100Hz IPS Monitor',
+            "price": 1950.0,
+            "stockQty": 8,
+        },
+        {
+            "supplierName": "DistB",
+            "sku": "SUP-MON-27-QHD144",
+            "vendorCode": "SUP-MON-27-QHD144",
+            "brand": "BRAND-B",
+            "description": 'Brand-B 27" QHD 144Hz IPS Monitor',
+            "price": 3200.0,
+            "stockQty": 4,
+        },
+        {
+            "supplierName": "DistB",
+            "sku": "SUP-MON-24-144",
+            "vendorCode": "SUP-MON-24-144",
+            "brand": "BRAND-B",
+            "description": 'Brand-B 24" FHD 144Hz IPS Monitor',
+            "price": 1800.0,
+            "stockQty": 7,
+        },
+        {
+            "supplierName": "DistB",
+            "sku": "SUP-MON-27-OLED144",
+            "vendorCode": "SUP-MON-27-OLED144",
+            "brand": "BRAND-B",
+            "description": 'Brand-B 27" FHD 144Hz OLED Monitor',
+            "price": 8500.0,
+            "stockQty": 2,
+        },
+    ]
+
+    match_catalog_to_supplier_items(catalog, supplier_items, cfg)
+    by_id = {it["itemNo"]: {m["sku"]: m for m in it["supplierMatches"]} for it in catalog}
+
+    # HDMI->VGA: with-audio is a valid score-90 upgrade for no-audio; reverse (downgrade) is blocked
+    assert by_id["HV-NOAUD"]["SUP-HV-AUD"]["matchType"] == "alternative"
+    assert by_id["HV-NOAUD"]["SUP-HV-AUD"]["matchScore"] == 90
+    assert "SUP-HV-NOAUD" not in by_id["HV-AUD"]
+
+    # Monitors: 144Hz FHD matches 100Hz FHD at score 90; mismatched res/size/panel & 100Hz downgrade stay blocked
+    assert by_id["MON-27-100"]["SUP-MON-27-144"]["matchType"] == "alternative"
+    assert by_id["MON-27-100"]["SUP-MON-27-144"]["matchScore"] == 90
+    assert "SUP-MON-27-QHD144" not in by_id["MON-27-100"]
+    assert "SUP-MON-24-144" not in by_id["MON-27-100"]
+    assert "SUP-MON-27-OLED144" not in by_id["MON-27-100"]
+    assert "SUP-MON-27-100" not in by_id["MON-27-144"]

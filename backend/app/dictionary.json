@@ -208,7 +208,7 @@
     "kb and mouse": "keyboard mouse combo",
     "access point": "access-point",
     "office 365": "microsoft 365",
-    "fast ethernet": "10/100",
+    "fast ethernet": "fast-ethernet",
     "with ethernet support": "hec",
     "with ethernet": "hec",
     "cat 6": "cat6",
@@ -770,7 +770,7 @@
       "gigabit"
     ],
     [
-      "10/100"
+      "fast-ethernet"
     ],
     [
       "gold"

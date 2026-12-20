@@ -1,4 +1,10 @@
+import json
+import re
+
+import pytest
+
 from app.description_matcher import (
+    DICTIONARY_PATH,
     CatalogMatchContext,
     _FeatureTable,
     assign_similarity_groups,
@@ -529,10 +535,6 @@ def test_lowercase_never_group_suppresses_always_group_across_matchers() -> None
 
 
 def test_dictionary_structural_integrity() -> None:
-    import json
-
-    from app.description_matcher import DICTIONARY_PATH
-
     raw = json.loads(DICTIONARY_PATH.read_text(encoding="utf-8"))
     for section in (
         "synonyms",
@@ -575,10 +577,12 @@ def test_dictionary_structural_integrity() -> None:
             assert entry not in seen, f"Duplicate entry in {list_key}: {entry!r}"
             seen.add(entry)
 
+    token_re = re.compile(r'^[a-z0-9.\-+"]+$')
     exc_map: dict[str, int] = {}
     for idx, group in enumerate(raw["exclusiveTypes"]):
         for kw in group:
             assert kw == kw.strip().lower()
+            assert token_re.match(kw), f"Non-tokenizable keyword in exclusiveTypes: {kw!r}"
             assert kw not in exc_map, f"Duplicate keyword in exclusiveTypes: {kw!r}"
             exc_map[kw] = idx
 
@@ -586,6 +590,7 @@ def test_dictionary_structural_integrity() -> None:
     for idx, group in enumerate(raw["strictTypes"]):
         for kw in group:
             assert kw == kw.strip().lower()
+            assert token_re.match(kw), f"Non-tokenizable keyword in strictTypes: {kw!r}"
             assert kw not in strict_map, f"Duplicate keyword in strictTypes: {kw!r}"
             strict_map[kw] = idx
 
@@ -610,7 +615,7 @@ def test_dictionary_structural_integrity() -> None:
     disjoint_sets = [
         ("sodimm", "udimm", "rdimm"),
         ("ecc", "nonecc"),
-        ("gigabit", "10/100"),
+        ("gigabit", "fast-ethernet"),
         ("gold", "platinum", "bronze"),
         ("surveillance", "nas", "enterprise"),
         ("online", "line-interactive", "offline"),
@@ -635,12 +640,28 @@ def test_dictionary_structural_integrity() -> None:
 def test_short_token_ink_color_and_normalization_traps() -> None:
     cfg = load_dictionary()
 
-    # MS Office, 1ms monitor, Stereo MS headset must never rewrite "ms" to "mouse"
+    # MS Office, Windows 11/10 shorthands, 1ms monitor, Stereo MS headset must never rewrite "ms" to "mouse"
     assert normalize_for_search("MS OFFICE 365 FAMILY", cfg) == "ms microsoft 365 family"
     assert normalize_for_search("MS OFFICE HOME 2024", cfg) == "ms office home 2024"
+    assert normalize_for_search("MS Windows 11 Pro", cfg) == "ms win11pro"
+    assert normalize_for_search("MS Win 11 Pro", cfg) == "ms win11pro"
+    assert normalize_for_search("MS Win 11 Home", cfg) == "ms win11home"
+    assert normalize_for_search("MS W11P", cfg) == "ms win11pro"
+    assert normalize_for_search("MS 11H", cfg) == "ms win11home"
+    assert normalize_for_search("KB MS WIN 11 PRO", cfg) == "keyboard mouse win11pro"
     assert normalize_for_search("27 INCH 1 MS MPRT MONITOR", cfg) == '27" 1ms mprt monitor'
     assert normalize_for_search("HEADSET STEREO MS USB", cfg) == "headset stereo ms usb"
     assert normalize_for_search("KB MS COMBO WIRED", cfg) == "keyboard mouse combo wired"
+
+    # Switch speed tokens normalize to tokenizable canonical strictTypes values
+    assert normalize_for_search("8 Port 10/100 Switch", cfg) == "8 port fast-ethernet switch"
+    assert normalize_for_search("8 Port 10/100Mbps Switch", cfg) == "8 port fast-ethernet switch"
+    assert normalize_for_search("8 Port Fast Ethernet Switch", cfg) == "8 port fast-ethernet switch"
+    assert normalize_for_search("5 Port 10/100/1000 Switch", cfg) == "5 port gigabit switch"
+    assert normalize_for_search("5 Port 10/100/1000Mbps Switch", cfg) == "5 port gigabit switch"
+    _, _, _, _, _, _, fast_strict = normalize_for_grouping(normalize_for_search("8 Port 10/100 Switch", cfg), cfg)
+    _, _, _, _, _, _, gig_strict = normalize_for_grouping(normalize_for_search("8 Port 10/100/1000 Switch", cfg), cfg)
+    assert fast_strict and gig_strict and fast_strict != gig_strict
 
     # Ink color SKU numbers stay distinct (no collapse to "664")
     assert normalize_for_search("6641 BLACK INK BOTTLE", cfg) == "6641 black ink"
@@ -677,8 +698,9 @@ def test_short_token_ink_color_and_normalization_traps() -> None:
     assert normalize_for_search("DELL CI5-1245U 16GB", cfg) == "dell cpu-tier-5 1245u 16gb"
     assert normalize_for_search("ANTEC C7 ARGB CHASSIS", cfg) == "antec c7 argb chassis"
 
-
-import pytest  # noqa: E402
+    # Gold-colored USB-C charger is not mistaken for an 80+ Gold PSU
+    gold_chg = [{"itemNo": "CHG-GOLD", "description": "65W Gold USB-C Laptop Charger", "cat": "ADA"}]
+    assert _FeatureTable(gold_chg, cfg).attr_keys[0] == ("charger", "usb-c", "65w")
 
 
 @pytest.mark.parametrize(

@@ -35,6 +35,11 @@ const baseDict: DictionaryConfig = {
     "2.4 ghz": "2.4ghz",
     "usb 3.0": "usb3",
     "office 365": "microsoft 365",
+    "win 11 pro": "win11pro",
+    "win 11 home": "win11home",
+    "windows 11 pro": "win11pro",
+    "windows 11 home": "win11home",
+    "fast ethernet": "fast-ethernet",
     "dell op": "dell optiplex",
     "dell lat": "dell latitude",
     "keyboard and mouse": "keyboard mouse combo",
@@ -61,6 +66,13 @@ describe("fuzzySearch normalization parity", () => {
 
   it("guards ms/mouse, ink colors, usb 3.0, cpu tiers, 2.4 ghz, and lighting", () => {
     expect(normalizeQuery("MS Office 365", baseDict)).toBe("ms microsoft 365");
+    expect(normalizeQuery("MS Windows 11 Pro", baseDict)).toBe("ms win11pro");
+    expect(normalizeQuery("MS Win 11 Pro", baseDict)).toBe("ms win11pro");
+    expect(normalizeQuery("MS Win 11 Home", baseDict)).toBe("ms win11home");
+    expect(normalizeQuery("MS W11P", baseDict)).toBe("ms win11pro");
+    expect(normalizeQuery("KB MS WIN 11 PRO", baseDict)).toBe("keyboard mouse win11pro");
+    expect(normalizeQuery("8 Port 10/100 Switch", baseDict)).toBe("8 port fast-ethernet switch");
+    expect(normalizeQuery("5 Port 10/100/1000Mbps Switch", baseDict)).toBe("5 port gigabit switch");
     expect(normalizeQuery("1 ms MPRT monitor", baseDict)).toBe("1ms mprt monitor");
     expect(normalizeQuery("Stereo MS headset", baseDict)).toBe("stereo ms headset");
     expect(normalizeQuery("KB MS combo", baseDict)).toBe("keyboard mouse combo");
