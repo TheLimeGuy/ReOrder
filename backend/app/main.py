@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
-from app import order_service, pricing, stock_import, supplier_settings
+from app import feedback, order_service, pricing, stock_import, supplier_settings
 from app.auth import (
     CSRF_HEADER_NAME,
     SESSION_COOKIE_NAME,
@@ -600,6 +600,30 @@ def get_me(current_user: User = Depends(require_auth)) -> dict[str, Any]:
         "username": current_user.username,
         "isAdmin": current_user.is_admin,
     }
+
+
+@protected_router.post("/feedback", status_code=201)
+def create_feedback(
+    payload: feedback.FeedbackSubmitRequest,
+    request: Request,
+    current_user: User = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    client_ip = extract_client_ip(request)
+    allowed, retry_after = feedback.feedback_rate_limiter.check_and_record(client_ip, current_user.username)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many feedback submissions. Please try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    # Ignore any client-supplied reporter fields; always bind server-side session user.
+    return feedback.submit_feedback(
+        db,
+        payload,
+        reporter_username=current_user.username,
+        reporter_user_id=current_user.id,
+    )
 
 
 @protected_router.get("/dictionary")
