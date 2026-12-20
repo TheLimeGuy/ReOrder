@@ -32,19 +32,19 @@ import { SupplierAutocompleteInput } from "./SupplierAutocompleteInput";
 export type { StockRowItem };
 export { buildSupplierTags, getAltOverrideKey };
 
-const HEADERS: { label: string; key?: SortKey; align?: "right" | "left" }[] = [
+const HEADERS: { label: string; key?: SortKey; align?: "right" | "left"; wrap?: boolean }[] = [
   { label: "Itemno", key: "itemNo" },
   { label: "Desc", key: "description" },
-  { label: "Recommended Qty", key: "recommendedQty", align: "right" },
-  { label: "In Stock", key: "inStock", align: "right" },
-  { label: "Average Sales", key: "averageSales", align: "right" },
-  { label: "Sales Graph" },
+  { label: "Recommended Qty", key: "recommendedQty", align: "right", wrap: true },
+  { label: "In Stock", key: "inStock", align: "right", wrap: true },
+  { label: "Average Sales", key: "averageSales", align: "right", wrap: true },
+  { label: "Sales Graph", wrap: true },
   { label: "Supplier", key: "supplier" },
   { label: "Cat", key: "cat" },
   { label: "Cost", key: "cost", align: "right" },
   { label: "Margin", key: "margin", align: "right" },
-  { label: "Last Purchased", key: "lastPurchased" },
-  { label: "Last Sold", key: "lastSold" },
+  { label: "Last Purchased", key: "lastPurchased", wrap: true },
+  { label: "Last Sold", key: "lastSold", wrap: true },
   { label: "Cart" },
 ];
 
@@ -67,7 +67,7 @@ function CartActionButton({
       disabled={disabled}
       onClick={onClick}
       title={title}
-      className="h-7 w-[106px] shrink-0 whitespace-nowrap [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:gap-1.5 [&>span]:px-2 [&>span]:py-0"
+      className="h-7 w-[98px] shrink-0 whitespace-nowrap [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:gap-1 [&>span]:px-1.5 [&>span]:py-0"
     >
       <svg
         aria-hidden="true"
@@ -160,6 +160,8 @@ export function StockTable({
     item: StockRowItem,
     opts: {
       rowClassName: string;
+      stickyBgClass: string;
+      stickyLeftBorderClass?: string;
       displayStock?: number;
       stockTitle?: string;
       displayAvg?: number;
@@ -189,8 +191,17 @@ export function StockTable({
     } = computeItemOrderState(item, altQtyOverrides);
     const calcQty = item.calculatedRecommendedQty ?? item.recommendedQty;
     const effectiveRowClassName = hasOrderedAlternative
-      ? `${opts.rowClassName} outline outline-2 -outline-offset-2 outline-amber-500 bg-amber-50/30 dark:bg-amber-950/20 dark:outline-amber-500/80`
+      ? "outline outline-2 -outline-offset-2 outline-amber-500 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950 dark:hover:bg-amber-950 dark:outline-amber-500/80"
       : opts.rowClassName;
+    const stickyBg = hasOrderedAlternative
+      ? "bg-amber-50 group-hover/row:bg-amber-100 dark:bg-amber-950 dark:group-hover/row:bg-amber-950"
+      : opts.stickyBgClass;
+    const stickyLeftAccent = hasOrderedAlternative
+      ? "shadow-[inset_2px_0_0_0_rgb(245,158,11)]"
+      : (opts.stickyLeftBorderClass ?? "");
+    const stickyRightAccent = hasOrderedAlternative
+      ? "shadow-[inset_-2px_0_0_0_rgb(245,158,11)]"
+      : "";
     const visibleSupplierTags = opts.hideSupplierTags ? [] : supplierTags;
     const expandedTags = opts.hideSupplierTags
       ? []
@@ -204,10 +215,12 @@ export function StockTable({
     return (
       <Fragment key={item.itemNo}>
         <Table.Row className={effectiveRowClassName}>
-          <Table.Cell className="whitespace-nowrap font-mono text-xs font-medium text-gray-900 dark:text-neutral-100">
+          <Table.Cell
+            className={`sticky left-0 z-10 whitespace-nowrap border-r border-gray-100 px-2 py-2 font-mono text-xs font-medium text-gray-900 dark:border-neutral-800/80 dark:text-neutral-100 ${stickyBg} ${stickyLeftAccent}`}
+          >
             {item.itemNo}
           </Table.Cell>
-          <Table.Cell className="min-w-[220px] text-sm text-gray-800 dark:text-neutral-200 whitespace-normal">
+          <Table.Cell className="min-w-[180px] whitespace-normal px-2 py-2 text-sm text-gray-800 dark:text-neutral-200">
             <div>{item.description}</div>
             {(opts.descAdornment ||
               pending?.isPending ||
@@ -246,7 +259,7 @@ export function StockTable({
               </div>
             )}
           </Table.Cell>
-          <Table.Cell className="min-w-[8.5rem] whitespace-nowrap text-right">
+          <Table.Cell className="min-w-[6.75rem] whitespace-nowrap px-2 py-2 text-right">
             {isOutOfStockAtSupplier ? (
               <div className="flex flex-col items-end">
                 <span
@@ -292,7 +305,7 @@ export function StockTable({
                         calcQty
                       );
                     }}
-                    className="w-20 [&_input]:px-2 [&_input]:py-1 [&_input]:text-right [&_input]:text-sm [&_input]:font-medium"
+                    className="w-16 [&_input]:px-2 [&_input]:py-1 [&_input]:text-right [&_input]:text-sm [&_input]:font-medium"
                   />
                   <ClearQtyButton
                     qty={item.recommendedQty}
@@ -322,44 +335,46 @@ export function StockTable({
               </div>
             )}
           </Table.Cell>
-          <Table.Cell className="whitespace-nowrap text-right" title={opts.stockTitle}>
+          <Table.Cell className="whitespace-nowrap px-2 py-2 text-right" title={opts.stockTitle}>
             <Badge color={getStockBadgeColor(stockVal)} className="inline-flex">
               {formatNumber(stockVal)}
             </Badge>
           </Table.Cell>
           <Table.Cell
-            className="whitespace-nowrap text-right font-semibold text-gray-900 dark:text-neutral-100"
+            className="whitespace-nowrap px-2 py-2 text-right font-semibold text-gray-900 dark:text-neutral-100"
             title={opts.avgTitle}
           >
             {formatNumber(avgVal)}
           </Table.Cell>
-          <Table.Cell className="whitespace-nowrap">
+          <Table.Cell className="whitespace-nowrap px-2 py-2">
             <SalesComparisonChart
               monthlySales={opts.salesOverride?.monthlySales ?? item.monthlySales}
               averageSales={opts.salesOverride?.averageSales ?? item.averageSales}
               outlierIndices={opts.salesOverride?.outlierIndices ?? item.outlierIndices}
               periodLabels={periodLabels}
               tooltipTitle={opts.salesOverride?.tooltipTitle}
+              compact
             />
           </Table.Cell>
-          <Table.Cell className="whitespace-nowrap text-sm text-gray-700 dark:text-neutral-300">
+          <Table.Cell className="whitespace-nowrap px-2 py-2 text-sm text-gray-700 dark:text-neutral-300">
             <SupplierAutocompleteInput
               itemNo={item.itemNo}
               value={item.supplier}
               originalSupplier={item.originalSupplier}
               options={baseSupplierOptions}
               onChange={onSupplierChange}
+              compact
             />
           </Table.Cell>
-          <Table.Cell className="whitespace-nowrap">
+          <Table.Cell className="whitespace-nowrap px-2 py-2">
             <Badge color="gray" className="inline-flex">
               {item.cat}
             </Badge>
           </Table.Cell>
-          <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-gray-800 dark:text-neutral-200">
+          <Table.Cell className="whitespace-nowrap px-2 py-2 text-right font-mono text-xs text-gray-800 dark:text-neutral-200">
             {item.cost.toFixed(2)}
           </Table.Cell>
-          <Table.Cell className="whitespace-nowrap text-right font-mono text-xs">
+          <Table.Cell className="whitespace-nowrap px-2 py-2 text-right font-mono text-xs">
             <span
               className={
                 item.margin < 0
@@ -370,10 +385,10 @@ export function StockTable({
               {item.margin.toFixed(2)}%
             </span>
           </Table.Cell>
-          <Table.Cell className="whitespace-nowrap text-xs text-gray-600 dark:text-neutral-400">
+          <Table.Cell className="whitespace-nowrap px-2 py-2 text-xs text-gray-600 dark:text-neutral-400">
             {item.lastPurchased || "—"}
           </Table.Cell>
-          <Table.Cell className="whitespace-nowrap text-xs text-gray-600 dark:text-neutral-400">
+          <Table.Cell className="whitespace-nowrap px-2 py-2 text-xs text-gray-600 dark:text-neutral-400">
             {(() => {
               const daysSince = getDaysSinceDate(item.lastSold);
               const isStale = daysSince !== null && daysSince > STALE_SOLD_DAYS;
@@ -389,7 +404,9 @@ export function StockTable({
               );
             })()}
           </Table.Cell>
-          <Table.Cell className="whitespace-nowrap align-middle">
+          <Table.Cell
+            className={`sticky right-0 z-10 whitespace-nowrap border-l border-gray-100 px-2 py-2 align-middle dark:border-neutral-800/80 ${stickyBg} ${stickyRightAccent}`}
+          >
             {onAddToCart && (
               <div className="flex items-center justify-start">
                 {opts.groupCartItems ? (
@@ -676,12 +693,12 @@ export function StockTable({
     return (
       <Table.Row
         key={key}
-        className="border-l-4 border-l-emerald-500 bg-emerald-50/20 hover:bg-emerald-50/40 dark:border-l-emerald-500 dark:bg-emerald-950/15 dark:hover:bg-emerald-950/30"
+        className="border-l-4 border-l-emerald-500 bg-emerald-50 hover:bg-emerald-100 dark:border-l-emerald-500 dark:bg-emerald-950 dark:hover:bg-emerald-950"
       >
-        <Table.Cell className="whitespace-nowrap font-mono text-xs font-medium text-gray-900 dark:text-neutral-100">
+        <Table.Cell className="sticky left-0 z-10 whitespace-nowrap border-l-4 border-r border-l-emerald-500 border-r-gray-100 bg-emerald-50 px-2 py-2 font-mono text-xs font-medium text-gray-900 group-hover/row:bg-emerald-100 dark:border-r-neutral-800/80 dark:bg-emerald-950 dark:text-neutral-100 dark:group-hover/row:bg-emerald-950">
           {item.sku}
         </Table.Cell>
-        <Table.Cell className="min-w-[220px] whitespace-normal text-sm text-gray-800 dark:text-neutral-200">
+        <Table.Cell className="min-w-[180px] whitespace-normal px-2 py-2 text-sm text-gray-800 dark:text-neutral-200">
           <div>
             {(() => {
               const safeItemUrl = safeHttpUrl(item.url);
@@ -716,7 +733,7 @@ export function StockTable({
             )}
           </div>
         </Table.Cell>
-        <Table.Cell className="min-w-[8.5rem] whitespace-nowrap text-right">
+        <Table.Cell className="min-w-[6.75rem] whitespace-nowrap px-2 py-2 text-right">
           <div className="flex flex-col items-end">
             <div className="inline-flex items-center gap-1">
               <TextInput
@@ -730,7 +747,7 @@ export function StockTable({
                   const parsed = parseInt(e.target.value, 10);
                   onNewItemQtyChange?.(newItemKey, Number.isNaN(parsed) ? 0 : Math.max(0, parsed));
                 }}
-                className="w-20 [&_input]:px-2 [&_input]:py-1 [&_input]:text-right [&_input]:text-sm [&_input]:font-medium"
+                className="w-16 [&_input]:px-2 [&_input]:py-1 [&_input]:text-right [&_input]:text-sm [&_input]:font-medium"
               />
               <ClearQtyButton
                 qty={qty}
@@ -741,7 +758,7 @@ export function StockTable({
           </div>
         </Table.Cell>
         <Table.Cell
-          className="whitespace-nowrap text-right"
+          className="whitespace-nowrap px-2 py-2 text-right"
           title={item.stockBreakdown ?? undefined}
         >
           {item.stockQty === null ? (
@@ -759,16 +776,16 @@ export function StockTable({
             </div>
           )}
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-right text-xs text-gray-600 dark:text-neutral-400">
+        <Table.Cell className="whitespace-nowrap px-2 py-2 text-right text-xs text-gray-600 dark:text-neutral-400">
           —
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-xs text-gray-600 dark:text-neutral-400">
+        <Table.Cell className="whitespace-nowrap px-2 py-2 text-xs text-gray-600 dark:text-neutral-400">
           —
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-sm font-medium text-gray-800 dark:text-neutral-200">
+        <Table.Cell className="whitespace-nowrap px-2 py-2 text-sm font-medium text-gray-800 dark:text-neutral-200">
           {item.supplierName}
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap">
+        <Table.Cell className="whitespace-nowrap px-2 py-2">
           {item.category ? (
             <Badge
               color="gray"
@@ -781,19 +798,19 @@ export function StockTable({
             <span className="text-xs text-gray-600 dark:text-neutral-400">—</span>
           )}
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-gray-800 dark:text-neutral-200">
+        <Table.Cell className="whitespace-nowrap px-2 py-2 text-right font-mono text-xs text-gray-800 dark:text-neutral-200">
           {item.price !== null ? item.price.toFixed(2) : "—"}
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-gray-600 dark:text-neutral-400">
+        <Table.Cell className="whitespace-nowrap px-2 py-2 text-right font-mono text-xs text-gray-600 dark:text-neutral-400">
           —
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-xs text-gray-600 dark:text-neutral-400">
+        <Table.Cell className="whitespace-nowrap px-2 py-2 text-xs text-gray-600 dark:text-neutral-400">
           —
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-xs text-gray-600 dark:text-neutral-400">
+        <Table.Cell className="whitespace-nowrap px-2 py-2 text-xs text-gray-600 dark:text-neutral-400">
           —
         </Table.Cell>
-        <Table.Cell className="whitespace-nowrap align-middle">
+        <Table.Cell className="sticky right-0 z-10 whitespace-nowrap border-l border-gray-100 bg-emerald-50 px-2 py-2 align-middle group-hover/row:bg-emerald-100 dark:border-neutral-800/80 dark:bg-emerald-950 dark:group-hover/row:bg-emerald-950">
           {onAddToCart && (
             <div className="flex items-center justify-start">
               <CartActionButton
@@ -858,12 +875,18 @@ export function StockTable({
                 <Table.HeadCell
                   key={col.label}
                   aria-sort={ariaSort}
-                  className={`whitespace-nowrap ${
-                    col.align === "right" ? "text-right" : "text-left"
+                  className={`px-2 py-2.5 leading-tight ${
+                    col.wrap ? "whitespace-normal" : "whitespace-nowrap"
+                  } ${col.align === "right" ? "text-right" : "text-left"} ${
+                    col.key === "itemNo"
+                      ? "sticky left-0 z-20 border-r border-gray-200 bg-gray-50 dark:border-neutral-800 dark:bg-neutral-950"
+                      : col.label === "Cart"
+                        ? "sticky right-0 z-20 border-l border-gray-200 bg-gray-50 dark:border-neutral-800 dark:bg-neutral-950"
+                        : ""
                   }`}
                 >
                   <div
-                    className={`inline-flex items-center gap-1 ${
+                    className={`inline-flex items-center gap-0.5 ${
                       col.align === "right" ? "justify-end" : "justify-start"
                     }`}
                   >
@@ -873,9 +896,11 @@ export function StockTable({
                         size="xs"
                         color="light"
                         onClick={() => onSort(col.key as SortKey)}
-                        className="border-0 bg-transparent hover:bg-gray-100 dark:bg-transparent dark:hover:bg-neutral-900 [&>span]:gap-1 [&>span]:px-1 [&>span]:py-0.5 [&>span]:text-xs [&>span]:font-bold [&>span]:uppercase"
+                        className="border-0 bg-transparent hover:bg-gray-100 dark:bg-transparent dark:hover:bg-neutral-900 [&>span]:gap-1 [&>span]:px-1 [&>span]:py-0.5 [&>span]:text-[11px] [&>span]:font-bold [&>span]:uppercase [&>span]:leading-tight"
                       >
-                        <span>{col.label}</span>
+                        <span className={col.align === "right" ? "text-right" : "text-left"}>
+                          {col.label}
+                        </span>
                         {col.key === sortKey && (
                           <span aria-hidden="true" className="text-blue-600 dark:text-blue-400">
                             {sortDir === "asc" ? "▲" : "▼"}
@@ -883,7 +908,9 @@ export function StockTable({
                         )}
                       </Button>
                     ) : (
-                      <span>{col.label}</span>
+                      <span className="text-[11px] font-bold uppercase leading-tight">
+                        {col.label}
+                      </span>
                     )}
                     {col.key === "description" && groupCount > 0 && (
                       <Button
@@ -960,6 +987,8 @@ export function StockTable({
                 if (entry.kind === "single") {
                   return renderItemRow(entry.item, {
                     rowClassName: "bg-white dark:bg-black",
+                    stickyBgClass:
+                      "bg-white group-hover/row:bg-gray-50 dark:bg-black dark:group-hover/row:bg-neutral-950",
                   });
                 }
 
@@ -987,7 +1016,9 @@ export function StockTable({
                   const groupSeries = computeGroupSalesSeries(entry.members);
                   return renderItemRow(entry.primary, {
                     rowClassName:
-                      "bg-blue-50/40 hover:bg-blue-50/70 dark:bg-blue-950/20 dark:hover:bg-blue-950/35",
+                      "bg-blue-50 hover:bg-blue-100 dark:bg-blue-950 dark:hover:bg-blue-950",
+                    stickyBgClass:
+                      "bg-blue-50 group-hover/row:bg-blue-100 dark:bg-blue-950 dark:group-hover/row:bg-blue-950",
                     displayStock: entry.totalStock,
                     stockTitle: `Group total stock (${formatNumber(
                       entry.primary.inStock
@@ -1024,10 +1055,10 @@ export function StockTable({
                 const memberNos = entry.members.map((m) => m.itemNo);
                 return (
                   <Fragment key={entry.groupId}>
-                    <Table.Row className="bg-blue-50/80 hover:bg-blue-50 dark:bg-blue-950/35 dark:hover:bg-blue-950/50">
+                    <Table.Row className="bg-blue-50 hover:bg-blue-100 dark:bg-blue-950 dark:hover:bg-blue-950">
                       <Table.Cell
                         colSpan={2}
-                        className="py-2 text-xs font-semibold text-blue-900 dark:text-blue-200"
+                        className="sticky left-0 z-10 border-r border-blue-100 bg-blue-50 px-2 py-2 text-xs font-semibold text-blue-900 dark:border-blue-900/50 dark:bg-blue-950 dark:text-blue-200"
                       >
                         <div className="flex items-center gap-2">
                           <Button
@@ -1048,7 +1079,7 @@ export function StockTable({
                           </span>
                         </div>
                       </Table.Cell>
-                      <Table.Cell className="whitespace-nowrap py-2 text-right font-semibold text-gray-900 dark:text-neutral-100">
+                      <Table.Cell className="whitespace-nowrap px-2 py-2 text-right font-semibold text-gray-900 dark:text-neutral-100">
                         <div className="flex items-center justify-end gap-1.5">
                           <QtyDeltaBadge
                             current={entry.totalRecommended}
@@ -1058,22 +1089,22 @@ export function StockTable({
                           <span>{entry.totalRecommended}</span>
                         </div>
                       </Table.Cell>
-                      <Table.Cell className="py-2 text-right">
+                      <Table.Cell className="px-2 py-2 text-right">
                         <Badge color={getStockBadgeColor(entry.totalStock)} className="inline-flex">
                           {formatNumber(entry.totalStock)}
                         </Badge>
                       </Table.Cell>
-                      <Table.Cell className="py-2 text-right font-semibold text-gray-900 dark:text-neutral-100">
+                      <Table.Cell className="px-2 py-2 text-right font-semibold text-gray-900 dark:text-neutral-100">
                         {formatNumber(entry.totalAvg)}
                       </Table.Cell>
                       <Table.Cell
                         colSpan={7}
-                        className="py-2 text-xs text-blue-700 dark:text-blue-300"
+                        className="px-2 py-2 text-xs text-blue-700 dark:text-blue-300"
                       >
                         Catalog group totals (recommended quantity assigned to highest-selling
                         variant)
                       </Table.Cell>
-                      <Table.Cell className="whitespace-nowrap py-2 align-middle">
+                      <Table.Cell className="sticky right-0 z-10 whitespace-nowrap border-l border-blue-100 bg-blue-50 px-2 py-2 align-middle dark:border-blue-900/50 dark:bg-blue-950">
                         {onAddToCart && (
                           <div className="flex items-center justify-start">
                             <CartActionButton
@@ -1098,7 +1129,11 @@ export function StockTable({
                     {entry.members.map((member, idx) =>
                       renderItemRow(member, {
                         rowClassName:
-                          "border-l-4 border-l-blue-400 bg-blue-50/20 hover:bg-blue-50/40 dark:border-l-blue-500 dark:bg-blue-950/15 dark:hover:bg-blue-950/30",
+                          "border-l-4 border-l-blue-400 bg-blue-50 hover:bg-blue-100 dark:border-l-blue-500 dark:bg-blue-950 dark:hover:bg-blue-950",
+                        stickyBgClass:
+                          "bg-blue-50 group-hover/row:bg-blue-100 dark:bg-blue-950 dark:group-hover/row:bg-blue-950",
+                        stickyLeftBorderClass:
+                          "border-l-4 border-l-blue-400 dark:border-l-blue-500",
                         descAdornment: (
                           <div className="flex shrink-0 items-center gap-1.5">
                             {idx === 0 && (

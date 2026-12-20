@@ -106,8 +106,10 @@ export function OptionsDrawer({
 }: OptionsDrawerProps) {
   const navigate = useNavigate();
 
+  if (!open) return null;
+
   return (
-    <Drawer open={open} onClose={onClose} position="left">
+    <Drawer open={open} onClose={onClose} position="left" aria-label="Menu & Options">
       <Drawer.Header title="Menu & Options" />
       <Drawer.Items className="space-y-4">
         <div className="space-y-2">

@@ -1200,314 +1200,316 @@ function AuthenticatedWorkspace({
         </Alert>
       )}
 
-      <ErrorBoundary>
-        <Suspense
-          fallback={
-            <div className="flex items-center justify-center py-16">
-              <Spinner size="xl" />
-            </div>
-          }
-        >
-          <Routes>
-            <Route
-              path="/"
-              element={
-                loading && !data ? (
-                  <div className="flex items-center justify-center py-16">
-                    <Spinner size="xl" />
-                  </div>
-                ) : missingStockFile && !data ? (
-                  <div className="mx-auto my-8 max-w-xl rounded-xl border border-gray-200 bg-white p-6 text-center shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+      <main className={isMobileFeedLayout ? "flex min-h-0 flex-1 flex-col" : undefined}>
+        <ErrorBoundary>
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center py-16">
+                <Spinner size="xl" />
+              </div>
+            }
+          >
+            <Routes>
+              <Route
+                path="/"
+                element={
+                  loading && !data ? (
+                    <div className="flex items-center justify-center py-16">
+                      <Spinner size="xl" />
+                    </div>
+                  ) : missingStockFile && !data ? (
+                    <div className="mx-auto my-8 max-w-xl rounded-xl border border-gray-200 bg-white p-6 text-center shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+                      <h1 className="text-lg font-bold text-gray-900 dark:text-neutral-100">
+                        No Stock File Loaded
+                      </h1>
+                      <p className="mt-2 text-sm text-gray-600 dark:text-neutral-400">
+                        Upload <code className="font-mono">STOCKLEVELINFO.TXT</code> to calculate
+                        reorder quantities and match against supplier feeds.
+                      </p>
+                      <div className="mt-5 flex flex-wrap justify-center gap-2">
+                        <Button
+                          size="sm"
+                          color="blue"
+                          onClick={() => stockFileInputRef.current?.click()}
+                        >
+                          Upload STOCKLEVELINFO.TXT
+                        </Button>
+                        <Button size="sm" color="light" onClick={() => setImportModalOpen(true)}>
+                          Supplier Feeds
+                        </Button>
+                        <Button
+                          size="sm"
+                          color="light"
+                          onClick={() =>
+                            void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse)
+                          }
+                        >
+                          Retry
+                        </Button>
+                      </div>
+                    </div>
+                  ) : !data ? (
+                    <div className="mx-auto my-8 max-w-xl rounded-xl border border-gray-200 bg-white p-6 text-center shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+                      <p className="text-sm text-gray-700 dark:text-neutral-300">
+                        Unable to load stock data.
+                      </p>
+                      <div className="mt-4 flex justify-center gap-2">
+                        <Button
+                          size="sm"
+                          color="blue"
+                          onClick={() =>
+                            void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse)
+                          }
+                        >
+                          Retry
+                        </Button>
+                      </div>
+                    </div>
+                  ) : viewMode === "cards" ? (
+                    <StockCardGrid
+                      items={filteredAndSortedItems}
+                      page={page}
+                      pageSize={pageSize}
+                      onPageChange={setPage}
+                      onPageSizeChange={(size) => {
+                        setPageSize(size);
+                        setPage(1);
+                      }}
+                      onRecommendedQtyChange={handleRecommendedQtyChange}
+                      sortKey={sortKey}
+                      sortDir={sortDir}
+                      onSort={handleSort}
+                      groupSimilar={groupSimilar}
+                      groupPlacement={groupPlacement}
+                      expandedGroups={expandedGroups}
+                      onToggleGroupExpand={handleToggleGroupExpand}
+                      expandedSupplierItems={expandedSupplierItems}
+                      onToggleSupplierExpand={handleToggleSupplierExpand}
+                      onSplitItem={handleSplitItem}
+                      hasSupplierFeeds={(data?.loadedFeeds?.length ?? 0) > 0}
+                      altQtyOverrides={altQtyOverrides}
+                      onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
+                      periodLabels={data?.periodLabels}
+                      suppliers={filterSuppliers}
+                      supplierOptions={supplierOptions}
+                      onSupplierChange={handleSupplierChange}
+                      selectedSuppliers={selectedSuppliers}
+                      onSelectedSuppliersChange={(v) => {
+                        setSelectedSuppliers(v);
+                        setPage(1);
+                      }}
+                      categories={data?.categories ?? []}
+                      selectedCategories={selectedCategories}
+                      onSelectedCategoriesChange={(v) => {
+                        setSelectedCategories(v);
+                        setPage(1);
+                      }}
+                      inStockAtSupplierOnly={inStockAtSupplierOnly}
+                      onInStockAtSupplierOnlyChange={(v) => {
+                        setInStockAtSupplierOnly(v);
+                        setPage(1);
+                      }}
+                      groupCount={totalExpandableCount}
+                      allGroupsExpanded={allGroupsExpanded}
+                      onToggleExpandAll={handleToggleExpandAll}
+                      isMobile={isMobile}
+                      savedPosition={savedPosition}
+                      resetToken={resetToken}
+                      onActiveEntryChange={reportPosition}
+                      getPendingStatus={getPendingStatus}
+                      onAddToCart={handleRequestAddToCart}
+                      cartBusy={cartBusy}
+                      splitBusy={splitBusy}
+                      newSupplierItems={visibleNewSupplierItems}
+                      newSupplierTotal={newSupplierTotal}
+                      newSupplierTruncated={newSupplierTruncated}
+                      searchingNewItems={searchingNewItems}
+                      newSupplierError={newSupplierError}
+                      newItemQtyOverrides={newItemQtyOverrides}
+                      onNewItemQtyChange={handleNewItemQtyChange}
+                      hasExplicitSort={hasExplicitSort}
+                      sortRevision={sortedBaseRows}
+                    />
+                  ) : (
+                    <StockTable
+                      items={filteredAndSortedItems}
+                      page={page}
+                      pageSize={pageSize}
+                      onPageChange={setPage}
+                      onPageSizeChange={(size) => {
+                        setPageSize(size);
+                        setPage(1);
+                      }}
+                      onRecommendedQtyChange={handleRecommendedQtyChange}
+                      sortKey={sortKey}
+                      sortDir={sortDir}
+                      onSort={handleSort}
+                      groupSimilar={groupSimilar}
+                      groupPlacement={groupPlacement}
+                      expandedGroups={expandedGroups}
+                      onToggleGroupExpand={handleToggleGroupExpand}
+                      expandedSupplierItems={expandedSupplierItems}
+                      onToggleSupplierExpand={handleToggleSupplierExpand}
+                      onSplitItem={handleSplitItem}
+                      hasSupplierFeeds={(data?.loadedFeeds?.length ?? 0) > 0}
+                      altQtyOverrides={altQtyOverrides}
+                      onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
+                      periodLabels={data?.periodLabels}
+                      suppliers={filterSuppliers}
+                      supplierOptions={supplierOptions}
+                      onSupplierChange={handleSupplierChange}
+                      selectedSuppliers={selectedSuppliers}
+                      onSelectedSuppliersChange={(v) => {
+                        setSelectedSuppliers(v);
+                        setPage(1);
+                      }}
+                      categories={data?.categories ?? []}
+                      selectedCategories={selectedCategories}
+                      onSelectedCategoriesChange={(v) => {
+                        setSelectedCategories(v);
+                        setPage(1);
+                      }}
+                      inStockAtSupplierOnly={inStockAtSupplierOnly}
+                      onInStockAtSupplierOnlyChange={(v) => {
+                        setInStockAtSupplierOnly(v);
+                        setPage(1);
+                      }}
+                      groupCount={totalExpandableCount}
+                      allGroupsExpanded={allGroupsExpanded}
+                      onToggleExpandAll={handleToggleExpandAll}
+                      getPendingStatus={getPendingStatus}
+                      onAddToCart={handleRequestAddToCart}
+                      cartBusy={cartBusy}
+                      splitBusy={splitBusy}
+                      newSupplierItems={visibleNewSupplierItems}
+                      newSupplierTotal={newSupplierTotal}
+                      newSupplierTruncated={newSupplierTruncated}
+                      searchingNewItems={searchingNewItems}
+                      newSupplierError={newSupplierError}
+                      newItemQtyOverrides={newItemQtyOverrides}
+                      onNewItemQtyChange={handleNewItemQtyChange}
+                      hasExplicitSort={hasExplicitSort}
+                      sortRevision={sortedBaseRows}
+                    />
+                  )
+                }
+              />
+              <Route
+                path="/checkout"
+                element={
+                  <CheckoutPage
+                    cart={cart}
+                    orders={orders}
+                    stockItems={checkoutStockItems}
+                    getPendingStatus={getPendingStatus}
+                    onUpdateQty={updateCartQty}
+                    onRemoveItem={removeCartItem}
+                    onClearCart={clearCart}
+                    onCheckoutSupplier={checkoutSupplier}
+                    onAddToExistingOrder={addCartToOrder}
+                    onOpenImportDefaults={() => setStockImportDefaultsOpen(true)}
+                    deliveryMinimums={deliveryMinimums}
+                    onSaveDeliveryMinimum={saveDeliveryMinimum}
+                    onAddToCart={handleRequestAddToCart}
+                    coverMonths={coverMonths}
+                    busy={cartBusy}
+                    cartLoading={cartLoading}
+                    cartError={cartError}
+                    onRetryCart={() => void refreshCart()}
+                  />
+                }
+              />
+              <Route
+                path="/orders"
+                element={
+                  <OrdersPage
+                    dashboard={orders}
+                    onResolveActionTicket={resolveActionTicket}
+                    onReaddShortfall={readdShortfallToCart}
+                    onDeleteTicket={deleteTicket}
+                    ordersLoading={ordersLoading}
+                    ordersError={ordersError}
+                    onRetryOrders={() => void refreshOrders()}
+                  />
+                }
+              />
+              <Route
+                path="/orders/all"
+                element={
+                  <OrderDetailPage
+                    mode="all"
+                    viewMode={viewMode}
+                    periodLabels={data?.periodLabels}
+                    onUploadDocument={uploadTicketDocument}
+                    onCancelTicket={cancelTicket}
+                    onDeleteTicket={deleteTicket}
+                    onResolveActionTicket={resolveActionTicket}
+                    onReaddShortfall={readdShortfallToCart}
+                    ordersRevision={ordersRevision}
+                  />
+                }
+              />
+              <Route
+                path="/orders/supplier/:supplierKey"
+                element={
+                  <OrderDetailPage
+                    mode="supplier"
+                    viewMode={viewMode}
+                    periodLabels={data?.periodLabels}
+                    onUploadDocument={uploadTicketDocument}
+                    onCancelTicket={cancelTicket}
+                    onDeleteTicket={deleteTicket}
+                    onResolveActionTicket={resolveActionTicket}
+                    onReaddShortfall={readdShortfallToCart}
+                    ordersRevision={ordersRevision}
+                  />
+                }
+              />
+              <Route
+                path="/orders/:ticketId"
+                element={
+                  <OrderDetailPage
+                    mode="ticket"
+                    viewMode={viewMode}
+                    periodLabels={data?.periodLabels}
+                    onUploadDocument={uploadTicketDocument}
+                    onCancelTicket={cancelTicket}
+                    onDeleteTicket={deleteTicket}
+                    onResolveActionTicket={resolveActionTicket}
+                    onReaddShortfall={readdShortfallToCart}
+                    onAcknowledgeDiscrepancies={acknowledgeDiscrepancies}
+                    onEscalateDiscrepancies={escalateDiscrepancies}
+                    onRescanDocuments={rescanTicketDocuments}
+                    onOpenImportDefaults={() => setStockImportDefaultsOpen(true)}
+                    ordersRevision={ordersRevision}
+                  />
+                }
+              />
+              <Route
+                path="*"
+                element={
+                  <div className="mx-auto my-12 max-w-md rounded-xl border border-gray-200 bg-white p-6 text-center shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
                     <h1 className="text-lg font-bold text-gray-900 dark:text-neutral-100">
-                      No Stock File Loaded
+                      Page Not Found
                     </h1>
                     <p className="mt-2 text-sm text-gray-600 dark:text-neutral-400">
-                      Upload <code className="font-mono">STOCKLEVELINFO.TXT</code> to calculate
-                      reorder quantities and match against supplier feeds.
+                      The requested page does not exist.
                     </p>
-                    <div className="mt-5 flex flex-wrap justify-center gap-2">
-                      <Button
-                        size="sm"
-                        color="blue"
-                        onClick={() => stockFileInputRef.current?.click()}
+                    <div className="mt-4">
+                      <Link
+                        to="/"
+                        className="inline-flex items-center rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
                       >
-                        Upload STOCKLEVELINFO.TXT
-                      </Button>
-                      <Button size="sm" color="light" onClick={() => setImportModalOpen(true)}>
-                        Supplier Feeds
-                      </Button>
-                      <Button
-                        size="sm"
-                        color="light"
-                        onClick={() =>
-                          void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse)
-                        }
-                      >
-                        Retry
-                      </Button>
+                        Back to Reorder
+                      </Link>
                     </div>
                   </div>
-                ) : !data ? (
-                  <div className="mx-auto my-8 max-w-xl rounded-xl border border-gray-200 bg-white p-6 text-center shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
-                    <p className="text-sm text-gray-700 dark:text-neutral-300">
-                      Unable to load stock data.
-                    </p>
-                    <div className="mt-4 flex justify-center gap-2">
-                      <Button
-                        size="sm"
-                        color="blue"
-                        onClick={() =>
-                          void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse)
-                        }
-                      >
-                        Retry
-                      </Button>
-                    </div>
-                  </div>
-                ) : viewMode === "cards" ? (
-                  <StockCardGrid
-                    items={filteredAndSortedItems}
-                    page={page}
-                    pageSize={pageSize}
-                    onPageChange={setPage}
-                    onPageSizeChange={(size) => {
-                      setPageSize(size);
-                      setPage(1);
-                    }}
-                    onRecommendedQtyChange={handleRecommendedQtyChange}
-                    sortKey={sortKey}
-                    sortDir={sortDir}
-                    onSort={handleSort}
-                    groupSimilar={groupSimilar}
-                    groupPlacement={groupPlacement}
-                    expandedGroups={expandedGroups}
-                    onToggleGroupExpand={handleToggleGroupExpand}
-                    expandedSupplierItems={expandedSupplierItems}
-                    onToggleSupplierExpand={handleToggleSupplierExpand}
-                    onSplitItem={handleSplitItem}
-                    hasSupplierFeeds={(data?.loadedFeeds?.length ?? 0) > 0}
-                    altQtyOverrides={altQtyOverrides}
-                    onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
-                    periodLabels={data?.periodLabels}
-                    suppliers={filterSuppliers}
-                    supplierOptions={supplierOptions}
-                    onSupplierChange={handleSupplierChange}
-                    selectedSuppliers={selectedSuppliers}
-                    onSelectedSuppliersChange={(v) => {
-                      setSelectedSuppliers(v);
-                      setPage(1);
-                    }}
-                    categories={data?.categories ?? []}
-                    selectedCategories={selectedCategories}
-                    onSelectedCategoriesChange={(v) => {
-                      setSelectedCategories(v);
-                      setPage(1);
-                    }}
-                    inStockAtSupplierOnly={inStockAtSupplierOnly}
-                    onInStockAtSupplierOnlyChange={(v) => {
-                      setInStockAtSupplierOnly(v);
-                      setPage(1);
-                    }}
-                    groupCount={totalExpandableCount}
-                    allGroupsExpanded={allGroupsExpanded}
-                    onToggleExpandAll={handleToggleExpandAll}
-                    isMobile={isMobile}
-                    savedPosition={savedPosition}
-                    resetToken={resetToken}
-                    onActiveEntryChange={reportPosition}
-                    getPendingStatus={getPendingStatus}
-                    onAddToCart={handleRequestAddToCart}
-                    cartBusy={cartBusy}
-                    splitBusy={splitBusy}
-                    newSupplierItems={visibleNewSupplierItems}
-                    newSupplierTotal={newSupplierTotal}
-                    newSupplierTruncated={newSupplierTruncated}
-                    searchingNewItems={searchingNewItems}
-                    newSupplierError={newSupplierError}
-                    newItemQtyOverrides={newItemQtyOverrides}
-                    onNewItemQtyChange={handleNewItemQtyChange}
-                    hasExplicitSort={hasExplicitSort}
-                    sortRevision={sortedBaseRows}
-                  />
-                ) : (
-                  <StockTable
-                    items={filteredAndSortedItems}
-                    page={page}
-                    pageSize={pageSize}
-                    onPageChange={setPage}
-                    onPageSizeChange={(size) => {
-                      setPageSize(size);
-                      setPage(1);
-                    }}
-                    onRecommendedQtyChange={handleRecommendedQtyChange}
-                    sortKey={sortKey}
-                    sortDir={sortDir}
-                    onSort={handleSort}
-                    groupSimilar={groupSimilar}
-                    groupPlacement={groupPlacement}
-                    expandedGroups={expandedGroups}
-                    onToggleGroupExpand={handleToggleGroupExpand}
-                    expandedSupplierItems={expandedSupplierItems}
-                    onToggleSupplierExpand={handleToggleSupplierExpand}
-                    onSplitItem={handleSplitItem}
-                    hasSupplierFeeds={(data?.loadedFeeds?.length ?? 0) > 0}
-                    altQtyOverrides={altQtyOverrides}
-                    onAltRecommendedQtyChange={handleAltRecommendedQtyChange}
-                    periodLabels={data?.periodLabels}
-                    suppliers={filterSuppliers}
-                    supplierOptions={supplierOptions}
-                    onSupplierChange={handleSupplierChange}
-                    selectedSuppliers={selectedSuppliers}
-                    onSelectedSuppliersChange={(v) => {
-                      setSelectedSuppliers(v);
-                      setPage(1);
-                    }}
-                    categories={data?.categories ?? []}
-                    selectedCategories={selectedCategories}
-                    onSelectedCategoriesChange={(v) => {
-                      setSelectedCategories(v);
-                      setPage(1);
-                    }}
-                    inStockAtSupplierOnly={inStockAtSupplierOnly}
-                    onInStockAtSupplierOnlyChange={(v) => {
-                      setInStockAtSupplierOnly(v);
-                      setPage(1);
-                    }}
-                    groupCount={totalExpandableCount}
-                    allGroupsExpanded={allGroupsExpanded}
-                    onToggleExpandAll={handleToggleExpandAll}
-                    getPendingStatus={getPendingStatus}
-                    onAddToCart={handleRequestAddToCart}
-                    cartBusy={cartBusy}
-                    splitBusy={splitBusy}
-                    newSupplierItems={visibleNewSupplierItems}
-                    newSupplierTotal={newSupplierTotal}
-                    newSupplierTruncated={newSupplierTruncated}
-                    searchingNewItems={searchingNewItems}
-                    newSupplierError={newSupplierError}
-                    newItemQtyOverrides={newItemQtyOverrides}
-                    onNewItemQtyChange={handleNewItemQtyChange}
-                    hasExplicitSort={hasExplicitSort}
-                    sortRevision={sortedBaseRows}
-                  />
-                )
-              }
-            />
-            <Route
-              path="/checkout"
-              element={
-                <CheckoutPage
-                  cart={cart}
-                  orders={orders}
-                  stockItems={checkoutStockItems}
-                  getPendingStatus={getPendingStatus}
-                  onUpdateQty={updateCartQty}
-                  onRemoveItem={removeCartItem}
-                  onClearCart={clearCart}
-                  onCheckoutSupplier={checkoutSupplier}
-                  onAddToExistingOrder={addCartToOrder}
-                  onOpenImportDefaults={() => setStockImportDefaultsOpen(true)}
-                  deliveryMinimums={deliveryMinimums}
-                  onSaveDeliveryMinimum={saveDeliveryMinimum}
-                  onAddToCart={handleRequestAddToCart}
-                  coverMonths={coverMonths}
-                  busy={cartBusy}
-                  cartLoading={cartLoading}
-                  cartError={cartError}
-                  onRetryCart={() => void refreshCart()}
-                />
-              }
-            />
-            <Route
-              path="/orders"
-              element={
-                <OrdersPage
-                  dashboard={orders}
-                  onResolveActionTicket={resolveActionTicket}
-                  onReaddShortfall={readdShortfallToCart}
-                  onDeleteTicket={deleteTicket}
-                  ordersLoading={ordersLoading}
-                  ordersError={ordersError}
-                  onRetryOrders={() => void refreshOrders()}
-                />
-              }
-            />
-            <Route
-              path="/orders/all"
-              element={
-                <OrderDetailPage
-                  mode="all"
-                  viewMode={viewMode}
-                  periodLabels={data?.periodLabels}
-                  onUploadDocument={uploadTicketDocument}
-                  onCancelTicket={cancelTicket}
-                  onDeleteTicket={deleteTicket}
-                  onResolveActionTicket={resolveActionTicket}
-                  onReaddShortfall={readdShortfallToCart}
-                  ordersRevision={ordersRevision}
-                />
-              }
-            />
-            <Route
-              path="/orders/supplier/:supplierKey"
-              element={
-                <OrderDetailPage
-                  mode="supplier"
-                  viewMode={viewMode}
-                  periodLabels={data?.periodLabels}
-                  onUploadDocument={uploadTicketDocument}
-                  onCancelTicket={cancelTicket}
-                  onDeleteTicket={deleteTicket}
-                  onResolveActionTicket={resolveActionTicket}
-                  onReaddShortfall={readdShortfallToCart}
-                  ordersRevision={ordersRevision}
-                />
-              }
-            />
-            <Route
-              path="/orders/:ticketId"
-              element={
-                <OrderDetailPage
-                  mode="ticket"
-                  viewMode={viewMode}
-                  periodLabels={data?.periodLabels}
-                  onUploadDocument={uploadTicketDocument}
-                  onCancelTicket={cancelTicket}
-                  onDeleteTicket={deleteTicket}
-                  onResolveActionTicket={resolveActionTicket}
-                  onReaddShortfall={readdShortfallToCart}
-                  onAcknowledgeDiscrepancies={acknowledgeDiscrepancies}
-                  onEscalateDiscrepancies={escalateDiscrepancies}
-                  onRescanDocuments={rescanTicketDocuments}
-                  onOpenImportDefaults={() => setStockImportDefaultsOpen(true)}
-                  ordersRevision={ordersRevision}
-                />
-              }
-            />
-            <Route
-              path="*"
-              element={
-                <div className="mx-auto my-12 max-w-md rounded-xl border border-gray-200 bg-white p-6 text-center shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
-                  <h1 className="text-lg font-bold text-gray-900 dark:text-neutral-100">
-                    Page Not Found
-                  </h1>
-                  <p className="mt-2 text-sm text-gray-600 dark:text-neutral-400">
-                    The requested page does not exist.
-                  </p>
-                  <div className="mt-4">
-                    <Link
-                      to="/"
-                      className="inline-flex items-center rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
-                    >
-                      Back to Reorder
-                    </Link>
-                  </div>
-                </div>
-              }
-            />
-          </Routes>
-        </Suspense>
-      </ErrorBoundary>
+                }
+              />
+            </Routes>
+          </Suspense>
+        </ErrorBoundary>
+      </main>
 
       <Suspense fallback={null}>
         {pendingDoubleOrder !== null && (

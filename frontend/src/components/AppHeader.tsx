@@ -73,7 +73,19 @@ export function AppHeader({
 
   return (
     <div className="sticky top-0 z-20 mb-3 space-y-1.5">
-      <Navbar fluid rounded border className="shadow-sm">
+      <Navbar
+        fluid
+        rounded
+        border
+        className="shadow-sm"
+        theme={{
+          root: {
+            inner: {
+              base: "mx-auto flex w-full flex-wrap items-center justify-between gap-2 sm:flex-nowrap",
+            },
+          },
+        }}
+      >
         <Button
           type="button"
           size="xs"
@@ -85,7 +97,7 @@ export function AppHeader({
               : "Open menu and options"
           }
           title="Filters, sort, uploads & settings"
-          className="relative h-9 w-9 shrink-0 [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0"
+          className="relative order-1 h-9 w-9 shrink-0 [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0"
         >
           <svg
             aria-hidden="true"
@@ -126,7 +138,7 @@ export function AppHeader({
         </Button>
 
         {isReorderPage ? (
-          <div className="relative min-w-0 flex-1">
+          <div className="relative order-2 min-w-0 flex-1">
             <TextInput
               id="search-input"
               sizing="sm"
@@ -150,12 +162,12 @@ export function AppHeader({
             )}
           </div>
         ) : (
-          <div className="min-w-0 flex-1 truncate text-sm font-semibold text-gray-800 dark:text-neutral-100">
+          <div className="order-2 min-w-0 flex-1 truncate text-sm font-semibold text-gray-800 dark:text-neutral-100">
             {isCheckoutPage ? "Cart & Supplier Checkout" : "Orders & Tracking"}
           </div>
         )}
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="order-3 flex shrink-0 items-center gap-1.5">
           {sseStatus === "reconnecting" && (
             <span
               role="status"
@@ -372,24 +384,24 @@ export function AppHeader({
               )}
             </Button>
           </div>
-
-          {username && (
-            <div className="flex items-center gap-1.5">
-              <Badge
-                color="gray"
-                className="max-w-[110px] truncate"
-                title={`Signed in as ${username}`}
-              >
-                {username}
-              </Badge>
-              {onLogout && (
-                <Button size="xs" color="light" onClick={onLogout} disabled={loggingOut}>
-                  {loggingOut ? "Signing out..." : "Log out"}
-                </Button>
-              )}
-            </div>
-          )}
         </div>
+
+        {username && (
+          <div className="order-4 flex w-full shrink-0 items-center justify-between gap-2 border-t border-gray-100 pt-1.5 dark:border-neutral-800 sm:w-auto sm:justify-end sm:gap-1.5 sm:border-t-0 sm:pt-0">
+            <Badge
+              color="gray"
+              className="max-w-[180px] truncate sm:max-w-[110px]"
+              title={`Signed in as ${username}`}
+            >
+              {username}
+            </Badge>
+            {onLogout && (
+              <Button size="xs" color="light" onClick={onLogout} disabled={loggingOut}>
+                {loggingOut ? "Signing out..." : "Log out"}
+              </Button>
+            )}
+          </div>
+        )}
       </Navbar>
 
       {hasFilterChips && (

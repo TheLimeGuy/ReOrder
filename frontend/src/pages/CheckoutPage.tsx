@@ -688,13 +688,25 @@ export function CheckoutPage({
               <div className="overflow-x-auto">
                 <Table hoverable className="text-xs">
                   <Table.Head className="text-[11px]">
-                    <Table.HeadCell className="px-4 py-2">SKU</Table.HeadCell>
+                    <Table.HeadCell className="w-44 whitespace-nowrap px-4 py-2">
+                      SKU
+                    </Table.HeadCell>
                     <Table.HeadCell className="px-4 py-2">Description</Table.HeadCell>
-                    <Table.HeadCell className="px-4 py-2 text-right">Rec</Table.HeadCell>
-                    <Table.HeadCell className="px-4 py-2 text-right">Qty</Table.HeadCell>
-                    <Table.HeadCell className="px-4 py-2 text-right">Unit Price</Table.HeadCell>
-                    <Table.HeadCell className="px-4 py-2 text-right">Subtotal</Table.HeadCell>
-                    <Table.HeadCell className="px-4 py-2 text-right">Action</Table.HeadCell>
+                    <Table.HeadCell className="w-16 whitespace-nowrap px-4 py-2 text-right">
+                      Rec
+                    </Table.HeadCell>
+                    <Table.HeadCell className="w-40 whitespace-nowrap px-4 py-2 text-right">
+                      Qty
+                    </Table.HeadCell>
+                    <Table.HeadCell className="w-28 whitespace-nowrap px-4 py-2 text-right">
+                      Unit Price
+                    </Table.HeadCell>
+                    <Table.HeadCell className="w-24 whitespace-nowrap px-4 py-2 text-right">
+                      Subtotal
+                    </Table.HeadCell>
+                    <Table.HeadCell className="w-24 whitespace-nowrap px-4 py-2 text-right">
+                      Action
+                    </Table.HeadCell>
                   </Table.Head>
                   <Table.Body className="divide-y divide-gray-100 dark:divide-neutral-800">
                     {group.items.map((item) => (
@@ -767,7 +779,7 @@ export function CheckoutPage({
                           {item.isNewItem ? "—" : item.calculatedRecommendedQty}
                         </Table.Cell>
                         <Table.Cell className="whitespace-nowrap px-4 py-2 text-right">
-                          <div className="inline-flex justify-end">
+                          <div className="flex justify-end">
                             <QtyStepper
                               value={item.orderedQty}
                               min={1}
@@ -784,14 +796,16 @@ export function CheckoutPage({
                           {(item.orderedQty * item.unitPrice).toFixed(2)}
                         </Table.Cell>
                         <Table.Cell className="whitespace-nowrap px-4 py-2 text-right">
-                          <Button
-                            size="xs"
-                            color="light"
-                            disabled={busy || mutatingItemIds.size > 0}
-                            onClick={() => void handleRemoveItem(item.id)}
-                          >
-                            {mutatingItemIds.has(item.id) ? "Removing..." : "Remove"}
-                          </Button>
+                          <div className="flex justify-end">
+                            <Button
+                              size="xs"
+                              color="light"
+                              disabled={busy || mutatingItemIds.size > 0}
+                              onClick={() => void handleRemoveItem(item.id)}
+                            >
+                              {mutatingItemIds.has(item.id) ? "Removing..." : "Remove"}
+                            </Button>
+                          </div>
                         </Table.Cell>
                       </Table.Row>
                     ))}
