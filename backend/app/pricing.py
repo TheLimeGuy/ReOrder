@@ -65,7 +65,7 @@ def _clean_pct(raw: Any, min_val: float, max_val: float, field: str) -> float:
         raise HTTPException(status_code=400, detail=f"{field} must be a finite number")
     try:
         value = float(raw)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise HTTPException(status_code=400, detail=f"{field} must be a finite number") from exc
     if not math.isfinite(value):
         raise HTTPException(status_code=400, detail=f"{field} must be a finite number")
@@ -74,7 +74,8 @@ def _clean_pct(raw: Any, min_val: float, max_val: float, field: str) -> float:
             status_code=400,
             detail=f"{field} must be between {min_val:g} and {max_val:g}",
         )
-    return round(value, 4)
+    rounded = round(value, 4)
+    return 0.0 if rounded == 0 else rounded
 
 
 def validate_pricing_settings(payload: dict[str, Any]) -> dict[str, Any]:
@@ -215,7 +216,7 @@ def _parse_positive_price(raw: Any) -> Decimal | None:
         return None
     try:
         num = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if not math.isfinite(num) or num <= 0:
         return None
@@ -266,7 +267,7 @@ def _merge_feed_item(target: dict[str, Any] | None, prod: dict[str, Any]) -> dic
             pf = float(raw_price)
             if math.isfinite(pf) and pf > 0:
                 price_val = pf
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             price_val = None
 
     raw_qty = prod.get("stockQty")
@@ -276,7 +277,7 @@ def _merge_feed_item(target: dict[str, Any] | None, prod: dict[str, Any]) -> dic
             qf = float(raw_qty)
             if math.isfinite(qf):
                 qty_val = max(0, int(qf))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             qty_val = None
 
     if target is None:
@@ -378,7 +379,7 @@ def _resolve_raw_catalog_items(
                         parsed = float(raw_in_stock)
                         if math.isfinite(parsed):
                             in_stock_num = parsed
-                    except (TypeError, ValueError):
+                    except (TypeError, ValueError, OverflowError):
                         in_stock_num = 0.0
 
                 if in_stock_num > 0:

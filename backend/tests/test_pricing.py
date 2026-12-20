@@ -380,6 +380,9 @@ def test_pricing_settings_auth_and_csrf_protection() -> None:
         '{"vatPct": 15, "defaultMarginPct": 25, "categoryMargins": {"SSD": -1}, "roundingMode": "exact"}',
         '{"vatPct": 15, "defaultMarginPct": 25, "categoryMargins": {"SSD": 501}, "roundingMode": "exact"}',
         '{"vatPct": 15, "defaultMarginPct": 25, "categoryMargins": {"SSD": NaN}, "roundingMode": "exact"}',
+        f'{{"vatPct": {10**400}, "defaultMarginPct": 25, "categoryMargins": {{}}, "roundingMode": "exact"}}',
+        f'{{"vatPct": 15, "defaultMarginPct": {10**400}, "categoryMargins": {{}}, "roundingMode": "exact"}}',
+        f'{{"vatPct": 15, "defaultMarginPct": 25, "categoryMargins": {{"SSD": {10**400}}}, "roundingMode": "exact"}}',
         '{"vatPct": 15, "defaultMarginPct": 25, "categoryMargins": {"ssd": 20, "SSD": 30}, "roundingMode": "exact"}',
         '{"vatPct": 15, "defaultMarginPct": 25, "categoryMargins": {"": 20}, "roundingMode": "exact"}',
         '{"vatPct": 15, "defaultMarginPct": 25, "categoryMargins": {}, "roundingMode": "round_up_magic"}',
@@ -403,6 +406,24 @@ def test_validate_pricing_settings_direct_rejects_invalid_values() -> None:
             {"vatPct": math.nan, "defaultMarginPct": 20.0, "categoryMargins": {}, "roundingMode": "exact"}
         )
     assert exc.value.status_code == 400
+
+    with pytest.raises(HTTPException) as exc_overflow:
+        pricing_module._clean_pct(10**400, 0.0, 500.0, "categoryMargins.SSD")
+    assert exc_overflow.value.status_code == 400
+
+    neg_zero = pricing_module._clean_pct(-0.0, 0.0, 500.0, "vatPct")
+    assert neg_zero == 0.0
+    assert math.copysign(1.0, neg_zero) > 0
+
+    assert pricing_module._parse_positive_price(10**400) is None
+    assert pricing_module.calculate_customer_price(10**400, "SSD", pricing_module.DEFAULT_PRICING_SETTINGS) is None
+
+    merged = pricing_module._merge_feed_item(
+        None,
+        {"sku": "OVF-1", "description": "Overflow item", "price": 10**400, "stockQty": 10**400},
+    )
+    assert merged["price"] is None
+    assert merged["stockQty"] is None
 
 
 # --- 3. Persistence & paths.py isolation tests ---

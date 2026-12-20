@@ -477,7 +477,11 @@ class PricingSettingsRequest(BaseModel):
             if isinstance(raw_pct, bool):
                 raise ValueError(f"Category margin for '{raw_key}' must be a number, not a boolean")
             if isinstance(raw_pct, (int, float)):
-                if not math.isfinite(float(raw_pct)):
+                try:
+                    numeric_pct = float(raw_pct)
+                except OverflowError as exc:
+                    raise ValueError(f"Category margin for '{raw_key}' must be a finite number") from exc
+                if not math.isfinite(numeric_pct):
                     raise ValueError(f"Category margin for '{raw_key}' must be a finite number")
                 if raw_pct < pricing.MIN_MARGIN_PCT or raw_pct > pricing.MAX_MARGIN_PCT:
                     raise ValueError(
