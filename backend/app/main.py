@@ -48,7 +48,6 @@ from app.description_matcher import (
     CatalogMatchContext,
     dictionary_lock,
     load_dictionary,
-    match_catalog_to_supplier_items,
     save_dictionary,
     search_unmatched_supplier_items,
 )
@@ -314,13 +313,9 @@ def _get_catalog_match_context() -> CatalogMatchContext:
     return ctx
 
 
-def _attach_xml_matches(result: dict[str, Any], include_xml: bool = True) -> dict[str, Any]:
-    feeds = xml_registry.sync_local_directory(FEEDS_DIR)
-    if include_xml:
-        supplier_items = xml_registry.all_items()
-        match_catalog_to_supplier_items(result["items"], supplier_items, result["dictionary"])
-    result["loadedFeeds"] = feeds
-    return result
+def _invalidate_default_analyze_cache() -> None:
+    with _default_analyze_lock:
+        _default_analyze_cache.clear()
 
 
 class XmlUrlRequest(BaseModel):
@@ -812,6 +807,7 @@ async def xml_upload(
             detail="Invalid or unsupported supplier feed file",
         ) from exc
     feeds = xml_registry.sync_local_directory(FEEDS_DIR)
+    _invalidate_default_analyze_cache()
     new_epoch = session_store.bump_dataset_epoch("Supplier feed updated")
     return {"feeds": feeds, "datasetEpoch": new_epoch, "savedFiles": saved_files}
 
@@ -840,6 +836,7 @@ async def xml_from_url(payload: XmlUrlRequest) -> dict[str, Any]:
         logger.exception("Unexpected error fetching supplier feed from URL %s", raw_url)
         raise HTTPException(status_code=400, detail="Failed to fetch supplier feed") from exc
     feeds = xml_registry.sync_local_directory(FEEDS_DIR)
+    _invalidate_default_analyze_cache()
     new_epoch = session_store.bump_dataset_epoch("Supplier feed imported from URL")
     return {"feeds": feeds, "datasetEpoch": new_epoch, "savedFiles": [saved]}
 
@@ -853,6 +850,7 @@ def xml_delete(feed_id: str) -> dict[str, Any]:
     if not removed:
         raise HTTPException(status_code=404, detail="Supplier feed not found")
     feeds = xml_registry.summaries()
+    _invalidate_default_analyze_cache()
     new_epoch = session_store.bump_dataset_epoch("Supplier feed removed")
     return {"feeds": feeds, "datasetEpoch": new_epoch}
 
@@ -881,13 +879,21 @@ def analyze_default(
         cached = _default_analyze_cache.get(cache_key)
         if cached is None:
             stock_bytes = raw if raw is not None else DEFAULT_STOCK_FILE.read_bytes()
+            if include_xml:
+                feeds, xml_sig, supplier_items = xml_registry.snapshot()
+                cache_key = (stock_sig, dict_sig, xml_sig, needs_order_only, cover_months, include_xml)
+            else:
+                supplier_items = None
             try:
                 df = load_stock_dataframe(stock_bytes)
-                computed = analyze_stock(df, needs_order_only=needs_order_only, cover_months=cover_months)
+                computed = analyze_stock(
+                    df,
+                    needs_order_only=needs_order_only,
+                    cover_months=cover_months,
+                    supplier_items=supplier_items,
+                )
             except (ValueError, csv.Error) as exc:
                 raise HTTPException(status_code=400, detail=f"Invalid stock file: {exc}") from exc
-            if include_xml:
-                match_catalog_to_supplier_items(computed["items"], xml_registry.all_items(), computed["dictionary"])
             computed["loadedFeeds"] = feeds
             if len(_default_analyze_cache) >= 8:
                 _default_analyze_cache.clear()
@@ -919,12 +925,19 @@ async def analyze_upload(
     if not raw:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
     filename = file.filename or "STOCKLEVELINFO.TXT"
+    feeds = xml_registry.sync_local_directory(FEEDS_DIR)
+    supplier_items = xml_registry.all_items() if include_xml else None
     try:
         df = load_stock_dataframe(raw)
-        result = analyze_stock(df, needs_order_only=needs_order_only, cover_months=cover_months)
+        result = analyze_stock(
+            df,
+            needs_order_only=needs_order_only,
+            cover_months=cover_months,
+            supplier_items=supplier_items,
+        )
     except (ValueError, csv.Error) as exc:
         raise HTTPException(status_code=400, detail=f"Invalid stock CSV: {exc}") from exc
-    result = _attach_xml_matches(result, include_xml=include_xml)
+    result["loadedFeeds"] = feeds
 
     session_store.set_active_stock(raw, filename)
     new_epoch = session_store.bump_dataset_epoch(f"New stock file uploaded: {filename}")

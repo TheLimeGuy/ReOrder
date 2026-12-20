@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from app.description_matcher import assign_similarity_groups, load_dictionary
+from app.description_matcher import assign_similarity_groups, load_dictionary, match_catalog_to_supplier_items
 from app.security import sanitize_csv_cell
 
 _PERIOD_COL_RE = re.compile(r"^PERIOD\s+(\d+)$", re.IGNORECASE)
@@ -207,8 +207,17 @@ def analyze_stock(
     df: StockTable,
     needs_order_only: bool = True,
     cover_months: float = 1.0,
+    supplier_items: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Build reorder analysis records and filter metadata from a parsed StockTable."""
+    """Build reorder analysis records and filter metadata from a parsed StockTable.
+
+    When ``supplier_items`` is supplied (from loaded XML/CSV feeds), exact and
+    fuzzy supplier matches are evaluated on all catalog items *before*
+    ``assign_similarity_groups()`` so confirmed primary-supplier out-of-stock
+    items can bypass the ``averageSales > 4`` grouping exclusion (#57). When
+    ``needs_order_only=True``, cross-brand alternatives are only computed on the
+    filtered result set after grouping.
+    """
     if not math.isfinite(cover_months) or cover_months <= 0:
         raise ValueError("cover_months must be a positive finite number")
     period_cols = _detect_period_columns(df.columns)
@@ -255,6 +264,15 @@ def analyze_stock(
         )
 
     config = load_dictionary()
+    if supplier_items:
+        # Match supplier stock status before grouping so confirmed primary-supplier OOS
+        # items are eligible to group even when averageSales > 4 (#57).
+        match_catalog_to_supplier_items(
+            all_items,
+            supplier_items,
+            config,
+            include_alternatives=not needs_order_only,
+        )
     assign_similarity_groups(all_items, config)
 
     if needs_order_only:
@@ -265,8 +283,14 @@ def analyze_stock(
             for item in all_items
             if item["needsOrder"] or (item.get("groupId") and item["groupId"] in groups_needing_order)
         ]
+        if supplier_items:
+            match_catalog_to_supplier_items(items, supplier_items, config, include_alternatives=True)
     else:
         items = all_items
+
+    if supplier_items is not None and not supplier_items:
+        # Feeds enabled but none loaded: attach empty supplierMatches/imageUrl cleanly.
+        match_catalog_to_supplier_items(items, supplier_items, config)
 
     return {
         "items": items,
