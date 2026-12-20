@@ -426,13 +426,18 @@ class LoadedXmlFeed:
     feed_id: str
     name: str
     supplier_name: str
-    source: str  # "local" | "upload" | "url"
+    source: str  # "local" | "upload" | "url" | "api"
     items: list[dict[str, Any]] = field(default_factory=list)
     mtime_ns: int | None = None
     size: int | None = None
     feed_format: str = "xml"
     detected_columns: dict[str, str] | None = None
     revision: int = 0
+    status: str | None = None
+    last_refresh_at: str | None = None
+    last_error: str | None = None
+    auth_configured: bool | None = None
+    cache_ttl_seconds: int | None = None
 
     def to_summary(self) -> dict[str, Any]:
         has_stock = any(it.get("stockQty") is not None for it in self.items[:50])
@@ -451,6 +456,13 @@ class LoadedXmlFeed:
         }
         if self.detected_columns:
             summary["detectedColumns"] = self.detected_columns
+        if self.source == "api":
+            summary["status"] = self.status or "ok"
+            summary["lastRefreshAt"] = self.last_refresh_at
+            summary["lastError"] = self.last_error
+            summary["authConfigured"] = bool(self.auth_configured)
+            if self.cache_ttl_seconds is not None:
+                summary["cacheTtlSeconds"] = self.cache_ttl_seconds
         return summary
 
 
@@ -658,7 +670,7 @@ class XmlFeedRegistry:
         want_names = {target_filename.lower(), sanitized_filename.lower()}
         want_supplier = supplier_name.strip().lower()
         for fid in list(self._feeds.keys()):
-            if fid.startswith("local:"):
+            if fid.startswith(("local:", "api:")):
                 continue
             feed = self._feeds[fid]
             if feed.name.lower() in want_names or (
@@ -785,7 +797,81 @@ class XmlFeedRegistry:
             content_type=content_type,
         )
 
+    def upsert_api_feed(
+        self,
+        connector_id: str,
+        name: str,
+        supplier_name: str,
+        items: list[dict[str, Any]],
+        *,
+        status: str = "ok",
+        last_refresh_at: str | None = None,
+        last_error: str | None = None,
+        auth_configured: bool = False,
+        cache_ttl_seconds: int | None = None,
+    ) -> dict[str, Any]:
+        """Insert or replace an API-backed supplier feed atomically with a new revision."""
+        feed_id = f"api:{connector_id}"
+        feed = LoadedXmlFeed(
+            feed_id=feed_id,
+            name=name,
+            supplier_name=supplier_name,
+            source="api",
+            items=list(items),
+            feed_format="api",
+            status=status,
+            last_refresh_at=last_refresh_at,
+            last_error=last_error,
+            auth_configured=auth_configured,
+            cache_ttl_seconds=cache_ttl_seconds,
+        )
+        with self._lock:
+            feed.revision = self._next_revision()
+            self._feeds[feed_id] = feed
+            return feed.to_summary()
+
+    def update_api_feed_metadata(
+        self,
+        connector_id: str,
+        *,
+        name: str | None = None,
+        supplier_name: str | None = None,
+        status: str | None = None,
+        last_refresh_at: str | None = None,
+        last_error: str | None = None,
+        auth_configured: bool | None = None,
+        cache_ttl_seconds: int | None = None,
+    ) -> bool:
+        """Update status metadata on an existing cached API feed while keeping its items."""
+        feed_id = f"api:{connector_id}"
+        with self._lock:
+            feed = self._feeds.get(feed_id)
+            if feed is None:
+                return False
+            if name is not None:
+                feed.name = name
+            if supplier_name is not None:
+                feed.supplier_name = supplier_name
+            if status is not None:
+                feed.status = status
+            if last_refresh_at is not None:
+                feed.last_refresh_at = last_refresh_at
+            feed.last_error = last_error
+            if auth_configured is not None:
+                feed.auth_configured = auth_configured
+            if cache_ttl_seconds is not None:
+                feed.cache_ttl_seconds = cache_ttl_seconds
+            return True
+
+    def remove_api_feed(self, connector_id: str) -> bool:
+        """Remove an API-backed supplier feed from the in-memory registry."""
+        feed_id = f"api:{connector_id}"
+        with self._lock:
+            return self._feeds.pop(feed_id, None) is not None
+
     def remove_feed(self, feed_id: str, directory: Path | None = None) -> bool:
+        if feed_id.startswith("api:"):
+            raise ValueError("API connector feeds must be managed via /api/connectors")
         target: Path | None = None
         if feed_id.startswith("local:"):
             rel = feed_id.removeprefix("local:")
@@ -807,7 +893,7 @@ class XmlFeedRegistry:
     def clear_uploaded(self) -> None:
         with self._lock:
             for fid in list(self._feeds.keys()):
-                if not fid.startswith("local:"):
+                if not fid.startswith(("local:", "api:")):
                     del self._feeds[fid]
 
     def _all_items_unlocked(self) -> list[dict[str, Any]]:

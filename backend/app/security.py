@@ -11,7 +11,7 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urljoin, urlparse
+from urllib.parse import quote, urljoin, urlparse, urlunparse
 
 import httpx
 from fastapi import HTTPException
@@ -188,6 +188,49 @@ def validate_public_http_url(raw_url: str) -> str:
     return url
 
 
+_SAFE_REDIRECT_HEADERS = frozenset({"accept", "accept-encoding", "accept-language", "cache-control", "user-agent"})
+
+
+def strip_url_for_log(url: str) -> str:
+    """Return scheme://host[:port]/path with userinfo, query string, and fragment stripped."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return "[invalid-url]"
+    if not parsed.scheme or not parsed.hostname:
+        return "[invalid-url]"
+    host = parsed.hostname
+    if ":" in host:
+        host = f"[{host}]"
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    netloc = f"{host}:{port}" if port else host
+    return urlunparse((parsed.scheme, netloc, parsed.path or "/", "", "", ""))
+
+
+def _url_origin(url: str) -> tuple[str, str, int]:
+    parsed = urlparse(url)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    port = parsed.port or (443 if scheme == "https" else 80)
+    return scheme, host, port
+
+
+def _has_sensitive_headers(headers: dict[str, str] | None) -> bool:
+    if not headers:
+        return False
+    return any(k.lower() not in _SAFE_REDIRECT_HEADERS for k in headers)
+
+
+def _strip_sensitive_headers(headers: dict[str, str] | None) -> dict[str, str] | None:
+    if not headers:
+        return None
+    kept = {k: v for k, v in headers.items() if k.lower() in _SAFE_REDIRECT_HEADERS}
+    return kept or None
+
+
 @dataclass(frozen=True)
 class FetchedRemoteResponse:
     """Bounded response payload returned by fetch_public_url_bytes."""
@@ -216,6 +259,7 @@ async def fetch_public_url_bytes(
     """
     byte_cap = DEFAULT_REMOTE_FETCH_MAX_BYTES if max_bytes is None else max_bytes
     current_url = validate_public_http_url(url)
+    current_headers = dict(headers) if headers is not None else None
     timeout = httpx.Timeout(connect=connect_timeout, read=read_timeout, write=10.0, pool=10.0)
     client_kwargs: dict[str, Any] = {"timeout": timeout, "follow_redirects": False}
     if transport is not None:
@@ -225,14 +269,32 @@ async def fetch_public_url_bytes(
         async with httpx.AsyncClient(**client_kwargs) as client:
             for hop in range(max_redirects + 1):
                 current_url = validate_public_http_url(current_url)
-                async with client.stream("GET", current_url, headers=headers) as resp:
+                async with client.stream("GET", current_url, headers=current_headers) as resp:
                     if resp.status_code in {301, 302, 303, 307, 308}:
                         location = resp.headers.get("location")
                         if not location:
                             raise UnsafeRemoteUrlError("Remote server returned an empty redirect")
                         if hop >= max_redirects:
                             raise UnsafeRemoteUrlError("Remote URL exceeded maximum redirect limit")
-                        current_url = validate_public_http_url(urljoin(current_url, location))
+                        next_url = urljoin(current_url, location)
+                        parsed_next = urlparse(next_url)
+                        if parsed_next.username is not None or parsed_next.password is not None:
+                            raise UnsafeRemoteUrlError("Redirect URL must not contain embedded credentials")
+                        next_url = validate_public_http_url(next_url)
+                        prev_origin = _url_origin(current_url)
+                        next_origin = _url_origin(next_url)
+                        if prev_origin[0] == "https" and next_origin[0] == "http":
+                            if _has_sensitive_headers(current_headers):
+                                raise UnsafeRemoteUrlError(
+                                    "Refusing insecure redirect downgrade with authentication headers"
+                                )
+                        if prev_origin != next_origin and _has_sensitive_headers(current_headers):
+                            logger.warning(
+                                "Stripped sensitive headers on cross-origin redirect to %s",
+                                strip_url_for_log(next_url),
+                            )
+                            current_headers = _strip_sensitive_headers(current_headers)
+                        current_url = next_url
                         continue
 
                     resp.raise_for_status()
@@ -260,13 +322,25 @@ async def fetch_public_url_bytes(
     except RemoteFetchError:
         raise
     except httpx.HTTPStatusError as exc:
-        logger.warning("Remote HTTP error status=%s url=%s", exc.response.status_code, current_url)
+        logger.warning(
+            "Remote HTTP error status=%s url=%s",
+            exc.response.status_code,
+            strip_url_for_log(current_url),
+        )
         raise RemoteFetchError("Remote server returned an error response") from exc
     except httpx.TimeoutException as exc:
-        logger.warning("Remote HTTP timeout url=%s: %s", current_url, exc)
+        logger.warning(
+            "Remote HTTP timeout url=%s err=%s",
+            strip_url_for_log(current_url),
+            type(exc).__name__,
+        )
         raise RemoteFetchError("Timed out fetching remote URL") from exc
     except httpx.HTTPError as exc:
-        logger.warning("Remote HTTP client error url=%s: %s", current_url, exc)
+        logger.warning(
+            "Remote HTTP client error url=%s err=%s",
+            strip_url_for_log(current_url),
+            type(exc).__name__,
+        )
         raise RemoteFetchError("Failed to connect to remote URL") from exc
 
     raise UnsafeRemoteUrlError("Remote URL exceeded maximum redirect limit")

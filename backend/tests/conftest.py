@@ -11,6 +11,7 @@ import app.main as main_module
 from app.auth import login_rate_limiter
 from app.feedback import feedback_rate_limiter
 from app.session_store import session_store
+from app.supplier_connectors import connector_manager
 from tests.auth_helpers import make_authenticated_client
 
 
@@ -44,9 +45,11 @@ def _isolated_auth_and_db_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     session_store.devices.clear()
     session_store.active_stock_bytes = None
     session_store.active_stock_filename = None
+    connector_manager.reset()
     main_module._default_analyze_cache.clear()
     desc_matcher_module.invalidate_supplier_index_cache()
     yield
+    connector_manager.reset()
     main_module._default_analyze_cache.clear()
     desc_matcher_module.invalidate_supplier_index_cache()
     session_store.state_path = orig_state_path
