@@ -112,7 +112,7 @@ export function OptionsDrawer({
           <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-neutral-400">
             Pages
           </div>
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             <Button
               size="xs"
               color="light"
@@ -142,6 +142,16 @@ export function OptionsDrawer({
               }}
             >
               Orders ({activeOrderCount})
+            </Button>
+            <Button
+              size="xs"
+              color="light"
+              onClick={() => {
+                navigate("/pricing");
+                onClose();
+              }}
+            >
+              Pricing
             </Button>
           </div>
         </div>

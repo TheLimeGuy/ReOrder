@@ -230,6 +230,18 @@ export function AppHeader({
                 </span>
               )}
             </NavLink>
+            <NavLink
+              to="/pricing"
+              className={({ isActive }) =>
+                `rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  isActive
+                    ? "bg-white text-gray-900 shadow-sm dark:bg-neutral-800 dark:text-white"
+                    : "text-gray-600 hover:text-gray-900 dark:text-neutral-400 dark:hover:text-neutral-200"
+                }`
+              }
+            >
+              Pricing
+            </NavLink>
           </nav>
 
           {(isReorderPage || isOrderDetailPage) && (

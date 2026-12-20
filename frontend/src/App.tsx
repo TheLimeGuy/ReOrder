@@ -35,6 +35,9 @@ const OrdersPage = lazy(() =>
 const OrderDetailPage = lazy(() =>
   import("./pages/OrderDetailPage").then((m) => ({ default: m.OrderDetailPage }))
 );
+const PricingPage = lazy(() =>
+  import("./pages/PricingPage").then((m) => ({ default: m.PricingPage }))
+);
 const ConfirmDatasetResetModal = lazy(() =>
   import("./components/ConfirmDatasetResetModal").then((m) => ({
     default: m.ConfirmDatasetResetModal,
@@ -1558,7 +1561,16 @@ function AppRoutes() {
           )
         }
       />
-      {/* Unguarded public route seam reserved for future #84 (/pricing) */}
+      <Route
+        path="/pricing"
+        element={
+          <ErrorBoundary>
+            <Suspense fallback={<AuthLoadingScreen />}>
+              <PricingPage isDark={isDark} onToggleTheme={toggleTheme} />
+            </Suspense>
+          </ErrorBoundary>
+        }
+      />
       <Route
         path="*"
         element={
