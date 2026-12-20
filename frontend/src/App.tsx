@@ -50,6 +50,11 @@ const DoubleOrderConfirmModal = lazy(() =>
     default: m.DoubleOrderConfirmModal,
   }))
 );
+const FeedbackModal = lazy(() =>
+  import("./components/FeedbackModal").then((m) => ({
+    default: m.FeedbackModal,
+  }))
+);
 const ImportSupplierProductsModal = lazy(() =>
   import("./components/ImportSupplierProductsModal").then((m) => ({
     default: m.ImportSupplierProductsModal,
@@ -206,6 +211,7 @@ function AuthenticatedWorkspace({
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [stockImportDefaultsOpen, setStockImportDefaultsOpen] = useState(false);
   const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [resetVersion, setResetVersion] = useState(0);
   const [resetToken, setResetToken] = useState(0);
@@ -350,6 +356,7 @@ function AuthenticatedWorkspace({
   } = useSupplierDeliveryMinimums(isCheckoutRoute);
 
   const {
+    datasetEpoch,
     savedPosition,
     activeStockName,
     resetNotice,
@@ -1095,6 +1102,7 @@ function AuthenticatedWorkspace({
         actionRequiredCount={actionRequiredCount}
         isDark={isDark}
         onToggleTheme={onToggleTheme}
+        onOpenFeedback={() => setFeedbackModalOpen(true)}
         sseStatus={sseStatus}
         username={user.username}
         onLogout={onLogout}
@@ -1163,6 +1171,7 @@ function AuthenticatedWorkspace({
         loading={loading}
         isDark={isDark}
         onToggleTheme={onToggleTheme}
+        onOpenFeedback={() => setFeedbackModalOpen(true)}
       />
 
       {resetNotice && (
@@ -1562,6 +1571,18 @@ function AuthenticatedWorkspace({
             onSaved={() => {
               void refreshCart();
               void refreshOrders();
+            }}
+          />
+        )}
+
+        {feedbackModalOpen && (
+          <FeedbackModal
+            open={feedbackModalOpen}
+            onClose={() => setFeedbackModalOpen(false)}
+            context={{
+              route: location.pathname,
+              viewMode,
+              datasetEpoch,
             }}
           />
         )}

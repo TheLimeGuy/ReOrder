@@ -9,6 +9,7 @@ import app.db as db_module
 import app.description_matcher as desc_matcher_module
 import app.main as main_module
 from app.auth import login_rate_limiter
+from app.feedback import feedback_rate_limiter
 from app.session_store import session_store
 from app.supplier_connectors import connector_manager
 from tests.auth_helpers import make_authenticated_client
@@ -21,7 +22,10 @@ def _isolated_auth_and_db_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("COOKIE_SECURE", raising=False)
     monkeypatch.delenv("TRUST_PROXY_HEADERS", raising=False)
     monkeypatch.delenv("TRUSTED_PROXIES", raising=False)
+    monkeypatch.delenv("GITHUB_FEEDBACK_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_FEEDBACK_REPO", raising=False)
     login_rate_limiter.reset()
+    feedback_rate_limiter.reset()
     overrides_path = tmp_path / "conftest_dictionary_overrides.json"
     monkeypatch.setattr(desc_matcher_module, "DICTIONARY_OVERRIDES_PATH", overrides_path)
     monkeypatch.setattr(main_module, "DICTIONARY_OVERRIDES_PATH", overrides_path)
@@ -53,6 +57,7 @@ def _isolated_auth_and_db_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     session_store.active_stock_bytes = orig_bytes
     session_store.active_stock_filename = orig_name
     login_rate_limiter.reset()
+    feedback_rate_limiter.reset()
 
 
 @pytest.fixture

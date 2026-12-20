@@ -310,3 +310,27 @@ class SupplierSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
     )
+
+
+class FeedbackSubmission(Base):
+    __tablename__ = "feedback_submissions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # bug | feature
+    feedback_type: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    steps_to_reproduce: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    reporter_username: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    reporter_user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    context_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    github_forwarded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    github_issue_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    github_issue_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    github_error: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
