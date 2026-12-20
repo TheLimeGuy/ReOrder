@@ -14,11 +14,12 @@ from rapidfuzz import fuzz
 from rapidfuzz.distance import Levenshtein
 
 from app.attribute_extractor import extract_attribute_key
+from app.paths import get_dictionary_overrides_path, get_dictionary_path
 
 logger = logging.getLogger(__name__)
 
-DICTIONARY_PATH = Path(__file__).resolve().parent / "dictionary.json"
-DICTIONARY_OVERRIDES_PATH = Path(__file__).resolve().parents[1] / "data" / "dictionary_overrides.json"
+DICTIONARY_PATH = get_dictionary_path()
+DICTIONARY_OVERRIDES_PATH = get_dictionary_overrides_path()
 LOCKED_SIZE_PATTERN = r'^\.?\d+(?:\.\d+)?(?:[-x]\d+(?:\.\d+)?)?(?:mb|gb|tb|m|cm|mm|w|v|mah|")$'
 _SIZE_RE = re.compile(LOCKED_SIZE_PATTERN, re.IGNORECASE)
 dictionary_lock = threading.RLock()

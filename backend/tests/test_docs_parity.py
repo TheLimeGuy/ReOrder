@@ -228,11 +228,17 @@ def test_github_issue_forms_and_pr_template_schema() -> None:
 
 
 def test_all_backend_env_vars_documented_in_env_example_and_readme() -> None:
-    env_keys = _extract_env_keys_from_app()
+    os_standard_vars = {"LOCALAPPDATA", "XDG_DATA_HOME"}
+    env_keys = _extract_env_keys_from_app() - os_standard_vars
     assert "DATABASE_URL" in env_keys
     assert "SERVE_FRONTEND" in env_keys
     assert "FRONTEND_DIST_DIR" in env_keys
     assert "TRUST_PROXY_HEADERS" in env_keys
+    assert "REORDER_DATA_DIR" in env_keys
+    assert "REORDER_APP_DIR" in env_keys
+    assert "REORDER_HOST" in env_keys
+    assert "REORDER_PORT" in env_keys
+    assert "REORDER_OPEN_BROWSER" in env_keys
 
     env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")

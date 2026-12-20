@@ -7,12 +7,27 @@ from pathlib import Path
 from sqlalchemy import Engine, create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from app.paths import (
+    get_data_dir,
+    get_default_database_url,
+    get_source_project_root,
+    is_frozen,
+)
+
+PROJECT_ROOT = get_source_project_root()
 DEFAULT_DATA_DIR = PROJECT_ROOT / "backend" / "data"
 DEFAULT_DB_PATH = DEFAULT_DATA_DIR / "reorder.db"
 DOCUMENTS_DIR = DEFAULT_DATA_DIR / "documents"
 FEEDS_DIR = DEFAULT_DATA_DIR / "feeds"
 STOCK_IMPORT_DEFAULTS_PATH = DEFAULT_DATA_DIR / "stock_import_defaults.json"
+
+if os.environ.get("REORDER_DATA_DIR", "").strip() or is_frozen():
+    _active_data_dir = get_data_dir()
+    DEFAULT_DATA_DIR = _active_data_dir
+    DEFAULT_DB_PATH = _active_data_dir / "reorder.db"
+    DOCUMENTS_DIR = _active_data_dir / "documents"
+    FEEDS_DIR = _active_data_dir / "feeds"
+    STOCK_IMPORT_DEFAULTS_PATH = _active_data_dir / "stock_import_defaults.json"
 
 
 class Base(DeclarativeBase):
@@ -20,10 +35,7 @@ class Base(DeclarativeBase):
 
 
 def _default_database_url() -> str:
-    env_url = os.environ.get("DATABASE_URL", "").strip()
-    if env_url:
-        return env_url
-    return f"sqlite:///{DEFAULT_DB_PATH}"
+    return get_default_database_url(db_path=DEFAULT_DB_PATH)
 
 
 def _build_engine(database_url: str) -> Engine:

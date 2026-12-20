@@ -24,6 +24,7 @@ from app.description_templates import (
     infer_fincon_category,
     sanitize_fincon_ascii,
 )
+from app.paths import get_default_stock_file
 from app.reorder import _normalize_supplier_for_export, load_stock_dataframe
 from app.security import _parse_http_url, sanitize_csv_cell
 from app.session_store import _atomic_write_bytes, session_store
@@ -111,7 +112,7 @@ DEFAULT_STOCK_IMPORT_SETTINGS: dict[str, Any] = {
     "supplierCodes": {},
 }
 
-_DEFAULT_STOCK_FILE = db_module.PROJECT_ROOT / "STOCKLEVELINFO.TXT"
+_DEFAULT_STOCK_FILE = get_default_stock_file()
 
 
 @dataclass(frozen=True)

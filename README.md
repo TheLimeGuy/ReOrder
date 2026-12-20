@@ -96,7 +96,7 @@ flowchart LR
 | **Docker Compose (PostgreSQL)** | Multi-user office / LAN production | Docker Engine + Compose | `postgres_data` + `backend_data` (`/app/backend/data`) |
 | **Docker Compose (SQLite)** | Lightweight single-host LAN | Docker Engine + Compose | `backend_data` (`/app/backend/data`) |
 | **Standalone Archive (`SERVE_FRONTEND=true`)** | Single-process install (no Docker/Vite) | Python 3.12+ | `backend/data/` |
-| **Windows Installer (`#102`, planned)** | Zero-prerequisite desktop installs via GitHub Releases | None | OS user-data directory (keeps app assets read-only) |
+| **Windows Installer (`#102`)** | Zero-prerequisite desktop installs via GitHub Releases (`v*.*.*` or rolling `main-latest`) | None | `%LOCALAPPDATA%\ReOrder\data` (keeps app assets read-only) |
 | **Local Dev (Uvicorn + Vite)** | Active development & debugging | Python 3.12+ & Node 20+ | `backend/data/` |
 
 ---
@@ -300,9 +300,35 @@ All persistent runtime state is stored in two named Docker volumes:
 
 ---
 
-## Releases, Standalone Archives & Upcoming Installer
+## Releases, Standalone Archives & Windows Installer
 
-Prebuilt release archives (`reorder-vX.Y.Z.tar.gz` / `.zip`), checksums (`SHA256SUMS.txt`), and multi-arch container images (`ghcr.io/thelimeguy/reorder-backend`, `ghcr.io/thelimeguy/reorder-frontend`) are published on version tags (`v*.*.*`), with `main` images updated automatically on merge. A zero-prerequisite Windows desktop installer (`#102`) will also be published under [GitHub Releases](https://github.com/TheLimeGuy/ReOrder/releases) following the same self-contained data-directory model (relocating writable runtime state to an OS user-data directory while keeping read-only application assets separate).
+Prebuilt release archives (`reorder-vX.Y.Z.tar.gz` / `.zip`), the zero-prerequisite Windows x64 installer (`ReOrder-Setup-vX.Y.Z-win-x64.exe`), checksums (`SHA256SUMS.txt`), and multi-arch container images (`ghcr.io/thelimeguy/reorder-backend`, `ghcr.io/thelimeguy/reorder-frontend`) are published on version tags (`v*.*.*`). In addition, every push to `main` builds, audits, smoke-tests, and updates a rolling **`main-latest`** GitHub Pre-Release (`ReOrder-Setup-main-win-x64.exe` + `SHA256SUMS.txt`) without displacing the latest stable `v*.*.*` release.
+
+### Windows x64 Desktop Installer (Zero Prerequisites)
+
+`ReOrder-Setup-*-win-x64.exe` bundles a self-contained Python 3.12 runtime, the minimal 8-package backend runtime, prebuilt Flowbite React `frontend/dist`, read-only `dictionary.json`, and synthetic `examples/`. No host Python, Node.js, Docker, PostgreSQL, administrator rights, or internet access are required.
+
+1. **Download & verify checksum:**
+   Download `ReOrder-Setup-vX.Y.Z-win-x64.exe` (stable) or `ReOrder-Setup-main-win-x64.exe` (rolling `main-latest` pre-release) together with `SHA256SUMS.txt` from [GitHub Releases](https://github.com/TheLimeGuy/ReOrder/releases):
+   - **PowerShell:**
+     ```powershell
+     Get-FileHash .\ReOrder-Setup-vX.Y.Z-win-x64.exe -Algorithm SHA256
+     ```
+   - **Git Bash / Linux:**
+     ```bash
+     sha256sum -c SHA256SUMS.txt --ignore-missing
+     ```
+2. **Unsigned installer notice (Windows SmartScreen):**
+   Builds are not Authenticode code-signed yet, so Windows Defender SmartScreen may display *"Windows protected your PC"*. After confirming the SHA-256 hash matches `SHA256SUMS.txt`, select **More info → Run anyway**.
+3. **Install (per-user by default):**
+   Run the setup executable. Binaries install to `%LOCALAPPDATA%\Programs\ReOrder` (`PrivilegesRequired=lowest`, with an optional dialog override for system-wide installs), while all writable state lives separately in `%LOCALAPPDATA%\ReOrder\data` (`reorder.db`, `feeds/`, `documents/`, `logs/reorder.log`, `dictionary_overrides.json`, `device_state.json`, `active_stock.bin`, `stock_import_defaults.json`).
+4. **First launch & admin setup:**
+   Launch **ReOrder — Stock Replenishment** from the Start Menu or optional Desktop shortcut. On first run with no users in the database, ReOrder prompts interactively in the console to create your administrator account (or accepts `ADMIN_USERNAME` / `ADMIN_PASSWORD` env vars). It then starts on `http://127.0.0.1:8000/` and opens your browser automatically. Manage accounts anytime with `ReOrder.exe --manage-users create <username> --admin`.
+5. **Opt-in LAN mode (trusted private networks only):**
+   Set `REORDER_HOST=0.0.0.0` (and optionally `REORDER_PORT`) plus `CORS_ORIGINS` containing `http://<LAN-IP>:<port>` before launching. Do **not** expose unencrypted HTTP on untrusted networks; see [SECURITY.md](SECURITY.md).
+6. **Upgrade & uninstall safety:**
+   - **Upgrade:** Re-run a newer `ReOrder-Setup-*.exe` directly over the existing installation. Inno Setup stops any running `ReOrder.exe` cleanly via `AppMutex` while preserving `%LOCALAPPDATA%\ReOrder\data` intact.
+   - **Uninstall:** Removes installed binaries and shortcuts. Interactive uninstall asks before removing `%LOCALAPPDATA%\ReOrder\data` (defaulting to **No**); silent uninstall always preserves your data directory.
 
 ### Running a Standalone Release Archive (No Docker / No Vite)
 
@@ -354,6 +380,11 @@ Copy [`.env.example`](.env.example) to `.env` for Docker Compose, or export vari
 | `PRICE_VARIANCE_TOLERANCE` | Backend | `0.01` | Allowed unit-price delta before order document reconciliation flags a price discrepancy. |
 | `SERVE_FRONTEND` | Backend | `false` | When `true`, FastAPI serves prebuilt `frontend/dist` assets and SPA fallback on one port. |
 | `FRONTEND_DIST_DIR` | Backend | `<repo>/frontend/dist` | Custom directory path for built frontend assets when `SERVE_FRONTEND=true`. |
+| `REORDER_DATA_DIR` | Backend / Launcher | `backend/data` *(source/Docker)* / `%LOCALAPPDATA%\ReOrder\data` *(Windows packaged)* | Overrides the writable data directory for `reorder.db`, `feeds/`, `documents/`, `logs/`, `dictionary_overrides.json`, `device_state.json`, `active_stock.bin`, and `stock_import_defaults.json`. Explicit `DATABASE_URL` still takes precedence. |
+| `REORDER_APP_DIR` | Backend / Launcher | `<repo>` *(source)* / bundle dir *(frozen)* | Overrides the read-only application directory containing `backend/app/dictionary.json`, `frontend/dist`, and `examples/`. |
+| `REORDER_HOST` | Launcher | `127.0.0.1` | Bind interface for `ReOrder.exe` / `app.launcher` (`0.0.0.0` is opt-in for trusted LANs only; see [SECURITY.md](SECURITY.md)). |
+| `REORDER_PORT` | Launcher | `8000` | TCP port bound by `ReOrder.exe` / `app.launcher`. |
+| `REORDER_OPEN_BROWSER` | Launcher | `true` | Opens the system default browser once `GET /api/health` is ready (set `false` or pass `--headless` / `--no-browser` to disable). |
 | `POSTGRES_DB` | Compose | `reorder` | PostgreSQL database name created by `db` service. |
 | `POSTGRES_USER` | Compose | `reorder` | PostgreSQL username used by `db` and `backend`. |
 | `POSTGRES_PASSWORD` | Compose | `reorder` *(override in `.env`)* | PostgreSQL password—always replace the example value in `.env`. |
