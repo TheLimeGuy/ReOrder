@@ -394,6 +394,7 @@ class LoadedXmlFeed:
     size: int | None = None
     feed_format: str = "xml"
     detected_columns: dict[str, str] | None = None
+    revision: int = 0
 
     def to_summary(self) -> dict[str, Any]:
         has_stock = any(it.get("stockQty") is not None for it in self.items[:50])
@@ -469,6 +470,11 @@ class XmlFeedRegistry:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._feeds: dict[str, LoadedXmlFeed] = {}
+        self._revision = 0
+
+    def _next_revision(self) -> int:
+        self._revision += 1
+        return self._revision
 
     def sync_local_directory(self, directory: Path) -> list[dict[str, Any]]:
         """Load or refresh *.xml, *.csv, and *.tsv supplier feeds in the configured feeds directory (``FEEDS_DIR``), caching by mtime & size."""
@@ -533,6 +539,7 @@ class XmlFeedRegistry:
                     size=stat.st_size,
                     feed_format=feed_format,
                     detected_columns=detected_columns,
+                    revision=self._next_revision(),
                 )
 
             # Remove local feeds whose files were deleted from FEEDS_DIR or became unreadable
@@ -571,6 +578,7 @@ class XmlFeedRegistry:
             detected_columns=detected_columns,
         )
         with self._lock:
+            feed.revision = self._next_revision()
             self._feeds[feed_id] = feed
             return feed.to_summary()
 
@@ -755,22 +763,46 @@ class XmlFeedRegistry:
                 if not fid.startswith("local:"):
                     del self._feeds[fid]
 
+    def _all_items_unlocked(self) -> list[dict[str, Any]]:
+        combined: list[dict[str, Any]] = []
+        for feed in self._feeds.values():
+            combined.extend(feed.items)
+        return combined
+
+    def _version_key_unlocked(self) -> tuple[tuple[str, int, int | None, int | None, int], ...]:
+        return tuple(
+            sorted(
+                (feed.feed_id, feed.revision, feed.mtime_ns, feed.size, len(feed.items))
+                for feed in self._feeds.values()
+            )
+        )
+
     def all_items(self) -> list[dict[str, Any]]:
         with self._lock:
-            combined: list[dict[str, Any]] = []
-            for feed in self._feeds.values():
-                combined.extend(feed.items)
-            return combined
+            return self._all_items_unlocked()
 
     def summaries(self) -> list[dict[str, Any]]:
         with self._lock:
             return [feed.to_summary() for feed in self._feeds.values()]
 
-    def version_key(self) -> tuple[tuple[str, int | None, int | None, int], ...]:
+    def version_key(self) -> tuple[tuple[str, int, int | None, int | None, int], ...]:
         """Return a hashable version signature across all currently loaded feeds."""
         with self._lock:
-            return tuple(
-                sorted((feed.feed_id, feed.mtime_ns, feed.size, len(feed.items)) for feed in self._feeds.values())
+            return self._version_key_unlocked()
+
+    def snapshot(
+        self,
+    ) -> tuple[
+        list[dict[str, Any]],
+        tuple[tuple[str, int, int | None, int | None, int], ...],
+        list[dict[str, Any]],
+    ]:
+        """Atomically capture summaries, version signature, and combined supplier items."""
+        with self._lock:
+            return (
+                [feed.to_summary() for feed in self._feeds.values()],
+                self._version_key_unlocked(),
+                self._all_items_unlocked(),
             )
 
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import tempfile
@@ -586,16 +587,78 @@ def _shared_vocab(config: dict[str, Any]) -> tuple[set[str], set[str]]:
     return brand_vocab, generic_type_words
 
 
+def is_out_of_stock_at_primary_supplier(item: dict[str, Any]) -> bool:
+    """
+    Return True when supplierMatches confirm the item is out of stock at its
+    primary distributor/supplier.
+
+    When exact SKU match(es) from the primary supplier exist, only those exact
+    match(es) are authoritative so a fuzzy match to a different in-stock
+    sibling SKU at the same supplier does not mask an exact out-of-stock SKU.
+    Otherwise, primary fuzzy match(es) are evaluated.
+
+    Returns False when there are no primary exact/fuzzy matches, only
+    cross-brand alternatives, or only unknown (None) stock quantities — unknown
+    stock status is never treated as confirmed out of stock.
+    """
+    matches = item.get("supplierMatches")
+    if not matches:
+        return False
+    primary_matches = [
+        match
+        for match in matches
+        if isinstance(match, dict) and match.get("isPrimarySupplier") and match.get("matchType") != "alternative"
+    ]
+    if not primary_matches:
+        return False
+    primary_exact = [match for match in primary_matches if match.get("matchType") == "exact"]
+    authoritative = primary_exact if primary_exact else primary_matches
+    has_in_stock = False
+    has_out_of_stock = False
+    for match in authoritative:
+        qty = match.get("stockQty")
+        if qty is None or isinstance(qty, bool):
+            continue
+        if isinstance(qty, (int, float)) and math.isfinite(qty):
+            if qty > 0:
+                has_in_stock = True
+                break
+            has_out_of_stock = True
+    return not has_in_stock and has_out_of_stock
+
+
 def assign_similarity_groups(
     items: list[dict[str, Any]],
     config: dict[str, Any],
     threshold: int = 89,
     max_group_avg_sales: float | None = 4,
+    oos_item_nos: set[str] | frozenset[str] | None = None,
 ) -> list[dict[str, Any]]:
     """
     Normalize item descriptions and cluster likely-same items using RapidFuzz
     with capacity/color stripping, product-type guardrails, and manual rules.
-    Items with averageSales > max_group_avg_sales stay standalone.
+
+    High-volume threshold semantics:
+    - Applies strictly to ``averageSales > max_group_avg_sales`` (default ``4``),
+      so items with ``averageSales == 4`` remain eligible for grouping even when
+      in stock at their supplier.
+    - Exception (#57): when at least one item in a candidate pair is confirmed
+      out of stock at its primary distributor/supplier, the high-volume exclusion
+      is waived for that pair so its demand can roll into a compatible available
+      equivalent. OOS status is taken from ``oos_item_nos`` when provided, or
+      derived per item from ``item["supplierMatches"]`` via
+      ``is_out_of_stock_at_primary_supplier`` (unknown/unmatched items are NOT
+      treated as OOS). All safety guardrails (``exclusiveTypes``, ``strictTypes``,
+      ``neverGroup``, size/capacity/spec mismatches, structured attribute keys,
+      and brand rules) remain strictly enforced.
+    - ``recommendedQty`` interaction: ``analyze_stock()`` does not emit a
+      per-item ``recommendedQty`` (CSV export fallback ``_resolve_recommended_qty``
+      uses ``max(0, round(averageSales - inStock))``). When multiple variants
+      are grouped in the UI (``frontend/src/App.tsx`` and
+      ``frontend/src/lib/stockViewHelpers.ts``), consolidated demand
+      ``max(0, round(sum(averageSales) - sum(inStock)))`` is assigned to the
+      group's primary available (not OOS at primary supplier) member and ``0``
+      to the remaining members.
     """
     n = len(items)
     if n == 0:
@@ -609,7 +672,7 @@ def assign_similarity_groups(
             itemno_to_idx[code_norm] = idx
         item["normalizedDescription"] = ft.search_texts[idx]
 
-    def is_high_volume(idx: int) -> bool:
+    def _compute_is_high_volume(idx: int) -> bool:
         if max_group_avg_sales is None:
             return False
         raw = items[idx].get("averageSales")
@@ -619,6 +682,22 @@ def assign_similarity_groups(
             return float(raw) > max_group_avg_sales
         except (TypeError, ValueError):
             return False
+
+    high_volume_flags = [_compute_is_high_volume(idx) for idx in range(n)]
+    normalized_oos = (
+        {str(code).strip().upper() for code in oos_item_nos if str(code).strip()} if oos_item_nos is not None else None
+    )
+    oos_flags = [
+        (ft.codes[idx].strip().upper() in normalized_oos)
+        if normalized_oos is not None
+        else is_out_of_stock_at_primary_supplier(items[idx])
+        for idx in range(n)
+    ]
+
+    def is_blocked_by_volume(i: int, j: int) -> bool:
+        if not (high_volume_flags[i] or high_volume_flags[j]):
+            return False
+        return not (oos_flags[i] or oos_flags[j])
 
     # Build neverGroup pair set
     never_pairs = _build_never_pairs(config)
@@ -649,11 +728,9 @@ def assign_similarity_groups(
             continue
         for bi in range(len(bucket)):
             i = bucket[bi]
-            if is_high_volume(i):
-                continue
             for bj in range(bi + 1, len(bucket)):
                 j = bucket[bj]
-                if is_high_volume(j):
+                if is_blocked_by_volume(i, j):
                     continue
                 if not is_forbidden(i, j):
                     uf.union(i, j)
@@ -664,11 +741,9 @@ def assign_similarity_groups(
             continue
         for bi in range(len(bucket)):
             i = bucket[bi]
-            if is_high_volume(i):
-                continue
             for bj in range(bi + 1, len(bucket)):
                 j = bucket[bj]
-                if is_high_volume(j):
+                if is_blocked_by_volume(i, j):
                     continue
                 pair = (i, j) if i < j else (j, i)
                 if pair in checked_pairs:
@@ -695,13 +770,11 @@ def assign_similarity_groups(
     # Always group when one item's ItemNo (>= 4 chars) appears as a token in another's description,
     # unless both have disjoint exclusiveTypes (e.g. printer vs ink bottle / maintenance box / drum).
     for i in range(n):
-        if is_high_volume(i):
-            continue
         ino = ft.codes[i].lower()
         if len(ino) < 4:
             continue
         for j, dtokens in enumerate(ft.desc_token_sets):
-            if i == j or is_high_volume(j) or ino not in dtokens or is_forbidden(i, j):
+            if i == j or is_blocked_by_volume(i, j) or ino not in dtokens or is_forbidden(i, j):
                 continue
             if ft.type_sets[i] and ft.type_sets[j] and not (ft.type_sets[i] & ft.type_sets[j]):
                 continue
@@ -1038,6 +1111,7 @@ def match_catalog_to_supplier_items(
     config: dict[str, Any],
     threshold: int = 89,
     max_matches_per_item: int = 25,
+    include_alternatives: bool = True,
 ) -> list[dict[str, Any]]:
     """
     Match our catalog items against loaded supplier XML products using:
@@ -1168,31 +1242,32 @@ def match_catalog_to_supplier_items(
                         exact_spec_sup_indices.add(j)
 
         # 4) Cross-brand in-stock alternatives (same product type & specs, different brand)
-        alt_candidates: list[tuple[int, float]] = []
-        for j in cand_indices:
-            if j in matched_map:
-                continue
-            s_qty = supplier_items[j].get("stockQty")
-            if s_qty is None or s_qty <= 0:
-                continue
-            s_code = ft_sup.codes[j]
-            if _norm_pair(ft_cat.codes[i], s_code) in never_pairs:
-                continue
-            alt_score = _alternative_match_score(ft_cat, i, ft_sup, j, brand_vocab)
-            if alt_score is not None:
-                alt_candidates.append((j, alt_score))
+        if include_alternatives:
+            alt_candidates: list[tuple[int, float]] = []
+            for j in cand_indices:
+                if j in matched_map:
+                    continue
+                s_qty = supplier_items[j].get("stockQty")
+                if s_qty is None or s_qty <= 0:
+                    continue
+                s_code = ft_sup.codes[j]
+                if _norm_pair(ft_cat.codes[i], s_code) in never_pairs:
+                    continue
+                alt_score = _alternative_match_score(ft_cat, i, ft_sup, j, brand_vocab)
+                if alt_score is not None:
+                    alt_candidates.append((j, alt_score))
 
-        # Keep up to 25 best-priced in-stock alternatives per item
-        alt_candidates.sort(
-            key=lambda pair: (
-                supplier_items[pair[0]].get("price")
-                if supplier_items[pair[0]].get("price") is not None
-                else float("inf"),
-                -pair[1],
+            # Keep up to 25 best-priced in-stock alternatives per item
+            alt_candidates.sort(
+                key=lambda pair: (
+                    supplier_items[pair[0]].get("price")
+                    if supplier_items[pair[0]].get("price") is not None
+                    else float("inf"),
+                    -pair[1],
+                )
             )
-        )
-        for j, alt_score in alt_candidates[:25]:
-            matched_map[j] = ("alternative", round(alt_score))
+            for j, alt_score in alt_candidates[:25]:
+                matched_map[j] = ("alternative", round(alt_score))
 
         match_entries: list[tuple[dict[str, Any], bool]] = []
         for j, (mtype, mscore) in matched_map.items():

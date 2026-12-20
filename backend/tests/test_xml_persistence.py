@@ -34,12 +34,14 @@ def _pinnacle_xml(sku: str, name: str) -> bytes:
 def _isolated_xml_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(main_module, "PROJECT_ROOT", tmp_path)
     monkeypatch.setattr(main_module, "FEEDS_DIR", tmp_path)
+    monkeypatch.setattr(main_module, "DEFAULT_STOCK_FILE", tmp_path / "STOCKLEVELINFO.TXT")
     orig_feeds = dict(xml_registry._feeds)
     orig_path = session_store.state_path
     orig_epoch = session_store.dataset_epoch
     orig_devices = dict(session_store.devices)
 
     xml_registry._feeds.clear()
+    main_module._default_analyze_cache.clear()
     session_store.state_path = tmp_path / "device_state.json"
     session_store.dataset_epoch = 1
     session_store.devices.clear()
@@ -48,6 +50,7 @@ def _isolated_xml_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     xml_registry._feeds.clear()
     xml_registry._feeds.update(orig_feeds)
+    main_module._default_analyze_cache.clear()
     session_store.state_path = orig_path
     session_store.dataset_epoch = orig_epoch
     session_store.devices = orig_devices
@@ -192,3 +195,114 @@ def test_url_import_writes_local_overwrites_and_survives_reload(
     reloaded = fresh_registry.sync_local_directory(tmp_path)
     assert [f["feedId"] for f in reloaded] == ["local:Syntech_Local.xml"]
     assert fresh_registry.all_items()[0]["sku"] == "URL-NEW-1"
+
+
+def test_default_and_analyze_feed_updates_invalidate_oos_high_volume_grouping_cache(tmp_path: Path) -> None:
+    stock_csv = (
+        '"ITEMNO","DESCRIPTION","CAT","PERIOD 1","PERIOD 2","PERIOD 3","IN STOCK","COST","SUPPLIER"\n'
+        '"HV-A","2M CAT6 CABLE BLUE","CAB",8,8,8,1,50,"Syntech"\n'
+        '"HV-B","2M CAT6 CABLE BLACK","CAB",6,6,6,1,52,"Syntech"\n'
+    ).encode("cp1252")
+    (tmp_path / "STOCKLEVELINFO.TXT").write_bytes(stock_csv)
+
+    def _pair_xml(qty_a: int, qty_b: int) -> bytes:
+        return (
+            f"<syntechstock><stock>"
+            f"<product><sku>HV-A</sku><name>2M CAT6 CABLE BLUE</name><price>50</price>"
+            f"<cptstock>{qty_a}</cptstock><jhbstock>0</jhbstock><dbnstock>0</dbnstock></product>"
+            f"<product><sku>HV-B</sku><name>2M CAT6 CABLE BLACK</name><price>52</price>"
+            f"<cptstock>{qty_b}</cptstock><jhbstock>0</jhbstock><dbnstock>0</dbnstock></product>"
+            f"</stock></syntechstock>"
+        ).encode("utf-8")
+
+    client = make_authenticated_client()
+
+    # 1) Both high-volume items in stock -> ungrouped (and remains ungrouped on cached read)
+    in_stock_xml = _pair_xml(5, 5)
+    up1 = client.post(
+        "/api/xml/upload",
+        files={"files": ("Syntech.xml", in_stock_xml, "application/xml")},
+    )
+    assert up1.status_code == 200
+    res1 = client.get("/api/default")
+    assert res1.status_code == 200
+    by_id_1 = {it["itemNo"]: it for it in res1.json()["items"]}
+    assert by_id_1["HV-A"]["groupId"] is None
+    assert by_id_1["HV-B"]["groupId"] is None
+    assert by_id_1["HV-A"]["groupSize"] == 1
+
+    res1_cached = client.get("/api/default")
+    assert res1_cached.status_code == 200
+    by_id_1c = {it["itemNo"]: it for it in res1_cached.json()["items"]}
+    assert by_id_1c["HV-A"]["groupId"] is None
+    assert by_id_1c["HV-B"]["groupId"] is None
+
+    # 2) Same filename and exact same byte length, HV-A flips 5 -> 0 (OOS) -> immediately grouped
+    oos_xml = _pair_xml(0, 5)
+    assert len(oos_xml) == len(in_stock_xml)
+    up2 = client.post(
+        "/api/xml/upload",
+        files={"files": ("Syntech.xml", oos_xml, "application/xml")},
+    )
+    assert up2.status_code == 200
+    res2 = client.get("/api/default")
+    assert res2.status_code == 200
+    by_id_2 = {it["itemNo"]: it for it in res2.json()["items"]}
+    assert by_id_2["HV-A"]["groupId"] is not None
+    assert by_id_2["HV-A"]["groupId"] == by_id_2["HV-B"]["groupId"]
+    assert by_id_2["HV-A"]["groupSize"] == 2
+
+    # POST /api/analyze also applies OOS high-volume grouping
+    analyze_res = client.post(
+        "/api/analyze",
+        files={"file": ("STOCKLEVELINFO.TXT", stock_csv, "text/plain")},
+    )
+    assert analyze_res.status_code == 200
+    a_by_id = {it["itemNo"]: it for it in analyze_res.json()["items"]}
+    assert a_by_id["HV-A"]["groupId"] is not None
+    assert a_by_id["HV-A"]["groupId"] == a_by_id["HV-B"]["groupId"]
+
+    # 3) Flip HV-A back 0 -> 5 (in stock) -> immediately ungrouped again
+    up3 = client.post(
+        "/api/xml/upload",
+        files={"files": ("Syntech.xml", in_stock_xml, "application/xml")},
+    )
+    assert up3.status_code == 200
+    res3 = client.get("/api/default")
+    assert res3.status_code == 200
+    by_id_3 = {it["itemNo"]: it for it in res3.json()["items"]}
+    assert by_id_3["HV-A"]["groupId"] is None
+    assert by_id_3["HV-B"]["groupId"] is None
+
+    # 4) Delete XML feed, upload CSV feed with OOS text -> grouped; delete CSV feed -> ungrouped (unknown != OOS)
+    del_xml = client.delete("/api/xml/local:Syntech.xml")
+    assert del_xml.status_code == 200
+    csv_oos = (
+        b"SKU,Description,Price,Stock\nHV-A,2M CAT6 CABLE BLUE,50.00,Out of Stock\nHV-B,2M CAT6 CABLE BLACK,52.00,9\n"
+    )
+    up_csv = client.post(
+        "/api/xml/upload?supplier_name=Syntech",
+        files={"files": ("syntech_feed.csv", csv_oos, "text/csv")},
+    )
+    assert up_csv.status_code == 200
+    res4 = client.get("/api/default")
+    assert res4.status_code == 200
+    by_id_4 = {it["itemNo"]: it for it in res4.json()["items"]}
+    assert by_id_4["HV-A"]["groupId"] is not None
+    assert by_id_4["HV-A"]["groupId"] == by_id_4["HV-B"]["groupId"]
+
+    del_csv = client.delete("/api/xml/local:syntech_feed.csv")
+    assert del_csv.status_code == 200
+    res5 = client.get("/api/default")
+    assert res5.status_code == 200
+    by_id_5 = {it["itemNo"]: it for it in res5.json()["items"]}
+    assert by_id_5["HV-A"]["groupId"] is None
+    assert by_id_5["HV-B"]["groupId"] is None
+
+    # 5) add_bytes replacement with identical byte length & item count changes version_key()
+    reg = XmlFeedRegistry()
+    reg.add_bytes(_pair_xml(5, 5), "mem.xml", source="upload")
+    vk1 = reg.version_key()
+    reg.add_bytes(_pair_xml(0, 5), "mem.xml", source="upload")
+    vk2 = reg.version_key()
+    assert vk1 != vk2

@@ -1,19 +1,24 @@
+import io
 import json
 import re
 
 import pytest
 
+from app.csv_feeds import parse_csv_feed
 from app.description_matcher import (
     DICTIONARY_PATH,
     CatalogMatchContext,
     _FeatureTable,
     assign_similarity_groups,
+    is_out_of_stock_at_primary_supplier,
     load_dictionary,
     match_catalog_to_supplier_items,
     normalize_for_grouping,
     normalize_for_search,
     search_unmatched_supplier_items,
 )
+from app.reorder import analyze_stock, load_stock_dataframe
+from app.xml_feeds import parse_xml_feed
 
 
 def test_dictionary_normalization_synonyms_and_typos() -> None:
@@ -1131,3 +1136,408 @@ def test_golden_backend_search_accuracy_and_traps() -> None:
         got = {it["sku"] for it in res["items"]}
         assert got == expected_skus, f"Query {query!r}: expected {expected_skus}, got {got}"
         assert not (got & forbidden_skus), f"Query {query!r}: unexpected distractors {got & forbidden_skus}"
+
+
+def test_high_volume_in_stock_and_unknown_stay_ungrouped() -> None:
+    cfg = load_dictionary()
+
+    # Helper truth table: unknown, alternative-only, non-primary OOS, bool, NaN are never confirmed OOS
+    assert is_out_of_stock_at_primary_supplier({"supplierMatches": []}) is False
+    assert (
+        is_out_of_stock_at_primary_supplier(
+            {"supplierMatches": [{"isPrimarySupplier": True, "matchType": "exact", "stockQty": None}]}
+        )
+        is False
+    )
+    assert (
+        is_out_of_stock_at_primary_supplier(
+            {"supplierMatches": [{"isPrimarySupplier": True, "matchType": "alternative", "stockQty": 0}]}
+        )
+        is False
+    )
+    assert (
+        is_out_of_stock_at_primary_supplier(
+            {"supplierMatches": [{"isPrimarySupplier": False, "matchType": "exact", "stockQty": 0}]}
+        )
+        is False
+    )
+    assert (
+        is_out_of_stock_at_primary_supplier(
+            {"supplierMatches": [{"isPrimarySupplier": True, "matchType": "exact", "stockQty": False}]}
+        )
+        is False
+    )
+    assert (
+        is_out_of_stock_at_primary_supplier(
+            {"supplierMatches": [{"isPrimarySupplier": True, "matchType": "exact", "stockQty": float("nan")}]}
+        )
+        is False
+    )
+    assert (
+        is_out_of_stock_at_primary_supplier(
+            {
+                "supplierMatches": [
+                    {"isPrimarySupplier": True, "matchType": "exact", "stockQty": 0},
+                    {"isPrimarySupplier": True, "matchType": "fuzzy", "stockQty": 5},
+                ]
+            }
+        )
+        is True
+    )
+    assert (
+        is_out_of_stock_at_primary_supplier(
+            {
+                "supplierMatches": [
+                    {"isPrimarySupplier": True, "matchType": "exact", "stockQty": 0},
+                    {"isPrimarySupplier": True, "matchType": "exact", "stockQty": 5},
+                ]
+            }
+        )
+        is False
+    )
+    assert (
+        is_out_of_stock_at_primary_supplier(
+            {
+                "supplierMatches": [
+                    {"isPrimarySupplier": True, "matchType": "exact", "stockQty": None},
+                    {"isPrimarySupplier": True, "matchType": "fuzzy", "stockQty": 0},
+                ]
+            }
+        )
+        is False
+    )
+    assert (
+        is_out_of_stock_at_primary_supplier(
+            {"supplierMatches": [{"isPrimarySupplier": True, "matchType": "exact", "stockQty": 0}]}
+        )
+        is True
+    )
+    assert (
+        is_out_of_stock_at_primary_supplier(
+            {"supplierMatches": [{"isPrimarySupplier": True, "matchType": "fuzzy", "stockQty": -2}]}
+        )
+        is True
+    )
+
+    # Control: two compatible >4 avgSales items both in stock at their primary suppliers stay ungrouped
+    in_stock_items = [
+        {
+            "itemNo": "CAB-HV-A",
+            "description": "2M CAT6 CABLE BLUE",
+            "supplier": "Syntech",
+            "cost": 50.0,
+            "averageSales": 6,
+        },
+        {
+            "itemNo": "CAB-HV-B",
+            "description": "2M CAT6 CABLE BLACK",
+            "supplier": "Pinnacle",
+            "cost": 52.0,
+            "averageSales": 7,
+        },
+    ]
+    supplier_items = [
+        {
+            "supplierName": "Syntech",
+            "sku": "CAB-HV-A",
+            "vendorCode": "CAB-HV-A",
+            "description": "2M CAT6 CABLE BLUE",
+            "price": 50.0,
+            "stockQty": 12,
+        },
+        {
+            "supplierName": "Pinnacle",
+            "sku": "CAB-HV-B",
+            "vendorCode": "CAB-HV-B",
+            "description": "2M CAT6 CABLE BLACK",
+            "price": 52.0,
+            "stockQty": 8,
+        },
+    ]
+    match_catalog_to_supplier_items(in_stock_items, supplier_items, cfg)
+    assign_similarity_groups(in_stock_items, cfg)
+    assert in_stock_items[0]["groupId"] is None
+    assert in_stock_items[1]["groupId"] is None
+
+    # Unknown stock (no match / None stockQty / non-primary OOS) does NOT trigger OOS grouping
+    unknown_items = [
+        {
+            "itemNo": "UNK-A",
+            "description": "64GB USB2 FLASH DRIVE RED",
+            "supplier": "Syntech",
+            "cost": 80.0,
+            "averageSales": 6,
+            "supplierMatches": [{"isPrimarySupplier": True, "matchType": "exact", "stockQty": None}],
+        },
+        {
+            "itemNo": "UNK-B",
+            "description": "64GB USB2 FLASH DRIVE BLUE",
+            "supplier": "Pinnacle",
+            "cost": 82.0,
+            "averageSales": 5,
+            "supplierMatches": [{"isPrimarySupplier": False, "matchType": "exact", "stockQty": 0}],
+        },
+    ]
+    assign_similarity_groups(unknown_items, cfg)
+    assert unknown_items[0]["groupId"] is None
+    assert unknown_items[1]["groupId"] is None
+
+    # Boundary: averageSales == 4 is NOT high-volume and still groups even when in stock
+    boundary_items = [
+        {
+            "itemNo": "BND-A",
+            "description": "2M CAT6 CABLE BLUE",
+            "averageSales": 4,
+            "supplierMatches": [{"isPrimarySupplier": True, "matchType": "exact", "stockQty": 10}],
+        },
+        {
+            "itemNo": "BND-B",
+            "description": "2M CAT6 CABLE BLACK",
+            "averageSales": 4,
+            "supplierMatches": [{"isPrimarySupplier": True, "matchType": "exact", "stockQty": 10}],
+        },
+    ]
+    assign_similarity_groups(boundary_items, cfg)
+    assert boundary_items[0]["groupId"] is not None
+    assert boundary_items[0]["groupId"] == boundary_items[1]["groupId"]
+
+
+def test_high_volume_groups_when_primary_supplier_oos_xml_and_csv() -> None:
+    cfg = load_dictionary()
+
+    # 1) XML feed with one high-volume item OOS (0) and its compatible equivalent in stock (10)
+    xml_bytes = (
+        b"<syntechstock><stock>"
+        b"<product><sku>HV-XML-A</sku><name>2M CAT6 CABLE BLUE</name><price>50</price>"
+        b"<cptstock>0</cptstock><jhbstock>0</jhbstock><dbnstock>0</dbnstock></product>"
+        b"<product><sku>HV-XML-B</sku><name>2M CAT6 CABLE BLACK</name><price>52</price>"
+        b"<cptstock>10</cptstock><jhbstock>0</jhbstock><dbnstock>0</dbnstock></product>"
+        b"</stock></syntechstock>"
+    )
+    _sup_name, xml_items = parse_xml_feed(io.BytesIO(xml_bytes), filename="syntech.xml")
+    cat_xml = [
+        {
+            "itemNo": "HV-XML-A",
+            "description": "2M CAT6 CABLE BLUE",
+            "supplier": "Syntech",
+            "cost": 50.0,
+            "averageSales": 8,
+            "inStock": 1.0,
+        },
+        {
+            "itemNo": "HV-XML-B",
+            "description": "2M CAT6 CABLE BLACK",
+            "supplier": "Syntech",
+            "cost": 52.0,
+            "averageSales": 6,
+            "inStock": 2.0,
+        },
+    ]
+    match_catalog_to_supplier_items(cat_xml, xml_items, cfg)
+    assert is_out_of_stock_at_primary_supplier(cat_xml[0]) is True
+    assert is_out_of_stock_at_primary_supplier(cat_xml[1]) is False
+    assign_similarity_groups(cat_xml, cfg)
+    assert cat_xml[0]["groupId"] is not None
+    assert cat_xml[0]["groupId"] == cat_xml[1]["groupId"]
+    assert cat_xml[0]["groupSize"] == 2
+    assert cat_xml[1]["groupSize"] == 2
+
+    # 2) CSV feed with textual "Out of Stock" status
+    csv_bytes = (
+        b"SKU,Description,Price,Stock\n"
+        b"HV-CSV-A,64GB USB2 FLASH DRIVE RED,75.00,Out of Stock\n"
+        b"HV-CSV-B,64GB USB2 FLASH DRIVE BLUE,79.00,15\n"
+    )
+    _csv_sup, csv_items, _cols = parse_csv_feed(io.BytesIO(csv_bytes), filename="acme_stock.csv")
+    cat_csv = [
+        {
+            "itemNo": "HV-CSV-A",
+            "description": "64GB USB2 FLASH DRIVE RED",
+            "supplier": "acme",
+            "cost": 75.0,
+            "averageSales": 9,
+            "inStock": 0.0,
+        },
+        {
+            "itemNo": "HV-CSV-B",
+            "description": "64GB USB2 FLASH DRIVE BLUE",
+            "supplier": "acme",
+            "cost": 79.0,
+            "averageSales": 5,
+            "inStock": 1.0,
+        },
+    ]
+    match_catalog_to_supplier_items(cat_csv, csv_items, cfg)
+    assert is_out_of_stock_at_primary_supplier(cat_csv[0]) is True
+    assert is_out_of_stock_at_primary_supplier(cat_csv[1]) is False
+    assign_similarity_groups(cat_csv, cfg)
+    assert cat_csv[0]["groupId"] is not None
+    assert cat_csv[0]["groupId"] == cat_csv[1]["groupId"]
+    assert cat_csv[0]["groupSize"] == 2
+
+    # 3) Explicit oos_item_nos override and OOS low-volume pairing with in-stock high-volume
+    override_items = [
+        {"itemNo": "OV-A", "description": "2M CAT6 CABLE BLUE", "averageSales": 2},
+        {"itemNo": "OV-B", "description": "2M CAT6 CABLE BLACK", "averageSales": 7},
+    ]
+    assign_similarity_groups(override_items, cfg, oos_item_nos={"ov-a"})
+    assert override_items[0]["groupId"] is not None
+    assert override_items[0]["groupId"] == override_items[1]["groupId"]
+
+    # 4) Duplicate itemNo rows: OOS status stays scoped per row (does not bleed across suppliers)
+    dup_items = [
+        {
+            "itemNo": "DUP-HV",
+            "description": "2M CAT6 CABLE BLUE",
+            "averageSales": 6,
+            "supplierMatches": [{"isPrimarySupplier": True, "matchType": "exact", "stockQty": 0}],
+        },
+        {
+            "itemNo": "DUP-HV",
+            "description": "2M CAT6 CABLE BLUE",
+            "averageSales": 6,
+            "supplierMatches": [{"isPrimarySupplier": True, "matchType": "exact", "stockQty": 10}],
+        },
+        {
+            "itemNo": "DUP-OTHER",
+            "description": "2M CAT6 CABLE BLACK",
+            "averageSales": 6,
+            "supplierMatches": [{"isPrimarySupplier": True, "matchType": "exact", "stockQty": 10}],
+        },
+    ]
+    assign_similarity_groups(dup_items, cfg)
+    # Row 0 (OOS) pairs with Row 1 and Row 2
+    assert dup_items[0]["groupId"] is not None
+    assert dup_items[0]["groupId"] == dup_items[2]["groupId"]
+
+    # Without the OOS row, two identical in-stock >4 rows stay standalone
+    dup_in_stock = [dict(dup_items[1]), dict(dup_items[2])]
+    assign_similarity_groups(dup_in_stock, cfg)
+    assert dup_in_stock[0]["groupId"] is None
+    assert dup_in_stock[1]["groupId"] is None
+
+
+def test_oos_high_volume_preserves_all_grouping_guardrails() -> None:
+    cfg = load_dictionary()
+    cfg["neverGroup"] = [["ng-a", "ng-b"]]
+
+    items = [
+        # exclusiveTypes: 8GB flash drive (OOS) vs 8GB SD card
+        {
+            "itemNo": "FD8-OOS",
+            "description": "8GB USB FLASH DRIVE BLACK",
+            "averageSales": 9,
+            "supplierMatches": [{"isPrimarySupplier": True, "matchType": "exact", "stockQty": 0}],
+        },
+        {"itemNo": "SD8-STK", "description": "8GB SD CARD", "averageSales": 7},
+        # size/capacity mismatch: 64GB vs 128GB flash drive
+        {
+            "itemNo": "FD64-OOS",
+            "description": "64GB USB2 FLASH DRIVE RED",
+            "averageSales": 9,
+            "supplierMatches": [{"isPrimarySupplier": True, "matchType": "exact", "stockQty": 0}],
+        },
+        {"itemNo": "FD128-STK", "description": "128GB USB2 FLASH DRIVE RED", "averageSales": 8},
+        # strictTypes: gigabit vs fast-ethernet switch
+        {
+            "itemNo": "SW-GIG-OOS",
+            "description": "8 PORT GIGABIT SWITCH BRAND-A",
+            "cat": "NCS",
+            "averageSales": 8,
+            "supplierMatches": [{"isPrimarySupplier": True, "matchType": "exact", "stockQty": 0}],
+        },
+        {"itemNo": "SW-FE-STK", "description": "8 PORT 10/100 SWITCH BRAND-A", "cat": "NCS", "averageSales": 8},
+        # structured attribute keys: 100W vs 60W USB-C cable, and USB-C-to-C vs USB-A-to-C
+        {
+            "itemNo": "CUC-100-OOS",
+            "description": "Gizzu 2m USB-C to USB-C 100W Cable",
+            "cat": "CUC",
+            "averageSales": 10,
+            "supplierMatches": [{"isPrimarySupplier": True, "matchType": "exact", "stockQty": 0}],
+        },
+        {"itemNo": "CUC-60-STK", "description": "Gizzu 2m USB-C to USB-C 60W Cable", "cat": "CUC", "averageSales": 6},
+        {
+            "itemNo": "CUA-100-STK",
+            "description": "UGREEN 2m USB-A to USB-C 100W Cable",
+            "cat": "CAB",
+            "averageSales": 6,
+        },
+        # neverGroup override (case-insensitive)
+        {
+            "itemNo": "NG-A",
+            "description": "3M CAT6 CABLE BLUE",
+            "averageSales": 10,
+            "supplierMatches": [{"isPrimarySupplier": True, "matchType": "exact", "stockQty": 0}],
+        },
+        {"itemNo": "NG-B", "description": "3M CAT6 CABLE BLACK", "averageSales": 8},
+        # itemNo-in-description with disjoint exclusiveTypes (printer vs ink bottle)
+        {
+            "itemNo": "PR9900",
+            "description": "PR9900 ECOTANK 3-IN-1 PRINTER",
+            "averageSales": 7,
+            "supplierMatches": [{"isPrimarySupplier": True, "matchType": "exact", "stockQty": 0}],
+        },
+        {"itemNo": "INK9900", "description": "103 BLACK INK BOTTLE PR9900", "averageSales": 9},
+    ]
+
+    assign_similarity_groups(items, cfg)
+    for item in items:
+        assert item["groupId"] is None, f"Expected guardrail to keep {item['itemNo']} ungrouped, got {item}"
+
+
+def test_analyze_stock_groups_oos_high_volume_with_non_reorder_in_stock_peer() -> None:
+    csv_bytes = (
+        '"ITEMNO","DESCRIPTION","CAT","PERIOD 1","PERIOD 2","PERIOD 3","IN STOCK","COST","SUPPLIER"\n'
+        '"HV-OOS","UGREEN 2M CAT6 CABLE BLUE","CAB",8,8,8,1,50,"Syntech"\n'
+        '"HV-OK","UGREEN 2M CAT6 CABLE BLACK","CAB",6,6,6,8,52,"Syntech"\n'
+    ).encode("cp1252")
+    supplier_items = [
+        {
+            "supplierName": "Syntech",
+            "sku": "HV-OOS",
+            "vendorCode": "HV-OOS",
+            "description": "UGREEN 2M CAT6 CABLE BLUE",
+            "price": 50.0,
+            "stockQty": 0,
+        },
+        {
+            "supplierName": "Syntech",
+            "sku": "HV-OK",
+            "vendorCode": "HV-OK",
+            "description": "UGREEN 2M CAT6 CABLE BLACK",
+            "price": 52.0,
+            "stockQty": 12,
+        },
+        {
+            "supplierName": "Pinnacle",
+            "sku": "ALT-CAT6-2M",
+            "vendorCode": "ALT-CAT6-2M",
+            "description": "GIZZU 2M CAT6 CABLE GREY",
+            "price": 45.0,
+            "stockQty": 20,
+        },
+    ]
+    df = load_stock_dataframe(csv_bytes)
+
+    # needs_order_only=True still evaluates supplier stock on all_items before grouping,
+    # so HV-OOS (needsOrder=True) groups with HV-OK (needsOrder=False) and retains full matches
+    result = analyze_stock(df, needs_order_only=True, cover_months=1.0, supplier_items=supplier_items)
+    by_id = {it["itemNo"]: it for it in result["items"]}
+    assert set(by_id) == {"HV-OOS", "HV-OK"}
+    assert by_id["HV-OOS"]["groupId"] is not None
+    assert by_id["HV-OOS"]["groupId"] == by_id["HV-OK"]["groupId"]
+    assert by_id["HV-OOS"]["groupSize"] == 2
+    assert any(m["matchType"] == "alternative" for m in by_id["HV-OOS"]["supplierMatches"])
+
+    # Empty supplier_items list attaches empty matches and keeps high-volume items ungrouped
+    empty_res = analyze_stock(df, needs_order_only=False, cover_months=1.0, supplier_items=[])
+    empty_by_id = {it["itemNo"]: it for it in empty_res["items"]}
+    assert empty_by_id["HV-OOS"]["groupId"] is None
+    assert empty_by_id["HV-OK"]["groupId"] is None
+    assert empty_by_id["HV-OOS"]["supplierMatches"] == []
+
+    # needs_order_only=False single-pass path with supplier_items groups identically
+    full_res = analyze_stock(df, needs_order_only=False, cover_months=1.0, supplier_items=supplier_items)
+    full_by_id = {it["itemNo"]: it for it in full_res["items"]}
+    assert full_by_id["HV-OOS"]["groupId"] is not None
+    assert full_by_id["HV-OOS"]["groupId"] == full_by_id["HV-OK"]["groupId"]
