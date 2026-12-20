@@ -27,6 +27,7 @@ from app.auth import (
 from app.main import app
 from app.models import AuthSession, User
 from tests.auth_helpers import ensure_test_user, make_authenticated_client
+from tests.pdf_helpers import MINIMAL_PDF_BYTES
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -665,7 +666,7 @@ def test_server_bound_actor_identity_ignores_spoofed_names(
             "po_number": "PO-ACTOR-1",
             "uploaded_by": "MallorySpoof",
         },
-        files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert po_res.status_code == 200
     po_doc = next(d for d in po_res.json()["documents"] if d["docType"] == "po")
@@ -682,7 +683,7 @@ def test_server_bound_actor_identity_ignores_spoofed_names(
                 [{"rawSku": "EXTRA-1", "description": "Extra", "qty": 1, "unitPrice": 25.0}]
             ),
         },
-        files={"file": ("quote.pdf", b"%PDF-1.4 quote", "application/pdf")},
+        files={"file": ("quote.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert quote_res.status_code == 200
     q_data = quote_res.json()
