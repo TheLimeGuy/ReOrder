@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlparse
 
 import httpx
 
@@ -30,6 +30,7 @@ from app.security import (
     UnsafeRemoteUrlError,
     _parse_http_url,
     fetch_public_url_bytes,
+    strip_url_for_log,
     validate_public_http_url,
 )
 from app.xml_feeds import XmlFeedRegistry, _atomic_write_bytes, xml_registry
@@ -57,10 +58,10 @@ MIN_CONNECTOR_TTL_SECONDS = 10
 MAX_CONNECTOR_TTL_SECONDS = 86_400
 DEFAULT_CONNECTOR_TTL_SECONDS = 300
 
-CONNECTOR_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-AUTH_ENV_VAR_RE = re.compile(r"^SUPPLIER_API_[A-Z0-9_]{1,64}$")
-HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
-DOT_PATH_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_$-]{1,64}$")
+CONNECTOR_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}\Z")
+AUTH_ENV_VAR_RE = re.compile(r"^SUPPLIER_API_[A-Z0-9_]{1,64}\Z")
+HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9-]{1,64}\Z")
+DOT_PATH_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_$-]{1,64}\Z")
 _URL_IN_TEXT_RE = re.compile(r"https?://[^\s'\"<>]+", re.IGNORECASE)
 
 ALLOWED_CONNECTOR_TYPES = frozenset({"rest_json"})
@@ -211,23 +212,7 @@ def get_connector_default_ttl_seconds() -> int:
     )
 
 
-def _strip_url_query(url: str) -> str:
-    """Return scheme://host[:port]/path with query string, fragment, and userinfo stripped."""
-    try:
-        parsed = urlparse(url)
-    except ValueError:
-        return "[invalid-url]"
-    if not parsed.scheme or not parsed.hostname:
-        return "[invalid-url]"
-    host = parsed.hostname
-    if ":" in host:
-        host = f"[{host}]"
-    try:
-        port = parsed.port
-    except ValueError:
-        port = None
-    netloc = f"{host}:{port}" if port else host
-    return urlunparse((parsed.scheme, netloc, parsed.path or "/", "", "", ""))
+_strip_url_query = strip_url_for_log
 
 
 def sanitize_error_message(message: str, secrets: tuple[str, ...] = ()) -> str:
@@ -447,6 +432,7 @@ class ConnectorRuntimeState:
     last_error: str | None = None
     in_flight: bool = False
     generation: int = 0
+    attempt_seq: int = 0
     cached_items: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -477,7 +463,7 @@ def build_auth_headers(config: SupplierConnectorConfig) -> tuple[dict[str, str],
     if not secret or not secret.strip():
         raise ConnectorConfigError("Configured authentication environment variable is missing or empty")
     secret = secret.strip()
-    if any(ch in secret for ch in ("\r", "\n", "\x00")):
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in secret):
         raise ConnectorConfigError("Authentication credential contains invalid characters")
 
     secrets_to_redact: list[str] = [secret]
@@ -1162,8 +1148,10 @@ class SupplierConnectorManager:
             if not already_claimed and state.in_flight and not force:
                 return self._serialize_unlocked(cfg), True, state.item_count
             state.in_flight = True
+            state.attempt_seq += 1
             global_gen = self._global_generation
             conn_gen = state.generation
+            attempt_seq = state.attempt_seq
             active_transport = transport if transport is not None else self._default_transport
 
         now_iso = _utcnow_iso()
@@ -1177,7 +1165,12 @@ class SupplierConnectorManager:
             safe_err = sanitize_error_message(getattr(exc, "safe_message", str(exc)), secrets_hint)
             with self._lock:
                 cur_state = self._states.get(cid)
-                if self._global_generation == global_gen and cur_state is not None and cur_state.generation == conn_gen:
+                if (
+                    self._global_generation == global_gen
+                    and cur_state is not None
+                    and cur_state.generation == conn_gen
+                    and cur_state.attempt_seq == attempt_seq
+                ):
                     cur_state.in_flight = False
                     cur_state.status = "error"
                     cur_state.last_error = safe_err
@@ -1197,7 +1190,12 @@ class SupplierConnectorManager:
             logger.warning("Unexpected connector refresh failure id=%s: %s", cid, safe_err)
             with self._lock:
                 cur_state = self._states.get(cid)
-                if self._global_generation == global_gen and cur_state is not None and cur_state.generation == conn_gen:
+                if (
+                    self._global_generation == global_gen
+                    and cur_state is not None
+                    and cur_state.generation == conn_gen
+                    and cur_state.attempt_seq == attempt_seq
+                ):
                     cur_state.in_flight = False
                     cur_state.status = "error"
                     cur_state.last_error = safe_err
@@ -1215,6 +1213,7 @@ class SupplierConnectorManager:
                 and cur_cfg.enabled
                 and cur_state is not None
                 and cur_state.generation == conn_gen
+                and cur_state.attempt_seq == attempt_seq
             ):
                 cur_state.in_flight = False
                 cur_state.status = "ok"
@@ -1242,7 +1241,7 @@ class SupplierConnectorManager:
                 updated = True
                 serialized = self._serialize_unlocked(cur_cfg)
             else:
-                if cur_state is not None and cur_state.generation == conn_gen:
+                if cur_state is not None and cur_state.generation == conn_gen and cur_state.attempt_seq == attempt_seq:
                     cur_state.in_flight = False
                 serialized = self._serialize_unlocked(cur_cfg or cfg)
 
@@ -1250,7 +1249,13 @@ class SupplierConnectorManager:
             self._notify_changed()
         return serialized, False, len(items)
 
-    def _run_background_refresh(self, connector_id: str, global_gen: int, conn_gen: int) -> None:
+    def _run_background_refresh(
+        self,
+        connector_id: str,
+        global_gen: int,
+        conn_gen: int,
+        claimed_seq: int,
+    ) -> None:
         try:
             asyncio.run(
                 self._refresh_connector_impl(
@@ -1263,20 +1268,28 @@ class SupplierConnectorManager:
                 )
             )
         except Exception as exc:
+            with self._lock:
+                cfg = self._configs.get(connector_id)
+                secrets_hint = _build_redaction_hints(cfg) if cfg is not None else ()
             logger.warning(
                 "Background connector refresh degraded id=%s: %s",
                 connector_id,
-                sanitize_error_message(str(exc)),
+                sanitize_error_message(getattr(exc, "safe_message", type(exc).__name__), secrets_hint),
             )
         finally:
             with self._lock:
                 state = self._states.get(connector_id)
-                if self._global_generation == global_gen and state is not None and state.generation == conn_gen:
+                if (
+                    self._global_generation == global_gen
+                    and state is not None
+                    and state.generation == conn_gen
+                    and state.attempt_seq == claimed_seq
+                ):
                     state.in_flight = False
 
     def maybe_trigger_stale_refresh(self) -> None:
         """Non-blocking check: spawn single-flight background refresh daemon threads for expired enabled connectors."""
-        to_spawn: list[tuple[str, int, int]] = []
+        to_spawn: list[tuple[str, int, int, int]] = []
         with self._lock:
             self.sync_config()
             for cid, cfg in self._configs.items():
@@ -1286,13 +1299,14 @@ class SupplierConnectorManager:
                 if state.in_flight or self._is_ttl_fresh_unlocked(cfg, state):
                     continue
                 state.in_flight = True
-                to_spawn.append((cid, self._global_generation, state.generation))
+                state.attempt_seq += 1
+                to_spawn.append((cid, self._global_generation, state.generation, state.attempt_seq))
 
-        for cid, g_gen, c_gen in to_spawn:
+        for cid, g_gen, c_gen, seq in to_spawn:
             try:
                 thread = threading.Thread(
                     target=self._run_background_refresh,
-                    args=(cid, g_gen, c_gen),
+                    args=(cid, g_gen, c_gen, seq),
                     name=f"connector-refresh-{cid}",
                     daemon=True,
                 )
@@ -1300,7 +1314,12 @@ class SupplierConnectorManager:
             except RuntimeError:
                 with self._lock:
                     state = self._states.get(cid)
-                    if self._global_generation == g_gen and state is not None and state.generation == c_gen:
+                    if (
+                        self._global_generation == g_gen
+                        and state is not None
+                        and state.generation == c_gen
+                        and state.attempt_seq == seq
+                    ):
                         state.in_flight = False
 
     def reset(self) -> None:

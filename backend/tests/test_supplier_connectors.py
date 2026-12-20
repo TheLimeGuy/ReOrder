@@ -600,3 +600,195 @@ def test_connector_crud_auth_and_csrf(monkeypatch: pytest.MonkeyPatch) -> None:
     assert deleted.status_code == 200
     assert deleted.json()["deleted"] is True
     assert client.get("/api/connectors").json()["connectors"] == []
+
+
+def test_redirect_strips_auth_headers_blocks_downgrade_and_rejects_userinfo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.security import UnsafeRemoteUrlError, fetch_public_url_bytes
+
+    _mock_public_dns(monkeypatch, ip="93.184.216.34")
+    bearer_secret = "unit-redirect-bearer-placeholder"
+    apikey_secret = "unit-redirect-apikey-placeholder"
+
+    # 1) Cross-origin redirect drops Authorization & custom API key headers while preserving Accept
+    seen_requests: list[tuple[str, dict[str, str]]] = []
+
+    def cross_origin_handler(request: httpx.Request) -> httpx.Response:
+        seen_requests.append((str(request.url), {k.lower(): v for k, v in request.headers.items()}))
+        if request.url.host == "api.supplier.example":
+            return httpx.Response(302, headers={"Location": "https://cdn.other-public.example/items.json"})
+        return httpx.Response(200, json=[{"sku": "OK-1", "description": "Redirected Item"}])
+
+    res = asyncio.run(
+        fetch_public_url_bytes(
+            "https://api.supplier.example/v1/items",
+            headers={
+                "Accept": "application/json",
+                "Authorization": f"Bearer {bearer_secret}",
+                "X-Custom-Supplier-Key": apikey_secret,
+            },
+            transport=httpx.MockTransport(cross_origin_handler),
+        )
+    )
+    assert res.status_code == 200
+    assert len(seen_requests) == 2
+    assert seen_requests[0][1]["authorization"] == f"Bearer {bearer_secret}"
+    assert seen_requests[0][1]["x-custom-supplier-key"] == apikey_secret
+    assert "authorization" not in seen_requests[1][1]
+    assert "x-custom-supplier-key" not in seen_requests[1][1]
+    assert seen_requests[1][1]["accept"] == "application/json"
+
+    # 2) https:// -> http:// downgrade redirect with auth headers is refused without contacting http://
+    downgrade_hits: list[str] = []
+
+    def downgrade_handler(request: httpx.Request) -> httpx.Response:
+        downgrade_hits.append(str(request.url))
+        if request.url.scheme == "https":
+            return httpx.Response(302, headers={"Location": "http://api.supplier.example/v1/items"})
+        return httpx.Response(200, json=[])
+
+    with pytest.raises(UnsafeRemoteUrlError):
+        asyncio.run(
+            fetch_public_url_bytes(
+                "https://api.supplier.example/v1/items",
+                headers={"Authorization": f"Bearer {bearer_secret}"},
+                transport=httpx.MockTransport(downgrade_handler),
+            )
+        )
+    assert downgrade_hits == ["https://api.supplier.example/v1/items"]
+
+    # 3) Redirect target containing embedded user:pass@host is rejected without following
+    userinfo_hits: list[str] = []
+
+    def userinfo_handler(request: httpx.Request) -> httpx.Response:
+        userinfo_hits.append(str(request.url))
+        return httpx.Response(
+            302,
+            headers={"Location": "https://user:embed-pass-placeholder@api.supplier.example/v1/items"},
+        )
+
+    with pytest.raises(UnsafeRemoteUrlError):
+        asyncio.run(
+            fetch_public_url_bytes(
+                "https://api.supplier.example/v1/items",
+                headers={"X-API-Key": apikey_secret},
+                transport=httpx.MockTransport(userinfo_handler),
+            )
+        )
+    assert userinfo_hits == ["https://api.supplier.example/v1/items"]
+
+
+def test_fetch_error_logs_strip_query_strings_and_userinfo(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from app.security import RemoteFetchError, fetch_public_url_bytes
+
+    _mock_public_dns(monkeypatch, ip="93.184.216.34")
+    query_secret = "query-secret-placeholder"
+    frag_secret = "frag-secret-placeholder"
+    target_url = f"https://api.supplier.example/v1/items?api_key={query_secret}#{frag_secret}"
+
+    def _raise_timeout(_req: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout(f"timeout reaching {target_url}")
+
+    def _raise_connect(_req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"failed reaching {target_url}")
+
+    with caplog.at_level(logging.DEBUG):
+        for transport in (
+            httpx.MockTransport(lambda _req: httpx.Response(500, text="boom")),
+            httpx.MockTransport(_raise_timeout),
+            httpx.MockTransport(_raise_connect),
+        ):
+            with pytest.raises(RemoteFetchError):
+                asyncio.run(fetch_public_url_bytes(target_url, transport=transport))
+
+    app_logs = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("app."))
+    assert query_secret not in app_logs
+    assert frag_secret not in app_logs
+    assert "?api_key=" not in app_logs
+    assert "api.supplier.example/v1/items" in app_logs
+
+
+def test_regex_rejects_trailing_newlines_and_control_chars(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.supplier_connectors import (
+        AUTH_ENV_VAR_RE,
+        CONNECTOR_ID_RE,
+        DOT_PATH_SEGMENT_RE,
+        HEADER_NAME_RE,
+        build_auth_headers,
+    )
+
+    assert CONNECTOR_ID_RE.match("conn_ok\n") is None
+    assert AUTH_ENV_VAR_RE.match("SUPPLIER_API_OK\n") is None
+    assert HEADER_NAME_RE.match("X-API-Key\n") is None
+    assert DOT_PATH_SEGMENT_RE.match("items\n") is None
+
+    for bad_secret in ("bad\x0bvalue", "bad\x7fvalue", "bad\r\nvalue"):
+        monkeypatch.setenv("SUPPLIER_API_CTRL_TEST", bad_secret)
+        cfg = SupplierConnectorConfig.from_storage_dict(
+            {
+                **_base_connector_payload(authMode="bearer", authEnvVar="SUPPLIER_API_CTRL_TEST"),
+                "id": "conn_ctrl01",
+            }
+        )
+        with pytest.raises(ConnectorConfigError):
+            build_auth_headers(cfg)
+
+
+def test_connector_mutations_clear_supplier_match_index(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.description_matcher as desc_matcher
+
+    _mock_public_dns(monkeypatch)
+    (tmp_path / "STOCKLEVELINFO.TXT").write_bytes(_sample_stock_csv())
+    clear_calls = 0
+    orig_invalidate = desc_matcher.invalidate_supplier_index_cache
+
+    def _spy_invalidate() -> None:
+        nonlocal clear_calls
+        clear_calls += 1
+        orig_invalidate()
+
+    monkeypatch.setattr(main_module, "invalidate_supplier_index_cache", _spy_invalidate)
+    main_module.supplier_connectors.connector_manager.set_default_transport(
+        httpx.MockTransport(
+            lambda _req: httpx.Response(
+                200, json={"items": [{"sku": "API-EXACT-1", "description": "SSD", "stockQty": 2}]}
+            )
+        )
+    )
+
+    client = make_authenticated_client()
+    cid = client.post("/api/connectors", json=_base_connector_payload(itemsPath="items", fieldMapping={})).json()[
+        "connector"
+    ]["id"]
+
+    # Refresh clears supplier match index
+    before = clear_calls
+    assert client.post(f"/api/connectors/{cid}/refresh").status_code == 200
+    assert clear_calls > before
+
+    # Update invalidating endpoint clears supplier match index
+    before = clear_calls
+    assert (
+        client.put(
+            f"/api/connectors/{cid}",
+            json=_base_connector_payload(
+                itemsPath="items",
+                fieldMapping={},
+                endpointUrl="https://api.supplier.example/v2/products",
+            ),
+        ).status_code
+        == 200
+    )
+    assert clear_calls > before
+
+    # Delete clears supplier match index
+    before = clear_calls
+    assert client.delete(f"/api/connectors/{cid}").status_code == 200
+    assert clear_calls > before
