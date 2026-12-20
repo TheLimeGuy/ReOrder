@@ -5,21 +5,24 @@ import csv
 import hashlib
 import json
 import logging
+import math
 import os
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import defusedxml.ElementTree as ET
 from defusedxml import DefusedXmlException
 from fastapi import APIRouter, Cookie, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
-from app import order_service, stock_import, supplier_settings
+from app import order_service, pricing, stock_import, supplier_settings
 from app.auth import (
     CSRF_HEADER_NAME,
     SESSION_COOKIE_NAME,
@@ -185,6 +188,27 @@ async def lifespan(_app: FastAPI):
 _cors_origins = get_cors_origins()
 
 app = FastAPI(title="ReOrder API", version="1.0.0", lifespan=lifespan)
+
+
+def _sanitize_nonfinite(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _sanitize_nonfinite(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_nonfinite(v) for v in value]
+    if isinstance(value, tuple):
+        return [_sanitize_nonfinite(v) for v in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def _handle_validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={"detail": _sanitize_nonfinite(jsonable_encoder(exc.errors()))},
+    )
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -417,6 +441,50 @@ class StockImportDefaultsRequest(BaseModel):
     supplierCodes: dict[str, dict[str, str]] = Field(default_factory=dict)
 
 
+class PricingSettingsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    vatPct: float = Field(
+        default=pricing.DEFAULT_VAT_PCT, ge=pricing.MIN_VAT_PCT, le=pricing.MAX_VAT_PCT, allow_inf_nan=False
+    )
+    defaultMarginPct: float = Field(
+        default=pricing.DEFAULT_MARGIN_PCT,
+        ge=pricing.MIN_MARGIN_PCT,
+        le=pricing.MAX_MARGIN_PCT,
+        allow_inf_nan=False,
+    )
+    categoryMargins: dict[str, float] = Field(default_factory=dict, max_length=pricing.MAX_CATEGORY_MARGINS)
+    roundingMode: Literal["exact", "nearest_1", "nearest_5", "dot_99"] = pricing.DEFAULT_ROUNDING_MODE
+
+    @field_validator("vatPct", "defaultMarginPct", mode="before")
+    @classmethod
+    def reject_bool_pct(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("Percentage must be a number, not a boolean")
+        return value
+
+    @field_validator("categoryMargins", mode="before")
+    @classmethod
+    def validate_category_margins(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            raise ValueError("categoryMargins must be an object")
+        for raw_key, raw_pct in value.items():
+            if isinstance(raw_pct, bool):
+                raise ValueError(f"Category margin for '{raw_key}' must be a number, not a boolean")
+            if isinstance(raw_pct, (int, float)):
+                try:
+                    numeric_pct = float(raw_pct)
+                except OverflowError as exc:
+                    raise ValueError(f"Category margin for '{raw_key}' must be a finite number") from exc
+                if not math.isfinite(numeric_pct):
+                    raise ValueError(f"Category margin for '{raw_key}' must be a finite number")
+                if raw_pct < pricing.MIN_MARGIN_PCT or raw_pct > pricing.MAX_MARGIN_PCT:
+                    raise ValueError(
+                        f"Category margin for '{raw_key}' must be between {pricing.MIN_MARGIN_PCT:g} and {pricing.MAX_MARGIN_PCT:g}"
+                    )
+        return value
+
+
 def _set_device_cookie(response: Response, device_id: str) -> None:
     response.set_cookie(
         key=DEVICE_COOKIE_NAME,
@@ -460,6 +528,30 @@ def health() -> dict[str, str]:
 def public_status() -> dict[str, str]:
     """Unauthenticated seam endpoint reserved for future public customer catalog routes (#84)."""
     return {"status": "ok", "scope": "public"}
+
+
+@public_router.get("/pricing/items")
+def get_public_pricing_items(
+    q: str = Query(default="", max_length=200),
+    category: str | None = Query(default=None, max_length=pricing.MAX_CATEGORY_KEY_LEN),
+    in_stock_only: bool = Query(default=False),
+    sort: Literal["description", "sku", "category", "price_asc", "price_desc"] = Query(default="description"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=24, ge=1, le=100),
+) -> dict[str, Any]:
+    """Unauthenticated customer-safe catalog with category margin, VAT, and rounding applied."""
+    raw_stock, _epoch, _filename = session_store.stock_snapshot()
+    return pricing.query_public_pricing_items(
+        q=q,
+        category=category,
+        in_stock_only=in_stock_only,
+        sort=sort,
+        page=page,
+        page_size=page_size,
+        stock_bytes=raw_stock,
+        default_stock_file=DEFAULT_STOCK_FILE,
+        feeds_dir=FEEDS_DIR,
+    )
 
 
 @app.post("/api/auth/login")
@@ -961,6 +1053,29 @@ def get_stock_import_defaults() -> dict[str, Any]:
 def update_stock_import_defaults(payload: StockImportDefaultsRequest) -> dict[str, Any]:
     saved = stock_import.save_stock_import_defaults(payload.model_dump())
     return {"defaults": saved}
+
+
+@protected_router.get("/pricing/settings")
+def get_pricing_settings() -> dict[str, Any]:
+    raw_stock, _epoch, _filename = session_store.stock_snapshot()
+    settings = pricing.load_pricing_settings()
+    categories = pricing.list_known_pricing_categories(
+        stock_bytes=raw_stock,
+        default_stock_file=DEFAULT_STOCK_FILE,
+        feeds_dir=FEEDS_DIR,
+        settings=settings,
+    )
+    return {
+        "settings": settings,
+        "categories": categories,
+        "roundingModes": list(pricing.ROUNDING_MODES),
+    }
+
+
+@protected_router.put("/pricing/settings")
+def update_pricing_settings(payload: PricingSettingsRequest) -> dict[str, Any]:
+    saved = pricing.save_pricing_settings(payload.model_dump())
+    return {"settings": saved}
 
 
 def _reject_nonfinite_json_constant(val: str) -> Any:

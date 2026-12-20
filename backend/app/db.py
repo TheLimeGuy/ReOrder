@@ -20,6 +20,7 @@ DEFAULT_DB_PATH = DEFAULT_DATA_DIR / "reorder.db"
 DOCUMENTS_DIR = DEFAULT_DATA_DIR / "documents"
 FEEDS_DIR = DEFAULT_DATA_DIR / "feeds"
 STOCK_IMPORT_DEFAULTS_PATH = DEFAULT_DATA_DIR / "stock_import_defaults.json"
+PRICING_SETTINGS_PATH = DEFAULT_DATA_DIR / "pricing_settings.json"
 
 if os.environ.get("REORDER_DATA_DIR", "").strip() or is_frozen():
     _active_data_dir = get_data_dir()
@@ -28,6 +29,7 @@ if os.environ.get("REORDER_DATA_DIR", "").strip() or is_frozen():
     DOCUMENTS_DIR = _active_data_dir / "documents"
     FEEDS_DIR = _active_data_dir / "feeds"
     STOCK_IMPORT_DEFAULTS_PATH = _active_data_dir / "stock_import_defaults.json"
+    PRICING_SETTINGS_PATH = _active_data_dir / "pricing_settings.json"
 
 
 class Base(DeclarativeBase):
@@ -69,7 +71,14 @@ _initialized = False
 
 def configure_database(database_url: str, documents_dir: Path | None = None) -> None:
     """Rebind the global SQLAlchemy engine/sessionmaker (used by isolated tests)."""
-    global engine, SessionLocal, DOCUMENTS_DIR, FEEDS_DIR, STOCK_IMPORT_DEFAULTS_PATH, _initialized
+    global \
+        engine, \
+        SessionLocal, \
+        DOCUMENTS_DIR, \
+        FEEDS_DIR, \
+        STOCK_IMPORT_DEFAULTS_PATH, \
+        PRICING_SETTINGS_PATH, \
+        _initialized
     engine.dispose()
     engine = _build_engine(database_url)
     SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
@@ -77,6 +86,7 @@ def configure_database(database_url: str, documents_dir: Path | None = None) -> 
         DOCUMENTS_DIR = documents_dir
         FEEDS_DIR = documents_dir.parent / "feeds"
         STOCK_IMPORT_DEFAULTS_PATH = documents_dir.parent / "stock_import_defaults.json"
+        PRICING_SETTINGS_PATH = documents_dir.parent / "pricing_settings.json"
     DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
     FEEDS_DIR.mkdir(parents=True, exist_ok=True)
     _initialized = False

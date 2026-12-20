@@ -97,6 +97,7 @@ def test_every_non_public_openapi_route_requires_auth() -> None:
     public_routes = {
         ("GET", "/api/health"),
         ("GET", "/api/public/status"),
+        ("GET", "/api/public/pricing/items"),
         ("POST", "/api/auth/login"),
         ("POST", "/api/auth/logout"),
     }

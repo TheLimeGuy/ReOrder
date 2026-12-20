@@ -116,6 +116,11 @@ def get_stock_import_defaults_path(data_dir: Path | None = None) -> Path:
     return base / "stock_import_defaults.json"
 
 
+def get_pricing_settings_path(data_dir: Path | None = None) -> Path:
+    base = data_dir.resolve() if data_dir is not None else get_data_dir()
+    return base / "pricing_settings.json"
+
+
 def get_logs_dir(data_dir: Path | None = None) -> Path:
     base = data_dir.resolve() if data_dir is not None else get_data_dir()
     return base / "logs"
