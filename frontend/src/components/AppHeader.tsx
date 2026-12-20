@@ -23,6 +23,7 @@ interface AppHeaderProps {
   actionRequiredCount: number;
   isDark: boolean;
   onToggleTheme: () => void;
+  onOpenFeedback?: () => void;
   sseStatus?: SseConnectionStatus;
   username?: string | null;
   onLogout?: () => void;
@@ -49,6 +50,7 @@ export function AppHeader({
   actionRequiredCount,
   isDark,
   onToggleTheme,
+  onOpenFeedback,
   sseStatus = "connected",
   username,
   onLogout,
@@ -302,6 +304,32 @@ export function AppHeader({
           )}
 
           <div className="hidden md:flex md:items-center md:gap-1.5">
+            {onOpenFeedback && (
+              <Button
+                type="button"
+                size="xs"
+                color="light"
+                onClick={onOpenFeedback}
+                aria-label="Send feedback"
+                title="Report a bug or request a feature"
+                className="h-8 w-8 [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0"
+              >
+                <svg
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5 text-gray-600 dark:text-neutral-300"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M8 10h8M8 14h5m-9 6l2.5-2H18a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v14z"
+                  />
+                </svg>
+              </Button>
+            )}
             <Button
               type="button"
               size="xs"

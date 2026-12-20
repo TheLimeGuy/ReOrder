@@ -44,6 +44,7 @@ interface OptionsDrawerProps {
   loading: boolean;
   isDark: boolean;
   onToggleTheme: () => void;
+  onOpenFeedback?: () => void;
 }
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
@@ -101,6 +102,7 @@ export function OptionsDrawer({
   loading,
   isDark,
   onToggleTheme,
+  onOpenFeedback,
 }: OptionsDrawerProps) {
   const navigate = useNavigate();
 
@@ -374,6 +376,20 @@ export function OptionsDrawer({
           <Button size="sm" color="light" className="w-full" onClick={onToggleTheme}>
             {isDark ? "Switch to Light Mode" : "Switch to AMOLED Dark Mode"}
           </Button>
+
+          {onOpenFeedback && (
+            <Button
+              size="sm"
+              color="light"
+              className="w-full"
+              onClick={() => {
+                onClose();
+                onOpenFeedback();
+              }}
+            >
+              Send Feedback
+            </Button>
+          )}
         </div>
       </Drawer.Items>
     </Drawer>
