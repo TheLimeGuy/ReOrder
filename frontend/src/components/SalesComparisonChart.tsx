@@ -24,7 +24,7 @@ export function SalesComparisonChart({
   const safeOutliers = outlierIndices ?? [];
   const labels = monthlySales.map((_, idx) => periodLabels?.[idx] ?? `P${idx + 1}`);
   const width = compact
-    ? Math.max(96, monthlySales.length * 14)
+    ? Math.max(84, monthlySales.length * 12)
     : Math.max(144, monthlySales.length * 16);
   const height = 44;
   const paddingX = 6;

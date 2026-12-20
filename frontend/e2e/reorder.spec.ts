@@ -114,19 +114,25 @@ test.describe.serial("ReOrder full-stack E2E against SERVE_FRONTEND=true", () =>
     await expect(page.getByRole("button", { name: "Filter Supplier" })).toHaveCount(1);
 
     // Confirm all 13 columns including LAST PURCHASED, LAST SOLD & Add to Cart fit at 1440x900
-    const tableFitsDesktop = await page.evaluate(() => {
+    const tableMetrics = await page.evaluate(() => {
       const tbl = document.querySelector('[data-testid="table-element"]');
-      if (!tbl) return false;
+      if (!tbl || !tbl.parentElement) return { scrollWidth: 9999, clientWidth: 0, tableWidth: 9999 };
       const scroller = tbl.parentElement;
-      if (!scroller) return false;
-      return scroller.scrollWidth <= scroller.clientWidth + 2;
+      const innerTable = tbl.querySelector("table");
+      return {
+        scrollWidth: scroller.scrollWidth,
+        clientWidth: scroller.clientWidth,
+        tableWidth: innerTable ? Math.ceil(innerTable.getBoundingClientRect().width) : 0,
+      };
     });
-    expect(tableFitsDesktop).toBe(true);
+    expect(tableMetrics.scrollWidth).toBeLessThanOrEqual(tableMetrics.clientWidth + 2);
     await expect(page.getByRole("columnheader", { name: /Last Purchased/i })).toBeInViewport();
     await expect(page.getByRole("columnheader", { name: /Last Sold/i })).toBeInViewport();
     await expect(page.getByRole("button", { name: "Add to Cart" }).first()).toBeInViewport();
 
     await setTheme(page, "light");
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(100);
     await saveShot(page, "reorder-table-light-desktop.png");
 
     await setTheme(page, "dark");
