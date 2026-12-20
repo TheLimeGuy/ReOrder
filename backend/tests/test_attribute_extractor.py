@@ -47,6 +47,9 @@ def test_enclosures_ssds_and_hdds() -> None:
 
     assert _extract("WD Elements 2TB External Portable HDD", cat="HDD") == ("hdd", "external-2.5", "2tb")
     assert _extract('Seagate Expansion 4TB Desktop 3.5" External HDD', cat="HDD") == ("hdd", "external-3.5", "4tb")
+    assert _extract('Seagate Expansion 4TB Desktop 3.5" External HDD') == ("hdd", "external-3.5", "4tb")
+    assert _extract("ASUS Desktop PC R5 2TB HDD") is None
+    assert _extract("HP ProDesk Desktop i5 1TB HDD External WiFi") is None
     assert _extract("Seagate SkyHawk 4TB Surveillance HDD", cat="HDD") == ("hdd", "internal", "surveillance", "4tb")
     assert _extract("Seagate IronWolf 4TB NAS HDD", cat="HDD") == ("hdd", "internal", "nas", "4tb")
     assert _extract("Seagate Exos 4TB Enterprise HDD", cat="HDD") == ("hdd", "internal", "enterprise", "4tb")
