@@ -89,10 +89,7 @@ describe("App error handling, routing, abort guards, and double-click protection
       }
       if (url.startsWith("/api/default")) {
         defaultCalls += 1;
-        return jsonResponse(
-          { detail: "STOCKLEVELINFO.TXT not found in project root" },
-          404
-        );
+        return jsonResponse({ detail: "STOCKLEVELINFO.TXT not found in project root" }, 404);
       }
       if (url === "/api/session") {
         return jsonResponse({
@@ -117,9 +114,7 @@ describe("App error handling, routing, abort guards, and double-click protection
     await waitFor(() => {
       expect(screen.getByText("No Stock File Loaded")).toBeInTheDocument();
     });
-    expect(
-      screen.getByRole("button", { name: /Upload STOCKLEVELINFO\.TXT/i })
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Upload STOCKLEVELINFO\.TXT/i })).toBeInTheDocument();
 
     await act(async () => {
       await new Promise((r) => setTimeout(r, 50));
@@ -136,9 +131,7 @@ describe("App error handling, routing, abort guards, and double-click protection
     vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url === "/api/auth/me") {
-        return Promise.resolve(
-          jsonResponse({ id: 1, username: "staff", isAdmin: true })
-        );
+        return Promise.resolve(jsonResponse({ id: 1, username: "staff", isAdmin: true }));
       }
       if (url.startsWith("/api/default")) {
         signals.push(init?.signal);
@@ -149,9 +142,7 @@ describe("App error handling, routing, abort guards, and double-click protection
           });
         }
         return Promise.resolve(
-          jsonResponse(
-            makeAnalyzeResponse([makeStockItem({ itemNo: "LATEST-ITEM" })])
-          )
+          jsonResponse(makeAnalyzeResponse([makeStockItem({ itemNo: "LATEST-ITEM" })]))
         );
       }
       if (url === "/api/session") {
@@ -188,11 +179,7 @@ describe("App error handling, routing, abort guards, and double-click protection
 
     // Resolve the stale first request after latest already rendered; UI must keep LATEST-ITEM
     await act(async () => {
-      resolveFirst?.(
-        jsonResponse(
-          makeAnalyzeResponse([makeStockItem({ itemNo: "STALE-ITEM" })])
-        )
-      );
+      resolveFirst?.(jsonResponse(makeAnalyzeResponse([makeStockItem({ itemNo: "STALE-ITEM" })])));
     });
     expect(screen.getByText("LATEST-ITEM")).toBeInTheDocument();
     expect(screen.queryByText("STALE-ITEM")).not.toBeInTheDocument();
@@ -206,9 +193,7 @@ describe("App error handling, routing, abort guards, and double-click protection
     vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url === "/api/auth/me") {
-        return Promise.resolve(
-          jsonResponse({ id: 1, username: "staff", isAdmin: true })
-        );
+        return Promise.resolve(jsonResponse({ id: 1, username: "staff", isAdmin: true }));
       }
       if (url.startsWith("/api/default")) {
         return Promise.resolve(jsonResponse(makeAnalyzeResponse()));
@@ -249,9 +234,7 @@ describe("App error handling, routing, abort guards, and double-click protection
     expect(addCalls).toBe(1);
 
     await act(async () => {
-      resolveAdd?.(
-        jsonResponse({ cart: EMPTY_CART_RESPONSE, undoDeltas: [] })
-      );
+      resolveAdd?.(jsonResponse({ cart: EMPTY_CART_RESPONSE, undoDeltas: [] }));
     });
     await waitFor(() => {
       expect(addBtn).not.toBeDisabled();
@@ -290,10 +273,7 @@ describe("App error handling, routing, abort guards, and double-click protection
     await waitFor(() => {
       expect(screen.getByText("Page Not Found")).toBeInTheDocument();
     });
-    expect(screen.getByRole("link", { name: "Back to Reorder" })).toHaveAttribute(
-      "href",
-      "/"
-    );
+    expect(screen.getByRole("link", { name: "Back to Reorder" })).toHaveAttribute("href", "/");
   });
 
   it("ErrorBoundary catches render errors and recovers on Try Again", async () => {

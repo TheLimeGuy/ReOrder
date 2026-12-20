@@ -8,12 +8,7 @@ import {
   StockRowItem,
   TableEntry,
 } from "../lib/stockViewHelpers";
-import {
-  GroupPlacement,
-  NewSupplierItem,
-  SortDirection,
-  SortKey,
-} from "../types/stock";
+import { GroupPlacement, NewSupplierItem, SortDirection, SortKey } from "../types/stock";
 
 interface UseMergedStockEntriesParams {
   items: StockRowItem[];
@@ -103,10 +98,7 @@ export function useMergedStockEntries({
       return merged;
     }
 
-    const combined: TableEntry[] = [
-      ...base,
-      ...buildNewSupplierEntries(newSupplierItems),
-    ];
+    const combined: TableEntry[] = [...base, ...buildNewSupplierEntries(newSupplierItems)];
     return reorderEntriesByKeys(combined, prev.orderedKeys);
   }, [
     items,

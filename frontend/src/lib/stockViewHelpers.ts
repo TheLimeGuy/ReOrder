@@ -22,11 +22,7 @@ export interface StockViewProps {
   pageSize: PageSizeOption;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: PageSizeOption) => void;
-  onRecommendedQtyChange: (
-    itemNo: string,
-    qty: number,
-    calculatedQty?: number
-  ) => void;
+  onRecommendedQtyChange: (itemNo: string, qty: number, calculatedQty?: number) => void;
   sortKey: SortKey;
   sortDir: SortDirection;
   onSort: (key: SortKey) => void;
@@ -39,11 +35,7 @@ export interface StockViewProps {
   onSplitItem: (itemNo: string, groupMemberNos: string[]) => void;
   hasSupplierFeeds?: boolean;
   altQtyOverrides: Record<string, number>;
-  onAltRecommendedQtyChange: (
-    altKey: string,
-    qty: number,
-    autoAltQty?: number
-  ) => void;
+  onAltRecommendedQtyChange: (altKey: string, qty: number, autoAltQty?: number) => void;
   periodLabels?: string[];
   suppliers: string[];
   supplierOptions?: string[];
@@ -88,16 +80,13 @@ export type CatalogTableEntry =
     };
 
 export type TableEntry =
-  | CatalogTableEntry
-  | { kind: "new-item"; key: string; item: NewSupplierItem };
+  CatalogTableEntry | { kind: "new-item"; key: string; item: NewSupplierItem };
 
 export function getNewItemKey(item: NewSupplierItem): string {
   return `${item.supplierName}::${item.sku}`;
 }
 
-export function buildNewSupplierEntries(
-  newItems?: NewSupplierItem[]
-): TableEntry[] {
+export function buildNewSupplierEntries(newItems?: NewSupplierItem[]): TableEntry[] {
   if (!newItems || newItems.length === 0) return [];
   return newItems.map((item) => ({
     kind: "new-item" as const,
@@ -116,10 +105,7 @@ export function getTableEntryKey(entry: TableEntry): string {
  * Reorder entries to match a previously computed key sequence while keeping
  * updated entry payloads. Any new entries not in `orderedKeys` are appended.
  */
-export function reorderEntriesByKeys(
-  entries: TableEntry[],
-  orderedKeys: string[]
-): TableEntry[] {
+export function reorderEntriesByKeys(entries: TableEntry[], orderedKeys: string[]): TableEntry[] {
   const byKey = new Map<string, TableEntry>();
   for (const entry of entries) {
     byKey.set(getTableEntryKey(entry), entry);
@@ -181,9 +167,7 @@ function getEntrySortValue(
     case "inStock":
       return entry.kind === "group" ? entry.totalStock : item.inStock;
     case "recommendedQty":
-      return entry.kind === "group"
-        ? entry.totalRecommended
-        : item.recommendedQty;
+      return entry.kind === "group" ? entry.totalRecommended : item.recommendedQty;
     case "averageSales":
       return entry.kind === "group" ? entry.totalAvg : item.averageSales;
     case "itemNo":
@@ -292,19 +276,13 @@ export function buildTableEntries(
           .filter((m) => m.itemNo !== primary.itemNo)
           .sort((a, b) => b.averageSales - a.averageSales),
       ];
-      const totalRecommended = orderedMembers.reduce(
-        (acc, m) => acc + m.recommendedQty,
-        0
-      );
+      const totalRecommended = orderedMembers.reduce((acc, m) => acc + m.recommendedQty, 0);
       const totalCalculatedRecommended = orderedMembers.reduce(
         (acc, m) => acc + (m.calculatedRecommendedQty ?? m.recommendedQty),
         0
       );
       const totalStock = orderedMembers.reduce((acc, m) => acc + m.inStock, 0);
-      const totalAvg = orderedMembers.reduce(
-        (acc, m) => acc + m.averageSales,
-        0
-      );
+      const totalAvg = orderedMembers.reduce((acc, m) => acc + m.averageSales, 0);
       naturalEntries.push({
         kind: "group",
         groupId: item.groupId,
@@ -369,10 +347,7 @@ export interface SupplierTagResult {
   sortedAlternatives: SupplierMatch[];
 }
 
-export function getAltOverrideKey(
-  itemNo: string,
-  match: SupplierMatch
-): string {
+export function getAltOverrideKey(itemNo: string, match: SupplierMatch): string {
   return `${itemNo}::${match.supplierName}::${match.sku}`;
 }
 
@@ -388,12 +363,9 @@ export function buildSupplierTags(
   const primaryMatches = matches.filter(
     (m) => m.isPrimarySupplier && m.matchType !== "alternative"
   );
-  const primaryInStock = primaryMatches.filter(
-    (m) => m.stockQty !== null && m.stockQty > 0
-  );
+  const primaryInStock = primaryMatches.filter((m) => m.stockQty !== null && m.stockQty > 0);
   const primaryOutOfStock = primaryMatches.filter((m) => m.stockQty === 0);
-  const isOutOfStockAtSupplier =
-    primaryInStock.length === 0 && primaryOutOfStock.length > 0;
+  const isOutOfStockAtSupplier = primaryInStock.length === 0 && primaryOutOfStock.length > 0;
   const oosMatches = primaryOutOfStock;
 
   if (isOutOfStockAtSupplier) {
@@ -415,10 +387,7 @@ export function buildSupplierTags(
 
   const exactHigher = matches.filter(
     (m) =>
-      m.matchType === "exact" &&
-      m.price !== null &&
-      ourCost > 0 &&
-      m.priceRelation === "higher"
+      m.matchType === "exact" && m.price !== null && ourCost > 0 && m.priceRelation === "higher"
   );
   if (exactHigher.length > 0) {
     const ref = exactHigher.find((m) => m.isPrimarySupplier) ?? exactHigher[0];
@@ -441,9 +410,7 @@ export function buildSupplierTags(
   }
 
   const sortedAlternatives = matches
-    .filter(
-      (m) => m.matchType !== "exact" && (m.stockQty === null || m.stockQty > 0)
-    )
+    .filter((m) => m.matchType !== "exact" && (m.stockQty === null || m.stockQty > 0))
     .sort((a, b) => {
       const priceA = a.price ?? Number.POSITIVE_INFINITY;
       const priceB = b.price ?? Number.POSITIVE_INFINITY;
@@ -459,8 +426,7 @@ export function buildSupplierTags(
         "bg-teal-100 text-teal-800 hover:bg-teal-200 dark:bg-teal-950/70 dark:text-teal-300 dark:hover:bg-teal-900/70",
       title:
         "In-stock cross-brand or substitute items from supplier XML feeds (cheapest first). Click to view or order.",
-      panelTitle:
-        "Supplier Alternatives — Cross-Brand / Substitute Matches (Cheapest First)",
+      panelTitle: "Supplier Alternatives — Cross-Brand / Substitute Matches (Cheapest First)",
       panelBorderClass:
         "border-l-teal-400 border-teal-200 dark:border-l-teal-500 dark:border-teal-900/60",
       panelBgClass: "bg-teal-50/20 dark:bg-teal-950/15",
@@ -496,20 +462,17 @@ export function computeItemOrderState(
   );
   const bestAlternative =
     isOutOfStockAtSupplier && sortedAlternatives.length > 0
-      ? sortedAlternatives.find((m) => m.stockQty !== null && m.stockQty > 0) ??
-        null
+      ? (sortedAlternatives.find((m) => m.stockQty !== null && m.stockQty > 0) ?? null)
       : null;
-  const hasAutoAlternativeOrder = Boolean(
-    bestAlternative && item.recommendedQty > 0
-  );
+  const hasAutoAlternativeOrder = Boolean(bestAlternative && item.recommendedQty > 0);
   const getAutoAltQty = (m: SupplierMatch): number => {
     const canOrder = m.stockQty !== null && m.stockQty > 0;
     if (!canOrder) return 0;
     const isBest = Boolean(
       hasAutoAlternativeOrder &&
-        bestAlternative &&
-        m.supplierName === bestAlternative.supplierName &&
-        m.sku === bestAlternative.sku
+      bestAlternative &&
+      m.supplierName === bestAlternative.supplierName &&
+      m.sku === bestAlternative.sku
     );
     return isBest ? item.recommendedQty : 0;
   };
@@ -547,21 +510,13 @@ export interface GroupSalesSeries {
  * Sum monthly sales across all members of a catalog group so every slide
  * in the deck displays the combined group demand trend.
  */
-export function computeGroupSalesSeries(
-  members: StockRowItem[]
-): GroupSalesSeries {
+export function computeGroupSalesSeries(members: StockRowItem[]): GroupSalesSeries {
   if (members.length === 0) {
     return { monthlySales: [], averageSales: 0, outlierIndices: [] };
   }
-  const periodCount = Math.max(
-    0,
-    ...members.map((m) => m.monthlySales.length)
-  );
+  const periodCount = Math.max(0, ...members.map((m) => m.monthlySales.length));
   const monthlySales = Array.from({ length: periodCount }, (_, idx) => {
-    const sum = members.reduce(
-      (acc, m) => acc + (m.monthlySales[idx] ?? 0),
-      0
-    );
+    const sum = members.reduce((acc, m) => acc + (m.monthlySales[idx] ?? 0), 0);
     return Math.round(sum * 100) / 100;
   });
   const averageSales = members.reduce((acc, m) => acc + m.averageSales, 0);
@@ -617,8 +572,7 @@ export function buildCardDeck(
     kind: "original",
     key: `orig::${primary.itemNo}`,
     item: primary,
-    effectivePrice:
-      primary.cost > 0 ? primary.cost : Number.POSITIVE_INFINITY,
+    effectivePrice: primary.cost > 0 ? primary.cost : Number.POSITIVE_INFINITY,
     deckIndex: 0,
   };
 
@@ -652,9 +606,7 @@ export function buildCardDeck(
     const state = computeItemOrderState(m, altQtyOverrides);
     memberStates.set(m.itemNo, state);
     for (const alt of state.sortedAlternatives) {
-      const dedupeKey = `${alt.supplierName.trim().toLowerCase()}::${alt.sku
-        .trim()
-        .toUpperCase()}`;
+      const dedupeKey = `${alt.supplierName.trim().toLowerCase()}::${alt.sku.trim().toUpperCase()}`;
       const qty = state.getEffectiveAltQty(alt);
       const existing = altByDedupeKey.get(dedupeKey);
       if (
@@ -679,9 +631,7 @@ export function buildCardDeck(
       parentItem,
       match,
       effectivePrice:
-        match.price !== null && match.price > 0
-          ? match.price
-          : Number.POSITIVE_INFINITY,
+        match.price !== null && match.price > 0 ? match.price : Number.POSITIVE_INFINITY,
       deckIndex: 0,
     });
   }
@@ -704,7 +654,7 @@ export function buildCardDeck(
 
   const recommendedTotal = isGrouped
     ? entry.totalCalculatedRecommended
-    : primary.calculatedRecommendedQty ?? primary.recommendedQty;
+    : (primary.calculatedRecommendedQty ?? primary.recommendedQty);
 
   let actualOrderedTotal = 0;
   let hasAnyOrderedAlt = false;

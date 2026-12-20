@@ -12,12 +12,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import event, text
 
-from app import csv_feeds, db as db_module, main as main_module, order_service, stock_import
+from app import csv_feeds, order_service, stock_import
+from app import db as db_module
+from app import main as main_module
 from app.doc_parser import parse_decimal, parse_document_lines
-from app.main import app
 from app.reorder import (
     analyze_stock,
     compute_outlier_adjusted_average,
@@ -291,9 +291,7 @@ def test_session_store_device_lru_eviction_and_bounds(tmp_path: Path) -> None:
     assert dev1 in store.devices and dev3 in store.devices
 
 
-def test_catalog_match_context_prevents_stale_cache_overwrite(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_catalog_match_context_prevents_stale_cache_overwrite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     csv_v1 = (
         '"ITEMNO","DESCRIPTION","CAT","PERIOD 1","IN STOCK","COST","SUPPLIER"\n'
         '"V1-ITEM","OLD CATALOG ITEM","SSD",5,1,10.0,"SYN"\n'
@@ -428,7 +426,11 @@ def test_zero_item_upload_multifile_rollback_and_delete_across_sync() -> None:
         files=[
             (
                 "files",
-                ("Pinnacle_New.xml", b"<Pinnacle><PTH_XaltPL_Feed_SPMRH001><StockCode>PIN-1</StockCode><ProdName>P1</ProdName></PTH_XaltPL_Feed_SPMRH001></Pinnacle>", "application/xml"),
+                (
+                    "Pinnacle_New.xml",
+                    b"<Pinnacle><PTH_XaltPL_Feed_SPMRH001><StockCode>PIN-1</StockCode><ProdName>P1</ProdName></PTH_XaltPL_Feed_SPMRH001></Pinnacle>",
+                    "application/xml",
+                ),
             ),
             ("files", ("Broken.xml", b"<Pinnacle><broken", "application/xml")),
         ],
@@ -539,12 +541,10 @@ def test_document_upload_commit_failure_cleans_up_orphaned_files(
 
         monkeypatch.setattr(db, "commit", _boom_commit)
         with pytest.raises(RuntimeError, match="Simulated commit failure"):
-            order_service.upload_ticket_document(
+            order_service.upload_ticket_documents(
                 db=db,
                 ticket_id=tid,
-                filename="quote_fail.pdf",
-                content_type="application/pdf",
-                raw_bytes=b"%PDF-1.4 quote bytes",
+                uploads=[("quote_fail.pdf", "application/pdf", b"%PDF-1.4 quote bytes", None)],
                 doc_type="quote",
             )
         monkeypatch.setattr(db, "commit", orig_commit)
@@ -885,10 +885,7 @@ def test_orders_dashboard_and_on_order_detail_bounded_queries_and_no_reloads(
     client = make_authenticated_client()
 
     def _seed_ticket(idx: int) -> None:
-        items = [
-            _sample_cart_item(f"Q-{idx}-{j}", f"Supplier{idx % 3}", qty=3, unit_price=100.0)
-            for j in range(3)
-        ]
+        items = [_sample_cart_item(f"Q-{idx}-{j}", f"Supplier{idx % 3}", qty=3, unit_price=100.0) for j in range(3)]
         client.post("/api/cart/items", json={"items": items})
         ticket = client.post(f"/api/cart/checkout/supplier{idx % 3}").json()["ticket"]
         tid = ticket["id"]
@@ -903,9 +900,7 @@ def test_orders_dashboard_and_on_order_detail_bounded_queries_and_no_reloads(
             data={
                 "doc_type": "quote",
                 "is_revision": "false",
-                "reconciliation_json": json.dumps(
-                    [{"itemId": first_item_id, "quotedQty": 2, "unitPrice": 110.0}]
-                ),
+                "reconciliation_json": json.dumps([{"itemId": first_item_id, "quotedQty": 2, "unitPrice": 110.0}]),
             },
             files={"file": ("quote.pdf", b"%PDF-1.4 q", "application/pdf")},
         )

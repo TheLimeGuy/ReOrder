@@ -16,8 +16,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
-COPY backend/requirements.txt ./requirements.txt
-RUN pip install --upgrade pip && pip install -r requirements.txt
+COPY backend/requirements.txt backend/requirements-postgres.txt ./
+RUN pip install --upgrade pip && pip install -r requirements.txt -r requirements-postgres.txt
 
 
 FROM python:3.12-slim AS runtime

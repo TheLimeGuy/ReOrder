@@ -1,13 +1,5 @@
 import { FormEvent, useState } from "react";
-import {
-  Alert,
-  Badge,
-  Button,
-  FileInput,
-  Label,
-  Modal,
-  TextInput,
-} from "flowbite-react";
+import { Alert, Badge, Button, FileInput, Label, Modal, TextInput } from "flowbite-react";
 import { apiFetch } from "../lib/apiClient";
 import { extractApiError } from "../lib/apiError";
 import { XmlFeedSummary } from "../types/stock";
@@ -86,9 +78,7 @@ export function ImportSupplierProductsModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [pendingAction, setPendingAction] = useState<PendingXmlAction | null>(
-    null
-  );
+  const [pendingAction, setPendingAction] = useState<PendingXmlAction | null>(null);
 
   const handleFileUpload = (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -164,15 +154,11 @@ export function ImportSupplierProductsModal({
           setNotice(formatSavedFilesNotice(json.savedFiles));
         }
       } else if (pendingAction.type === "remove") {
-        const res = await apiFetch(
-          `/api/xml/${encodeURIComponent(pendingAction.feedId)}`,
-          { method: "DELETE" }
-        );
+        const res = await apiFetch(`/api/xml/${encodeURIComponent(pendingAction.feedId)}`, {
+          method: "DELETE",
+        });
         if (!res.ok) {
-          throw await extractApiError(
-            res,
-            `Failed to remove feed (${res.status})`
-          );
+          throw await extractApiError(res, `Failed to remove feed (${res.status})`);
         }
         json = await res.json();
         reason = "Supplier feed removed";
@@ -209,7 +195,9 @@ export function ImportSupplierProductsModal({
             Active Supplier Feeds ({feeds.length})
           </h3>
           <p className="mb-2 text-xs text-gray-500 dark:text-neutral-400">
-            XML and CSV files in the project root are loaded automatically. Uploading .xml or .csv files or importing a URL saves them locally and overwrites any matching existing local feed.
+            XML and CSV files in the project root are loaded automatically. Uploading .xml or .csv
+            files or importing a URL saves them locally and overwrites any matching existing local
+            feed.
           </p>
           {feeds.length === 0 ? (
             <div className="rounded-lg border border-dashed border-gray-300 p-4 text-center text-sm text-gray-500 dark:border-neutral-800 dark:text-neutral-400">
@@ -218,15 +206,10 @@ export function ImportSupplierProductsModal({
           ) : (
             <div className="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-gray-50 dark:divide-neutral-800 dark:border-neutral-800 dark:bg-black">
               {feeds.map((feed) => {
-                const detectedSummary = formatDetectedColumns(
-                  feed.detectedColumns
-                );
+                const detectedSummary = formatDetectedColumns(feed.detectedColumns);
                 const feedFormat = (feed.format ?? "xml").toUpperCase();
                 return (
-                  <div
-                    key={feed.feedId}
-                    className="space-y-1 px-3 py-2 text-sm"
-                  >
+                  <div key={feed.feedId} className="space-y-1 px-3 py-2 text-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-gray-900 dark:text-neutral-100">
@@ -235,10 +218,7 @@ export function ImportSupplierProductsModal({
                         <span className="font-mono text-xs text-gray-500 dark:text-neutral-400">
                           {feed.name}
                         </span>
-                        <Badge
-                          color={feedFormat === "CSV" ? "success" : "gray"}
-                          size="xs"
-                        >
+                        <Badge color={feedFormat === "CSV" ? "success" : "gray"} size="xs">
                           {feedFormat}
                         </Badge>
                         <Badge color="gray" size="xs">
@@ -316,7 +296,10 @@ export function ImportSupplierProductsModal({
           </div>
         </div>
 
-        <form onSubmit={handleUrlImport} className="space-y-2 border-t border-gray-200 pt-4 dark:border-neutral-800">
+        <form
+          onSubmit={handleUrlImport}
+          className="space-y-2 border-t border-gray-200 pt-4 dark:border-neutral-800"
+        >
           <Label htmlFor="xml-url-input" value="Import from Feed URL (XML or CSV)" />
           <div className="flex gap-2">
             <TextInput
@@ -355,15 +338,13 @@ export function ImportSupplierProductsModal({
           pendingAction?.type === "upload"
             ? `Uploading ${pendingAction.files.length} feed file(s) will update supplier matches.`
             : pendingAction?.type === "url"
-            ? "Importing this supplier feed URL will update supplier matches."
-            : pendingAction?.type === "remove"
-            ? `Removing "${pendingAction.feedName}" will update supplier matches.`
-            : ""
+              ? "Importing this supplier feed URL will update supplier matches."
+              : pendingAction?.type === "remove"
+                ? `Removing "${pendingAction.feedName}" will update supplier matches.`
+                : ""
         }
         confirmButtonLabel={
-          pendingAction?.type === "remove"
-            ? "Remove & Reset All"
-            : "Apply Feed & Reset All"
+          pendingAction?.type === "remove" ? "Remove & Reset All" : "Apply Feed & Reset All"
         }
       />
     </Modal>

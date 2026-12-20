@@ -36,16 +36,8 @@ from app.auth import (
     session_ttl_seconds,
     validate_csrf_origin,
 )
-from app.db import FEEDS_DIR as DEFAULT_FEEDS_DIR, get_db, init_db
-from app.models import User
-from app.security import (
-    RemoteFetchError,
-    RemoteFetchTooLargeError,
-    build_content_disposition,
-    resolve_contained_path,
-    validate_public_http_url,
-    validate_uploaded_document,
-)
+from app.db import FEEDS_DIR as DEFAULT_FEEDS_DIR
+from app.db import get_db, init_db
 from app.description_matcher import (
     DICTIONARY_OVERRIDES_PATH,
     DICTIONARY_PATH,
@@ -57,15 +49,23 @@ from app.description_matcher import (
     save_dictionary,
     search_unmatched_supplier_items,
 )
+from app.models import User
 from app.reorder import (
     _normalize_supplier_for_export,
     analyze_stock,
     export_reorder_zip,
     load_stock_dataframe,
 )
+from app.security import (
+    RemoteFetchError,
+    RemoteFetchTooLargeError,
+    build_content_disposition,
+    resolve_contained_path,
+    validate_public_http_url,
+    validate_uploaded_document,
+)
 from app.session_store import DEVICE_COOKIE_NAME, TooManySubscribersError, session_store
 from app.xml_feeds import xml_registry
-
 
 logger = logging.getLogger(__name__)
 
@@ -266,7 +266,7 @@ def _get_catalog_match_context() -> CatalogMatchContext:
     catalog_items: list[dict[str, Any]] = []
     if stock_bytes:
         df = load_stock_dataframe(stock_bytes)
-        for row in df.to_dict(orient="records"):
+        for row in df.rows:
             catalog_items.append(
                 {
                     "itemNo": row["ITEMNO"],
@@ -293,9 +293,7 @@ def _attach_xml_matches(result: dict[str, Any], include_xml: bool = True) -> dic
     feeds = xml_registry.sync_local_directory(FEEDS_DIR)
     if include_xml:
         supplier_items = xml_registry.all_items()
-        match_catalog_to_supplier_items(
-            result["items"], supplier_items, result["dictionary"]
-        )
+        match_catalog_to_supplier_items(result["items"], supplier_items, result["dictionary"])
     result["loadedFeeds"] = feeds
     return result
 
@@ -420,7 +418,7 @@ class StockImportDefaultsRequest(BaseModel):
     multiples: str = "N"
     pomultiple: str = "N"
     levytype: str = "A"
-    supplierCodes: dict[str, dict[str, str]] = {}
+    supplierCodes: dict[str, dict[str, str]] = Field(default_factory=dict)
 
 
 def _set_device_cookie(response: Response, device_id: str) -> None:
@@ -539,9 +537,7 @@ def add_never_group(payload: NeverGroupRequest) -> dict[str, Any]:
     with dictionary_lock:
         config = load_dictionary()
         existing = {
-            (min(str(p[0]), str(p[1])), max(str(p[0]), str(p[1])))
-            for p in config.get("neverGroup", [])
-            if len(p) == 2
+            (min(str(p[0]), str(p[1])), max(str(p[0]), str(p[1]))) for p in config.get("neverGroup", []) if len(p) == 2
         }
         for raw_other in payload.otherItemNos:
             other = raw_other.strip()
@@ -674,11 +670,7 @@ def xml_search(
 
     allowed_supplier_keys: set[str] | None = None
     if suppliers:
-        keys = {
-            _normalize_supplier_for_export(s)[0]
-            for s in suppliers
-            if s and s.strip()
-        }
+        keys = {_normalize_supplier_for_export(s)[0] for s in suppliers if s and s.strip()}
         if keys:
             allowed_supplier_keys = keys
 
@@ -802,9 +794,7 @@ def analyze_default(
             except (ValueError, csv.Error) as exc:
                 raise HTTPException(status_code=400, detail=f"Invalid stock file: {exc}") from exc
             if include_xml:
-                match_catalog_to_supplier_items(
-                    computed["items"], xml_registry.all_items(), computed["dictionary"]
-                )
+                match_catalog_to_supplier_items(computed["items"], xml_registry.all_items(), computed["dictionary"])
             computed["loadedFeeds"] = feeds
             if len(_default_analyze_cache) >= 8:
                 _default_analyze_cache.clear()
@@ -944,8 +934,7 @@ def get_stock_import_defaults() -> dict[str, Any]:
         known_map.setdefault(k, d)
 
     known_suppliers = [
-        {"supplierKey": k, "supplierDisplay": d}
-        for k, d in sorted(known_map.items(), key=lambda x: x[1].lower())
+        {"supplierKey": k, "supplierDisplay": d} for k, d in sorted(known_map.items(), key=lambda x: x[1].lower())
     ]
     return {
         "defaults": defaults,
@@ -999,9 +988,7 @@ def checkout_supplier(
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    ticket = order_service.checkout_supplier(
-        db, supplier_key, actor_name=current_user.username
-    )
+    ticket = order_service.checkout_supplier(db, supplier_key, actor_name=current_user.username)
     session_store.broadcast({"type": "cart_updated"})
     session_store.broadcast({"type": "orders_updated"})
     return {"ticket": ticket, "cart": order_service.get_cart_response(db)}
@@ -1014,9 +1001,7 @@ def add_cart_to_existing_order(
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    result = order_service.add_cart_to_ticket(
-        db, supplier_key, ticket_id, actor_name=current_user.username
-    )
+    result = order_service.add_cart_to_ticket(db, supplier_key, ticket_id, actor_name=current_user.username)
     session_store.broadcast({"type": "cart_updated"})
     session_store.broadcast({"type": "orders_updated"})
     return {**result, "cart": order_service.get_cart_response(db)}
@@ -1046,9 +1031,7 @@ def export_orders_all_po(
     ticket_ids: list[int] | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> Response:
-    filename, zip_bytes = order_service.export_orders_all_po_zip(
-        db, scope=scope, ticket_ids=ticket_ids
-    )
+    filename, zip_bytes = order_service.export_orders_all_po_zip(db, scope=scope, ticket_ids=ticket_ids)
     return Response(
         content=zip_bytes,
         media_type="application/zip",
@@ -1120,8 +1103,7 @@ async def preview_order_document_parse(
         max_total_bytes=MAX_DOC_REQUEST_BYTES,
     )
     uploads: list[tuple[str, str | None, bytes]] = [
-        (f.filename or "document.bin", f.content_type, raw)
-        for f, raw in batch
+        (f.filename or "document.bin", f.content_type, raw) for f, raw in batch
     ]
     return order_service.preview_ticket_document_parse(
         db=db,
@@ -1184,14 +1166,10 @@ async def upload_order_document(
     unexpected_lines: list[dict[str, Any]] | None = None
     if unexpected_lines_json:
         try:
-            parsed_unexpected = json.loads(
-                unexpected_lines_json, parse_constant=_reject_nonfinite_constant
-            )
+            parsed_unexpected = json.loads(unexpected_lines_json, parse_constant=_reject_nonfinite_constant)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="Invalid unexpected_lines_json") from exc
-        if not isinstance(parsed_unexpected, list) or not all(
-            isinstance(entry, dict) for entry in parsed_unexpected
-        ):
+        if not isinstance(parsed_unexpected, list) or not all(isinstance(entry, dict) for entry in parsed_unexpected):
             raise HTTPException(
                 status_code=400,
                 detail="unexpected_lines_json must be a JSON array of objects",
@@ -1334,9 +1312,7 @@ def rescan_order_documents(
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    ticket = order_service.rescan_ticket_documents(
-        db=db, ticket_id=ticket_id, actor_name=current_user.username
-    )
+    ticket = order_service.rescan_ticket_documents(db=db, ticket_id=ticket_id, actor_name=current_user.username)
     session_store.broadcast({"type": "orders_updated"})
     return ticket
 
@@ -1347,9 +1323,7 @@ def readd_action_shortfall(
     current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    res = order_service.readd_shortfall_to_cart(
-        db, ticket_id, actor_name=current_user.username
-    )
+    res = order_service.readd_shortfall_to_cart(db, ticket_id, actor_name=current_user.username)
     session_store.broadcast({"type": "cart_updated"})
     session_store.broadcast({"type": "orders_updated"})
     return res
@@ -1393,9 +1367,7 @@ def serve_frontend_spa(full_path: str) -> Response:
 
     if normalized:
         try:
-            candidate = resolve_contained_path(
-                dist_dir, normalized, allow_subdirs=True, allow_base=False
-            )
+            candidate = resolve_contained_path(dist_dir, normalized, allow_subdirs=True, allow_base=False)
         except ValueError as exc:
             raise HTTPException(status_code=404, detail="Not Found") from exc
         if candidate.is_file():

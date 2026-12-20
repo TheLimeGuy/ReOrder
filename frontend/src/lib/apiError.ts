@@ -53,10 +53,7 @@ export function parseApiErrorText(raw: string, fallback: string): string {
  * Read an unsuccessful `fetch` Response and return a structured `ApiError`
  * with a cleanly parsed message.
  */
-export async function extractApiError(
-  res: Response,
-  fallback: string
-): Promise<ApiError> {
+export async function extractApiError(res: Response, fallback: string): Promise<ApiError> {
   try {
     const text = await res.text();
     return new ApiError(parseApiErrorText(text, fallback), res.status);

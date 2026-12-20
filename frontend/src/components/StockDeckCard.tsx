@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Accordion, Badge, Button } from "flowbite-react";
+import { Accordion, Badge, Button, Card } from "flowbite-react";
 import { useHorizontalSwipe } from "../hooks/useHorizontalSwipe";
 import { safeHttpUrl } from "../lib/safeHttpUrl";
 import {
@@ -32,16 +32,8 @@ interface StockDeckCardProps {
   altQtyOverrides: Record<string, number>;
   periodLabels?: string[];
   supplierOptions: string[];
-  onRecommendedQtyChange: (
-    itemNo: string,
-    qty: number,
-    calculatedQty?: number
-  ) => void;
-  onAltRecommendedQtyChange: (
-    altKey: string,
-    qty: number,
-    autoAltQty?: number
-  ) => void;
+  onRecommendedQtyChange: (itemNo: string, qty: number, calculatedQty?: number) => void;
+  onAltRecommendedQtyChange: (altKey: string, qty: number, autoAltQty?: number) => void;
   onSupplierChange?: (itemNo: string, supplier: string | null) => void;
   onSplitItem: (itemNo: string, groupMemberNos: string[]) => void;
   onOpenLightbox: (item: LightboxItem) => void;
@@ -69,18 +61,13 @@ export function StockDeckCard({
   splitBusy = false,
   compactForFeed = false,
 }: StockDeckCardProps) {
-  const deck = useMemo(
-    () => buildCardDeck(entry, altQtyOverrides),
-    [entry, altQtyOverrides]
-  );
+  const deck = useMemo(() => buildCardDeck(entry, altQtyOverrides), [entry, altQtyOverrides]);
   const { slides } = deck;
   const totalSlides = slides.length;
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [hasHeroImage, setHasHeroImage] = useState(false);
-  const [slideDirection, setSlideDirection] = useState<"next" | "prev" | null>(
-    null
-  );
+  const [slideDirection, setSlideDirection] = useState<"next" | "prev" | null>(null);
   const [slideAnimNonce, setSlideAnimNonce] = useState(0);
   const [lockedMinHeight, setLockedMinHeight] = useState<number | null>(null);
   const slideContentRef = useRef<HTMLDivElement>(null);
@@ -159,21 +146,20 @@ export function StockDeckCard({
     minHorizontalRatio: compactForFeed ? 1.05 : 0.75,
   });
 
-  const allGroupMemberNos =
-    entry.kind === "group" ? entry.members.map((m) => m.itemNo) : [];
+  const allGroupMemberNos = entry.kind === "group" ? entry.members.map((m) => m.itemNo) : [];
 
   const cardSurfaceClass = deck.hasAnyOrderedAlt
     ? "border-amber-500 ring-2 ring-amber-500 bg-amber-50/20 dark:bg-amber-950/15"
     : deck.isGrouped
-    ? "border-blue-300 bg-white dark:border-blue-800/80 dark:bg-neutral-950"
-    : "border-gray-200 bg-white dark:border-neutral-800 dark:bg-neutral-950";
+      ? "border-blue-300 bg-white dark:border-blue-800/80 dark:bg-neutral-950"
+      : "border-gray-200 bg-white dark:border-neutral-800 dark:bg-neutral-950";
 
   const ordBadgeColor =
     deck.actualOrderedTotal === deck.recommendedTotal
       ? "text-gray-800 dark:text-neutral-200"
       : deck.actualOrderedTotal > deck.recommendedTotal
-      ? "text-emerald-700 dark:text-emerald-400"
-      : "text-amber-700 dark:text-amber-400";
+        ? "text-emerald-700 dark:text-emerald-400"
+        : "text-amber-700 dark:text-amber-400";
 
   const renderSalesGraph = () => (
     <div
@@ -190,32 +176,22 @@ export function StockDeckCard({
         outlierIndices={deck.salesSeries.outlierIndices}
         periodLabels={periodLabels}
         tooltipTitle={
-          deck.isGrouped
-            ? "Group Monthly Sales vs. Group Avg"
-            : "Monthly Sales vs. Avg"
+          deck.isGrouped ? "Group Monthly Sales vs. Group Avg" : "Monthly Sales vs. Avg"
         }
       />
     </div>
   );
 
-  const renderCatalogSlide = (
-    item: StockRowItem,
-    isOriginalSlide: boolean
-  ) => {
+  const renderCatalogSlide = (item: StockRowItem, isOriginalSlide: boolean) => {
     const orderState = computeItemOrderState(item, altQtyOverrides);
     const calcQty = item.calculatedRecommendedQty ?? item.recommendedQty;
     const showOosGrid = isOriginalSlide && orderState.isOutOfStockAtSupplier;
-    const priceIncTag = orderState.tags.find(
-      (t) => t.key === "sup-price-increase"
-    );
-    const showNoMatchPill =
-      hasSupplierFeeds && (item.supplierMatches?.length ?? 0) === 0;
+    const priceIncTag = orderState.tags.find((t) => t.key === "sup-price-increase");
+    const showNoMatchPill = hasSupplierFeeds && (item.supplierMatches?.length ?? 0) === 0;
     const daysSinceSold = getDaysSinceDate(item.lastSold);
-    const isStaleSold =
-      daysSinceSold !== null && daysSinceSold > STALE_SOLD_DAYS;
+    const isStaleSold = daysSinceSold !== null && daysSinceSold > STALE_SOLD_DAYS;
     const pending = getPendingStatus?.(item.itemNo, item.itemNo);
-    const canAddSlide =
-      !orderState.isOutOfStockAtSupplier && item.recommendedQty > 0;
+    const canAddSlide = !orderState.isOutOfStockAtSupplier && item.recommendedQty > 0;
     const safeSlideImageUrl = safeHttpUrl(item.imageUrl);
 
     return (
@@ -262,11 +238,7 @@ export function StockDeckCard({
                   )}
                 </div>
                 <div className="pointer-events-none absolute right-2 top-2">
-                  <Badge
-                    color={getStockBadgeColor(item.inStock)}
-                    size="xs"
-                    className="shadow-sm"
-                  >
+                  <Badge color={getStockBadgeColor(item.inStock)} size="xs" className="shadow-sm">
                     Stock: {formatNumber(item.inStock)}
                   </Badge>
                 </div>
@@ -275,11 +247,7 @@ export function StockDeckCard({
           />
         )}
 
-        <div
-          className={`flex flex-1 flex-col ${
-            compactForFeed ? "gap-1.5 p-2.5" : "gap-2.5 p-3"
-          }`}
-        >
+        <div className={`flex flex-1 flex-col ${compactForFeed ? "gap-1.5 p-2.5" : "gap-2.5 p-3"}`}>
           {(!hasHeroBand || showOosGrid) && (
             <div
               className={`flex items-center justify-between gap-1.5 ${
@@ -295,10 +263,7 @@ export function StockDeckCard({
                   {item.itemNo}
                 </span>
                 {hasDeck && (
-                  <Badge
-                    color={isOriginalSlide ? "info" : "purple"}
-                    size="xs"
-                  >
+                  <Badge color={isOriginalSlide ? "info" : "purple"} size="xs">
                     {isOriginalSlide ? "Original" : "Variant"}
                   </Badge>
                 )}
@@ -375,9 +340,7 @@ export function StockDeckCard({
             }`}
           >
             <div>
-              <div className="text-[10px] uppercase text-gray-500 dark:text-neutral-400">
-                Cost
-              </div>
+              <div className="text-[10px] uppercase text-gray-500 dark:text-neutral-400">Cost</div>
               <div className="font-mono font-semibold text-gray-900 dark:text-neutral-100">
                 {item.cost.toFixed(2)}
               </div>
@@ -417,9 +380,7 @@ export function StockDeckCard({
             <Accordion flush collapseAll>
               <Accordion.Panel>
                 <Accordion.Title>
-                  <span className="truncate">
-                    Supplier: {item.supplier || "—"}
-                  </span>
+                  <span className="truncate">Supplier: {item.supplier || "—"}</span>
                 </Accordion.Title>
                 <Accordion.Content className="space-y-2">
                   <SupplierAutocompleteInput
@@ -515,14 +476,9 @@ export function StockDeckCard({
                     value={item.recommendedQty}
                     showClear
                     ariaLabel={`Recommended quantity for ${item.itemNo}`}
-                    onChange={(nextQty) =>
-                      onRecommendedQtyChange(item.itemNo, nextQty, calcQty)
-                    }
+                    onChange={(nextQty) => onRecommendedQtyChange(item.itemNo, nextQty, calcQty)}
                   />
-                  <QtyDeltaBadge
-                    current={item.recommendedQty}
-                    calculated={calcQty}
-                  />
+                  <QtyDeltaBadge current={item.recommendedQty} calculated={calcQty} />
                   {orderState.orderedAlternatives.map(({ match, qty }) => (
                     <div
                       key={getAltOverrideKey(item.itemNo, match)}
@@ -585,10 +541,7 @@ export function StockDeckCard({
     const altPending = getPendingStatus?.(parentItem.itemNo, match.sku);
     const safeMatchImageUrl = safeHttpUrl(match.imageUrl);
     const safeMatchUrl = safeHttpUrl(match.url);
-    const diff =
-      match.price !== null && parentItem.cost > 0
-        ? match.price - parentItem.cost
-        : null;
+    const diff = match.price !== null && parentItem.cost > 0 ? match.price - parentItem.cost : null;
 
     return (
       <>
@@ -625,11 +578,7 @@ export function StockDeckCard({
                     N/A
                   </Badge>
                 ) : (
-                  <Badge
-                    color={getStockBadgeColor(match.stockQty)}
-                    size="xs"
-                    className="shadow-sm"
-                  >
+                  <Badge color={getStockBadgeColor(match.stockQty)} size="xs" className="shadow-sm">
                     Sup Stk: {match.stockQty}
                   </Badge>
                 )}
@@ -638,11 +587,7 @@ export function StockDeckCard({
           }
         />
 
-        <div
-          className={`flex flex-1 flex-col ${
-            compactForFeed ? "gap-1.5 p-2.5" : "gap-2.5 p-3"
-          }`}
-        >
+        <div className={`flex flex-1 flex-col ${compactForFeed ? "gap-1.5 p-2.5" : "gap-2.5 p-3"}`}>
           {!hasHeroBand && (
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex flex-wrap items-center gap-1">
@@ -680,16 +625,16 @@ export function StockDeckCard({
                   match.matchType === "exact"
                     ? "info"
                     : match.matchType === "fuzzy"
-                    ? "purple"
-                    : "teal"
+                      ? "purple"
+                      : "teal"
                 }
                 size="xs"
               >
                 {match.matchType === "exact"
                   ? "Exact"
                   : match.matchType === "fuzzy"
-                  ? `Fuzzy ${match.matchScore}%`
-                  : "Alternative"}
+                    ? `Fuzzy ${match.matchScore}%`
+                    : "Alternative"}
               </Badge>
             </div>
             <div
@@ -749,13 +694,11 @@ export function StockDeckCard({
                   diff === null || Math.abs(diff) < 0.01
                     ? "text-gray-600 dark:text-neutral-400"
                     : diff < 0
-                    ? "text-emerald-700 dark:text-emerald-400"
-                    : "text-amber-700 dark:text-amber-400"
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : "text-amber-700 dark:text-amber-400"
                 }`}
               >
-                {diff === null
-                  ? "—"
-                  : `${diff < 0 ? "" : "+"}${diff.toFixed(2)}`}
+                {diff === null ? "—" : `${diff < 0 ? "" : "+"}${diff.toFixed(2)}`}
               </div>
             </div>
           </div>
@@ -778,16 +721,12 @@ export function StockDeckCard({
                     highlightAmber={altQty > 0}
                     showClear
                     ariaLabel={`Recommended quantity for alternative ${match.sku}`}
-                    onChange={(nextQty) =>
-                      onAltRecommendedQtyChange(altKey, nextQty, autoAltQty)
-                    }
+                    onChange={(nextQty) => onAltRecommendedQtyChange(altKey, nextQty, autoAltQty)}
                   />
                   <QtyDeltaBadge current={altQty} calculated={autoAltQty} />
                 </div>
               ) : (
-                <span className="text-xs text-gray-600 dark:text-neutral-400">
-                  No stock
-                </span>
+                <span className="text-xs text-gray-600 dark:text-neutral-400">No stock</span>
               )}
             </div>
             {onAddToCart && (
@@ -803,9 +742,7 @@ export function StockDeckCard({
                       : "Set quantity above 0 to add to cart"
                   }
                   onClick={() =>
-                    onAddToCart([
-                      buildCartItemFromAltMatch(parentItem, match, altQty, autoAltQty),
-                    ])
+                    onAddToCart([buildCartItemFromAltMatch(parentItem, match, altQty, autoAltQty)])
                   }
                 >
                   {cartBusy ? "Adding..." : "Add to Cart"}
@@ -833,13 +770,11 @@ export function StockDeckCard({
   };
 
   return (
-    <div
+    <Card
       {...(hasDeck ? swipeHandlers : {})}
-      className={`relative flex flex-col rounded-xl border shadow-sm transition-shadow hover:shadow-md ${
+      className={`relative transition-shadow hover:shadow-md [&>div]:flex [&>div]:flex-1 [&>div]:flex-col [&>div]:gap-0 [&>div]:p-0 ${
         compactForFeed ? "max-h-full" : "h-full min-h-[596px] min-w-0"
-      } ${
-        hasDeck ? "touch-pan-y select-none sm:select-auto" : ""
-      } ${cardSurfaceClass}`}
+      } ${hasDeck ? "touch-pan-y select-none sm:select-auto" : ""} ${cardSurfaceClass}`}
       onKeyDown={(e) => {
         if (!hasDeck) return;
         const tag = (e.target as HTMLElement | null)?.tagName;
@@ -856,24 +791,30 @@ export function StockDeckCard({
     >
       {hasDeck && (
         <>
-          <button
+          <Button
             type="button"
+            size="xs"
+            pill
+            color="light"
             onClick={goPrev}
             aria-label="Previous card in group"
             title="Previous (←)"
-            className="absolute -left-3 top-28 z-10 hidden h-7 w-7 items-center justify-center rounded-full border border-gray-300 bg-white text-base font-bold text-gray-700 shadow-md hover:bg-gray-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800 sm:flex"
+            className="absolute -left-3 top-28 z-10 hidden h-7 w-7 shadow-md sm:flex [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:text-base [&>span]:font-bold"
           >
             ‹
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            size="xs"
+            pill
+            color="light"
             onClick={goNext}
             aria-label="Next card in group"
             title="Next (→)"
-            className="absolute -right-3 top-28 z-10 hidden h-7 w-7 items-center justify-center rounded-full border border-gray-300 bg-white text-base font-bold text-gray-700 shadow-md hover:bg-gray-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800 sm:flex"
+            className="absolute -right-3 top-28 z-10 hidden h-7 w-7 shadow-md sm:flex [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:text-base [&>span]:font-bold"
           >
             ›
-          </button>
+          </Button>
         </>
       )}
 
@@ -885,10 +826,7 @@ export function StockDeckCard({
               : "border-gray-200 bg-gray-50 text-gray-800 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
           }`}
         >
-          <span
-            className="min-w-0 truncate font-semibold"
-            title={deck.headerLabel}
-          >
+          <span className="min-w-0 truncate font-semibold" title={deck.headerLabel}>
             {deck.headerLabel}
           </span>
           <div className="flex shrink-0 items-center gap-2 font-mono">
@@ -921,11 +859,7 @@ export function StockDeckCard({
         }
         className={`flex flex-1 flex-col overflow-hidden ${
           compactForFeed && !hasDeck ? "rounded-b-xl" : ""
-        } ${
-          !compactForFeed && hasDeck
-            ? "transition-[min-height] duration-200 ease-out"
-            : ""
-        }`}
+        } ${!compactForFeed && hasDeck ? "transition-[min-height] duration-200 ease-out" : ""}`}
       >
         <div
           ref={slideContentRef}
@@ -944,29 +878,28 @@ export function StockDeckCard({
             !isDragging && slideDirection === "next"
               ? "animate-slide-in-right"
               : !isDragging && slideDirection === "prev"
-              ? "animate-slide-in-left"
-              : ""
+                ? "animate-slide-in-left"
+                : ""
           }`}
         >
           {activeSlide.kind === "supplier-alt"
             ? renderSupplierAltSlide(activeSlide.parentItem, activeSlide.match)
-            : renderCatalogSlide(
-                activeSlide.item,
-                activeSlide.kind === "original"
-              )}
+            : renderCatalogSlide(activeSlide.item, activeSlide.kind === "original")}
         </div>
       </div>
 
       {hasDeck ? (
         <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-b-xl border-t border-gray-100 px-3 dark:border-neutral-800">
-          <button
+          <Button
             type="button"
+            size="xs"
+            color="light"
             onClick={goPrev}
             aria-label="Previous slide"
-            className="inline-flex h-6 w-6 items-center justify-center rounded text-sm font-bold text-gray-600 hover:bg-gray-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
+            className="h-6 w-6 border-0 bg-transparent dark:bg-transparent [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:text-sm [&>span]:font-bold"
           >
             ‹
-          </button>
+          </Button>
 
           <div className="flex flex-wrap items-center justify-center gap-1.5">
             {slides.length <= 10 ? (
@@ -975,14 +908,14 @@ export function StockDeckCard({
                 let hasQty = false;
                 if (s.kind === "supplier-alt") {
                   hasQty =
-                    computeItemOrderState(
-                      s.parentItem,
-                      altQtyOverrides
-                    ).getEffectiveAltQty(s.match) > 0;
+                    computeItemOrderState(s.parentItem, altQtyOverrides).getEffectiveAltQty(
+                      s.match
+                    ) > 0;
                 } else {
                   hasQty = s.item.recommendedQty > 0;
                 }
                 return (
+                  /* eslint-disable-next-line no-restricted-syntax -- Compact 8px carousel dot indicator; Flowbite Button sizing obscures dot geometry */
                   <button
                     key={s.key}
                     type="button"
@@ -992,8 +925,8 @@ export function StockDeckCard({
                       isActive
                         ? "w-4 bg-blue-600 dark:bg-blue-400"
                         : hasQty
-                        ? "w-2 bg-amber-500 dark:bg-amber-400"
-                        : "w-2 bg-gray-300 hover:bg-gray-400 dark:bg-neutral-700 dark:hover:bg-neutral-600"
+                          ? "w-2 bg-amber-500 dark:bg-amber-400"
+                          : "w-2 bg-gray-300 hover:bg-gray-400 dark:bg-neutral-700 dark:hover:bg-neutral-600"
                     }`}
                   />
                 );
@@ -1005,20 +938,22 @@ export function StockDeckCard({
             )}
           </div>
 
-          <button
+          <Button
             type="button"
+            size="xs"
+            color="light"
             onClick={goNext}
             aria-label="Next slide"
-            className="inline-flex h-6 w-6 items-center justify-center rounded text-sm font-bold text-gray-600 hover:bg-gray-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
+            className="h-6 w-6 border-0 bg-transparent dark:bg-transparent [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:text-sm [&>span]:font-bold"
           >
             ›
-          </button>
+          </Button>
         </div>
       ) : !compactForFeed ? (
         <div className="flex h-9 shrink-0 items-center justify-center rounded-b-xl border-t border-gray-100 px-3 text-[11px] text-gray-600 dark:border-neutral-800 dark:text-neutral-400">
           Single item
         </div>
       ) : null}
-    </div>
+    </Card>
   );
 }

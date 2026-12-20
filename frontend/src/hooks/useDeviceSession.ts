@@ -65,9 +65,7 @@ export function useDeviceSession({
   const [datasetEpoch, setDatasetEpoch] = useState<number>(1);
   const datasetEpochRef = useRef<number>(1);
   const hasInitializedRef = useRef<boolean>(false);
-  const [savedPosition, setSavedPosition] = useState<DevicePosition | null>(
-    null
-  );
+  const [savedPosition, setSavedPosition] = useState<DevicePosition | null>(null);
   const [activeStockName, setActiveStockName] = useState<string | null>(null);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
   const [sseStatus, setSseStatus] = useState<SseConnectionStatus>("connecting");
@@ -149,11 +147,9 @@ export function useDeviceSession({
                 parsed.epoch < snap.datasetEpoch
               ) {
                 saveLocalPosition(null);
-                onRemoteResetRef.current(
-                  snap.datasetEpoch,
-                  snap.lastResetReason,
-                  { skipRefetch: true }
-                );
+                onRemoteResetRef.current(snap.datasetEpoch, snap.lastResetReason, {
+                  skipRefetch: true,
+                });
               }
             }
           } catch {
@@ -309,20 +305,17 @@ export function useDeviceSession({
     };
   }, [applyEpochUpdate, enabled, fetchSessionSnapshot]);
 
-  const syncEpochFromResponse = useCallback(
-    (epoch?: number, stockName?: string | null) => {
-      if (stockName !== undefined) {
-        setActiveStockName(stockName);
-      }
-      if (typeof epoch === "number" && epoch > datasetEpochRef.current) {
-        datasetEpochRef.current = epoch;
-        setDatasetEpoch(epoch);
-        setSavedPosition(null);
-        saveLocalPosition(null);
-      }
-    },
-    []
-  );
+  const syncEpochFromResponse = useCallback((epoch?: number, stockName?: string | null) => {
+    if (stockName !== undefined) {
+      setActiveStockName(stockName);
+    }
+    if (typeof epoch === "number" && epoch > datasetEpochRef.current) {
+      datasetEpochRef.current = epoch;
+      setDatasetEpoch(epoch);
+      setSavedPosition(null);
+      saveLocalPosition(null);
+    }
+  }, []);
 
   const acknowledgeLocalReset = useCallback(
     (epoch?: number, reason?: string | null) => {
@@ -339,26 +332,29 @@ export function useDeviceSession({
     [showNotice]
   );
 
-  const reportPosition = useCallback((entryKey: string, itemNo: string) => {
-    if (!enabled) return;
-    const epoch = datasetEpochRef.current;
-    const nextPos: DevicePosition = { entryKey, itemNo, epoch };
-    saveLocalPosition(nextPos);
-    setSavedPosition(nextPos);
+  const reportPosition = useCallback(
+    (entryKey: string, itemNo: string) => {
+      if (!enabled) return;
+      const epoch = datasetEpochRef.current;
+      const nextPos: DevicePosition = { entryKey, itemNo, epoch };
+      saveLocalPosition(nextPos);
+      setSavedPosition(nextPos);
 
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
-    }
-    saveTimerRef.current = window.setTimeout(() => {
-      void apiFetch("/api/session/position", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(nextPos),
-      }).catch(() => {
-        // Ignore transient network errors
-      });
-    }, 350);
-  }, [enabled]);
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+      saveTimerRef.current = window.setTimeout(() => {
+        void apiFetch("/api/session/position", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(nextPos),
+        }).catch(() => {
+          // Ignore transient network errors
+        });
+      }, 350);
+    },
+    [enabled]
+  );
 
   const dismissResetNotice = useCallback(() => {
     setResetNotice(null);

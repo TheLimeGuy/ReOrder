@@ -1,11 +1,6 @@
-import { Button, Drawer, HR, Select, ToggleSwitch } from "flowbite-react";
+import { Button, Drawer, HR, Label, Select, ToggleSwitch } from "flowbite-react";
 import { useNavigate } from "react-router-dom";
-import {
-  GroupPlacement,
-  SortDirection,
-  SortKey,
-  ViewMode,
-} from "../types/stock";
+import { GroupPlacement, SortDirection, SortKey, ViewMode } from "../types/stock";
 import { ColumnFilterPopover } from "./ColumnFilterPopover";
 
 interface OptionsDrawerProps {
@@ -185,9 +180,7 @@ export function OptionsDrawer({
           <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-700 dark:border-neutral-800 dark:bg-black dark:text-neutral-200">
             <span>
               Suppliers
-              {selectedSuppliers.length > 0
-                ? ` (${selectedSuppliers.length} selected)`
-                : ""}
+              {selectedSuppliers.length > 0 ? ` (${selectedSuppliers.length} selected)` : ""}
             </span>
             <ColumnFilterPopover
               idPrefix="drawer-sup"
@@ -203,9 +196,7 @@ export function OptionsDrawer({
           <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-700 dark:border-neutral-800 dark:bg-black dark:text-neutral-200">
             <span>
               Categories
-              {selectedCategories.length > 0
-                ? ` (${selectedCategories.length} selected)`
-                : ""}
+              {selectedCategories.length > 0 ? ` (${selectedCategories.length} selected)` : ""}
             </span>
             <ColumnFilterPopover
               idPrefix="drawer-cat"
@@ -229,12 +220,7 @@ export function OptionsDrawer({
           </div>
 
           {activeFilterCount > 0 && (
-            <Button
-              size="xs"
-              color="light"
-              className="w-full"
-              onClick={onClearFilters}
-            >
+            <Button size="xs" color="light" className="w-full" onClick={onClearFilters}>
               Clear all filters ({activeFilterCount})
             </Button>
           )}
@@ -248,37 +234,25 @@ export function OptionsDrawer({
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-gray-700 dark:text-neutral-300">
-              Layout
-            </span>
-            <div
-              role="group"
-              aria-label="Drawer view mode"
-              className="inline-flex rounded-lg border border-gray-300 bg-gray-100 p-0.5 dark:border-neutral-800 dark:bg-black"
-            >
-              <button
+            <span className="text-xs font-medium text-gray-700 dark:text-neutral-300">Layout</span>
+            <Button.Group role="group" aria-label="Drawer view mode">
+              <Button
                 type="button"
+                size="xs"
+                color={viewMode === "table" ? "blue" : "light"}
                 onClick={() => onViewModeChange("table")}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium ${
-                  viewMode === "table"
-                    ? "bg-white text-gray-900 shadow-sm dark:bg-neutral-800 dark:text-white"
-                    : "text-gray-600 dark:text-neutral-400"
-                }`}
               >
                 Table
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                size="xs"
+                color={viewMode === "cards" ? "blue" : "light"}
                 onClick={() => onViewModeChange("cards")}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium ${
-                  viewMode === "cards"
-                    ? "bg-white text-gray-900 shadow-sm dark:bg-neutral-800 dark:text-white"
-                    : "text-gray-600 dark:text-neutral-400"
-                }`}
               >
                 Cards
-              </button>
-            </div>
+              </Button>
+            </Button.Group>
           </div>
 
           <ToggleSwitch
@@ -294,12 +268,9 @@ export function OptionsDrawer({
           />
 
           <div>
-            <label
-              htmlFor="drawer-cover-select"
-              className="mb-1 block text-xs font-medium text-gray-700 dark:text-neutral-300"
-            >
+            <Label htmlFor="drawer-cover-select" className="mb-1 block text-xs">
               Stock Cover Threshold
-            </label>
+            </Label>
             <Select
               id="drawer-cover-select"
               sizing="sm"
@@ -324,9 +295,7 @@ export function OptionsDrawer({
               aria-label="Group ordering"
               sizing="sm"
               value={groupPlacement}
-              onChange={(e) =>
-                onGroupPlacementChange(e.target.value as GroupPlacement)
-              }
+              onChange={(e) => onGroupPlacementChange(e.target.value as GroupPlacement)}
             >
               <option value="natural">Keep sort order</option>
               <option value="groups-first">Grouped rows first</option>
@@ -351,9 +320,7 @@ export function OptionsDrawer({
               onClose();
             }}
           >
-            {uploadedFileName
-              ? `Stock: ${uploadedFileName}`
-              : "Upload Stock File"}
+            {uploadedFileName ? `Stock: ${uploadedFileName}` : "Upload Stock File"}
           </Button>
 
           <Button
@@ -394,12 +361,7 @@ export function OptionsDrawer({
             {totalOverrideCount > 0 ? ` (${totalOverrideCount})` : ""}
           </Button>
 
-          <Button
-            size="sm"
-            color="light"
-            className="w-full"
-            onClick={onToggleTheme}
-          >
+          <Button size="sm" color="light" className="w-full" onClick={onToggleTheme}>
             {isDark ? "Switch to Light Mode" : "Switch to AMOLED Dark Mode"}
           </Button>
         </div>

@@ -54,7 +54,7 @@ def test_readme_paths_and_commands_match_runtime_and_docker_config(tmp_path: Pat
     # 1. Root feed migration + LAN data paths
     assert "backend/data/feeds/" in readme
     assert "no longer scanned" in readme
-    assert "mv \"$f\" backend/data/feeds/" in readme
+    assert 'mv "$f" backend/data/feeds/' in readme
 
     lan_start = readme.index("### Exposing on LAN")
     docker_start = readme.index("## Running with Docker Compose")

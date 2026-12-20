@@ -1,10 +1,8 @@
 import io
 import zipfile
 
-from fastapi.testclient import TestClient
-
-from app.main import app
 from app.reorder import (
+    _percentile,
     analyze_stock,
     compute_outlier_adjusted_average,
     export_reorder_csv,
@@ -30,6 +28,18 @@ def test_iqr_keeps_normal_variance() -> None:
     avg, outliers = compute_outlier_adjusted_average([18, 6, 6, 14, 12, 9])
     assert outliers == []
     assert avg == 11
+
+
+def test_stdlib_percentile_linear_interpolation_and_edge_cases() -> None:
+    assert _percentile([5.0], 25.0) == 5.0
+    assert _percentile([5.0], 75.0) == 5.0
+    assert _percentile([0.0, 0.0, 1.0, 1.0, 2.0, 10.0], 25.0) == 0.25
+    assert _percentile([0.0, 0.0, 1.0, 1.0, 2.0, 10.0], 75.0) == 1.75
+    assert _percentile([2.0, 4.0, 6.0, 8.0], 25.0) == 3.5
+    assert _percentile([2.0, 4.0, 6.0, 8.0], 75.0) == 6.5
+    assert compute_outlier_adjusted_average([]) == (0, [])
+    assert compute_outlier_adjusted_average([7]) == (7, [])
+    assert compute_outlier_adjusted_average([4, 4, 4, 4]) == (4, [])
 
 
 def test_strict_supplier_no_fallback_and_cp1252_decode() -> None:

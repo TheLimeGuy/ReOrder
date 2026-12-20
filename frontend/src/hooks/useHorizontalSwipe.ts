@@ -63,10 +63,7 @@ export function useHorizontalSwipe({
         start.ignored = true;
         return;
       }
-      if (
-        Math.abs(dx) > 8 &&
-        Math.abs(dx) >= Math.abs(dy) * minHorizontalRatio
-      ) {
+      if (Math.abs(dx) > 8 && Math.abs(dx) >= Math.abs(dy) * minHorizontalRatio) {
         start.lockedHorizontal = true;
         setIsDragging(true);
       }
@@ -91,11 +88,8 @@ export function useHorizontalSwipe({
     const dy = e.changedTouches[0].clientY - start.startY;
     const elapsed = Date.now() - start.startTime;
 
-    const angleOk =
-      start.lockedHorizontal ||
-      Math.abs(dx) >= Math.abs(dy) * minHorizontalRatio;
-    const distanceOk =
-      Math.abs(dx) >= threshold || (elapsed < 220 && Math.abs(dx) >= 20);
+    const angleOk = start.lockedHorizontal || Math.abs(dx) >= Math.abs(dy) * minHorizontalRatio;
+    const distanceOk = Math.abs(dx) >= threshold || (elapsed < 220 && Math.abs(dx) >= 20);
     const didSwipe = angleOk && distanceOk;
 
     if (start.lockedHorizontal || didSwipe) {

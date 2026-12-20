@@ -80,10 +80,6 @@ _NUM_TOKEN_RE = re.compile(
     r"^(?:R|ZAR)?\s*-?\d[\d\s,]*(?:[.,]\d{1,4})?$",
     re.IGNORECASE,
 )
-_TRAILING_NUMS_RE = re.compile(
-    r"((?:R|ZAR)?\s*-?\d+(?:[\s,]\d{3})*(?:[.,]\d{1,4})?)\s*$",
-    re.IGNORECASE,
-)
 
 
 def parse_decimal(raw: Any) -> float | None:
@@ -166,10 +162,6 @@ def _score_line_confidence(
 def _split_layout_columns(line: str) -> list[tuple[int, str]]:
     """Split a layout-mode line into (start_col, text_segment) chunks separated by >=2 spaces."""
     segments: list[tuple[int, str]] = []
-    for m in re.finditer(r"\S(?:.*?\S)?(?=\s{2,}|$)", line):
-        # Refine by splitting on 2+ spaces inside match if any
-        pass
-    # Simpler: iterate over non-(2+ spaces) runs
     for m in re.finditer(r"(?:(?<!\s)\s(?!\s)|\S)+", line):
         seg = m.group(0).strip()
         if seg:
@@ -1067,17 +1059,11 @@ def _read_xlsx_stdlib(raw_bytes: bytes) -> list[list[Any]]:
                             "XLSX shared string table exceeds maximum allowed entries",
                             status_code=400,
                         )
-                    parts = [
-                        t.text or ""
-                        for t in elem.iter()
-                        if _local_tag(t.tag) == "t"
-                    ]
+                    parts = [t.text or "" for t in elem.iter() if _local_tag(t.tag) == "t"]
                     shared_strings.append("".join(parts))
                     elem.clear()
 
-        sheet_names = sorted(
-            n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")
-        )
+        sheet_names = sorted(n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
         if not sheet_names:
             return []
 
@@ -1105,9 +1091,7 @@ def _read_xlsx_stdlib(raw_bytes: bytes) -> list[list[Any]]:
                     if ctag == "v":
                         val_text = child.text or ""
                     elif ctag == "is":
-                        val_text = "".join(
-                            t.text or "" for t in child.iter() if _local_tag(t.tag) == "t"
-                        )
+                        val_text = "".join(t.text or "" for t in child.iter() if _local_tag(t.tag) == "t")
                 if c_type == "s" and val_text.isdigit():
                     s_idx = int(val_text)
                     val_text = shared_strings[s_idx] if s_idx < len(shared_strings) else ""

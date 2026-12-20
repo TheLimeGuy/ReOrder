@@ -123,180 +123,181 @@ export function OrderItemsTable({
             const unackedDiscrepancies = (item.discrepancies ?? []).filter((d) => !d.acknowledged);
             const hasActiveDiscrepancy = unackedDiscrepancies.length > 0;
             return (
-            <Table.Row
-              key={item.id}
-              className={
-                item.qtyLoweredByQuote || hasActiveDiscrepancy
-                  ? "bg-rose-50/40 dark:bg-rose-950/15"
-                  : "bg-white dark:bg-black"
-              }
-            >
-              {showTicketColumn && (
-                <Table.Cell className="whitespace-nowrap text-xs font-semibold">
-                  <Link
-                    to={`/orders/${item.ticketId}`}
-                    className="text-blue-600 hover:underline dark:text-blue-400"
-                  >
-                    {item.ticketNumber}
-                  </Link>
-                  <div className="text-[10px] font-normal text-gray-500">
-                    {item.supplierDisplay}
-                  </div>
-                </Table.Cell>
-              )}
-              <Table.Cell className="whitespace-nowrap font-mono text-xs font-semibold text-gray-900 dark:text-neutral-100">
-                {item.sku}
-                {(item.needsStockImport || item.isNewItem) && (
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                    <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
-                      New SKU
-                    </span>
-                    {item.skuTooLong && (
-                      <span className="inline-flex items-center rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-800 dark:bg-red-950/70 dark:text-red-300">
-                        &gt;25 chars
-                      </span>
-                    )}
-                  </div>
-                )}
-                {item.isSameBrandDuplicate && (
-                  <div className="mt-0.5">
-                    <span className="inline-flex items-center rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800 dark:bg-blue-950/70 dark:text-blue-300">
-                      Same-brand · PO: {item.exportItemNo}
-                    </span>
-                  </div>
-                )}
-                {item.isAlternative && item.sourceItemNo && (
-                  <div className="text-[10px] font-normal text-teal-700 dark:text-teal-400">
-                    Alt for {item.sourceItemNo}
-                  </div>
-                )}
-              </Table.Cell>
-              <Table.Cell className="min-w-[220px] text-sm text-gray-800 dark:text-neutral-200">
-                <div>{item.description}</div>
-                {item.isSameBrandDuplicate && (
-                  <div className="mt-0.5 text-[11px] font-mono text-blue-800 dark:text-blue-300">
-                    Add supplier SKU {item.sku} in Fincon (Item Numbers)
-                  </div>
-                )}
-                {item.needsStockImport && item.finconDescription && (
-                  <div className="mt-0.5 text-[11px] font-mono text-amber-800 dark:text-amber-300">
-                    Fincon [{item.finconCategory || "—"}]: {item.finconDescription}
-                  </div>
-                )}
-                <div className="mt-1">
-                  <PendingOrderBadges
-                    isOverRecommended={item.isOverRecommended}
-                    confirmedBy={item.confirmedBy}
-                    isSpecialOrder={item.isSpecialOrder}
-                    qtyLoweredByQuote={item.qtyLoweredByQuote}
-                    duplicateTickets={item.duplicateTickets}
-                    compact
-                  />
-                </div>
-                {(item.discrepancies?.length ?? 0) > 0 && (
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {(item.discrepancies ?? []).map((d) => {
-                      const badge = formatItemDiscrepancyBadge(d);
-                      return (
-                        <span
-                          key={d.id}
-                          className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${badge.className} ${
-                            d.acknowledged ? "opacity-55" : ""
-                          }`}
-                        >
-                          {badge.label}
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
-                {(() => {
-                  const deliv = formatDeliveryBadge(item);
-                  if (!deliv) return null;
-                  return (
-                    <div className="mt-1">
-                      <span
-                        className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${deliv.className}`}
-                      >
-                        {deliv.label}
-                      </span>
+              <Table.Row
+                key={item.id}
+                className={
+                  item.qtyLoweredByQuote || hasActiveDiscrepancy
+                    ? "bg-rose-50/40 dark:bg-rose-950/15"
+                    : "bg-white dark:bg-black"
+                }
+              >
+                {showTicketColumn && (
+                  <Table.Cell className="whitespace-nowrap text-xs font-semibold">
+                    <Link
+                      to={`/orders/${item.ticketId}`}
+                      className="text-blue-600 hover:underline dark:text-blue-400"
+                    >
+                      {item.ticketNumber}
+                    </Link>
+                    <div className="text-[10px] font-normal text-gray-500">
+                      {item.supplierDisplay}
                     </div>
-                  );
-                })()}
-                {item.shortfallReason && (
-                  <div className="mt-1 text-[11px] font-medium text-rose-700 dark:text-rose-400">
-                    Shortfall ({item.shortfallQty}): {item.shortfallReason}
-                  </div>
+                  </Table.Cell>
                 )}
-                {item.quotedQty !== null &&
-                  item.quotedQty < item.currentQty &&
-                  !item.qtyLoweredByQuote && (
-                    <div className="mt-1 text-[11px] font-medium text-purple-700 dark:text-purple-400">
-                      Quoted: {item.quotedQty} / {item.currentQty}
+                <Table.Cell className="whitespace-nowrap font-mono text-xs font-semibold text-gray-900 dark:text-neutral-100">
+                  {item.sku}
+                  {(item.needsStockImport || item.isNewItem) && (
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                      <span className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                        New SKU
+                      </span>
+                      {item.skuTooLong && (
+                        <span className="inline-flex items-center rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-800 dark:bg-red-950/70 dark:text-red-300">
+                          &gt;25 chars
+                        </span>
+                      )}
                     </div>
                   )}
-              </Table.Cell>
-              <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-gray-500">
-                {item.originalOrderedQty}
-              </Table.Cell>
-              <Table.Cell className="whitespace-nowrap text-right font-mono text-sm font-bold">
-                <span
-                  className={
-                    item.qtyLoweredByQuote
-                      ? "text-rose-700 dark:text-rose-400"
-                      : "text-gray-900 dark:text-neutral-100"
-                  }
-                >
-                  {item.currentQty}
-                </span>
-                {(item.quotedQty !== null || (item.salesOrderQty !== null && item.salesOrderQty !== undefined)) && (
-                  <div className="mt-0.5 space-y-0.5 text-[10px] font-normal text-gray-500 dark:text-neutral-400">
-                    {item.quotedQty !== null && <div>Q: {item.quotedQty}</div>}
-                    {item.salesOrderQty !== null && item.salesOrderQty !== undefined && (
-                      <div>
-                        SO: {item.salesOrderQty}
-                        {(item.salesOrderSources?.length ?? 0) > 1 &&
-                          ` (${item.salesOrderSources!.map((s) => `#${s.sequenceNumber}:${s.qty}`).join("+")})`}
+                  {item.isSameBrandDuplicate && (
+                    <div className="mt-0.5">
+                      <span className="inline-flex items-center rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800 dark:bg-blue-950/70 dark:text-blue-300">
+                        Same-brand · PO: {item.exportItemNo}
+                      </span>
+                    </div>
+                  )}
+                  {item.isAlternative && item.sourceItemNo && (
+                    <div className="text-[10px] font-normal text-teal-700 dark:text-teal-400">
+                      Alt for {item.sourceItemNo}
+                    </div>
+                  )}
+                </Table.Cell>
+                <Table.Cell className="min-w-[220px] text-sm text-gray-800 dark:text-neutral-200">
+                  <div>{item.description}</div>
+                  {item.isSameBrandDuplicate && (
+                    <div className="mt-0.5 text-[11px] font-mono text-blue-800 dark:text-blue-300">
+                      Add supplier SKU {item.sku} in Fincon (Item Numbers)
+                    </div>
+                  )}
+                  {item.needsStockImport && item.finconDescription && (
+                    <div className="mt-0.5 text-[11px] font-mono text-amber-800 dark:text-amber-300">
+                      Fincon [{item.finconCategory || "—"}]: {item.finconDescription}
+                    </div>
+                  )}
+                  <div className="mt-1">
+                    <PendingOrderBadges
+                      isOverRecommended={item.isOverRecommended}
+                      confirmedBy={item.confirmedBy}
+                      isSpecialOrder={item.isSpecialOrder}
+                      qtyLoweredByQuote={item.qtyLoweredByQuote}
+                      duplicateTickets={item.duplicateTickets}
+                      compact
+                    />
+                  </div>
+                  {(item.discrepancies?.length ?? 0) > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {(item.discrepancies ?? []).map((d) => {
+                        const badge = formatItemDiscrepancyBadge(d);
+                        return (
+                          <span
+                            key={d.id}
+                            className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${badge.className} ${
+                              d.acknowledged ? "opacity-55" : ""
+                            }`}
+                          >
+                            {badge.label}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {(() => {
+                    const deliv = formatDeliveryBadge(item);
+                    if (!deliv) return null;
+                    return (
+                      <div className="mt-1">
+                        <span
+                          className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${deliv.className}`}
+                        >
+                          {deliv.label}
+                        </span>
+                      </div>
+                    );
+                  })()}
+                  {item.shortfallReason && (
+                    <div className="mt-1 text-[11px] font-medium text-rose-700 dark:text-rose-400">
+                      Shortfall ({item.shortfallQty}): {item.shortfallReason}
+                    </div>
+                  )}
+                  {item.quotedQty !== null &&
+                    item.quotedQty < item.currentQty &&
+                    !item.qtyLoweredByQuote && (
+                      <div className="mt-1 text-[11px] font-medium text-purple-700 dark:text-purple-400">
+                        Quoted: {item.quotedQty} / {item.currentQty}
                       </div>
                     )}
-                  </div>
-                )}
-              </Table.Cell>
-              <Table.Cell className="whitespace-nowrap text-right font-mono text-xs">
-                {item.receivedQty !== null ? item.receivedQty : "—"}
-              </Table.Cell>
-              <Table.Cell className="whitespace-nowrap text-right font-mono text-xs">
-                <div>{item.unitPrice.toFixed(2)}</div>
-                {(item.quotedUnitPrice !== null && item.quotedUnitPrice !== undefined) ||
-                (item.salesOrderUnitPrice !== null && item.salesOrderUnitPrice !== undefined) ? (
-                  <div className="mt-0.5 space-y-0.5 text-[10px] text-gray-500 dark:text-neutral-400">
-                    {item.quotedUnitPrice !== null && item.quotedUnitPrice !== undefined && (
-                      <div>Q: {item.quotedUnitPrice.toFixed(2)}</div>
-                    )}
-                    {item.salesOrderUnitPrice !== null &&
-                      item.salesOrderUnitPrice !== undefined && (
-                        <div>SO: {item.salesOrderUnitPrice.toFixed(2)}</div>
+                </Table.Cell>
+                <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-gray-500">
+                  {item.originalOrderedQty}
+                </Table.Cell>
+                <Table.Cell className="whitespace-nowrap text-right font-mono text-sm font-bold">
+                  <span
+                    className={
+                      item.qtyLoweredByQuote
+                        ? "text-rose-700 dark:text-rose-400"
+                        : "text-gray-900 dark:text-neutral-100"
+                    }
+                  >
+                    {item.currentQty}
+                  </span>
+                  {(item.quotedQty !== null ||
+                    (item.salesOrderQty !== null && item.salesOrderQty !== undefined)) && (
+                    <div className="mt-0.5 space-y-0.5 text-[10px] font-normal text-gray-500 dark:text-neutral-400">
+                      {item.quotedQty !== null && <div>Q: {item.quotedQty}</div>}
+                      {item.salesOrderQty !== null && item.salesOrderQty !== undefined && (
+                        <div>
+                          SO: {item.salesOrderQty}
+                          {(item.salesOrderSources?.length ?? 0) > 1 &&
+                            ` (${item.salesOrderSources!.map((s) => `#${s.sequenceNumber}:${s.qty}`).join("+")})`}
+                        </div>
                       )}
-                  </div>
-                ) : null}
-              </Table.Cell>
-              <Table.Cell className="whitespace-nowrap text-right font-mono text-xs font-semibold">
-                {(item.currentQty * item.unitPrice).toFixed(2)}
-              </Table.Cell>
-              <Table.Cell className="whitespace-nowrap">
-                <SalesComparisonChart
-                  monthlySales={item.monthlySales}
-                  averageSales={item.averageSales}
-                  outlierIndices={item.outlierIndices}
-                  periodLabels={periodLabels}
-                />
-              </Table.Cell>
-              <Table.Cell className="whitespace-nowrap">
-                <Badge color="gray" className="inline-flex">
-                  {item.cat}
-                </Badge>
-              </Table.Cell>
-            </Table.Row>
+                    </div>
+                  )}
+                </Table.Cell>
+                <Table.Cell className="whitespace-nowrap text-right font-mono text-xs">
+                  {item.receivedQty !== null ? item.receivedQty : "—"}
+                </Table.Cell>
+                <Table.Cell className="whitespace-nowrap text-right font-mono text-xs">
+                  <div>{item.unitPrice.toFixed(2)}</div>
+                  {(item.quotedUnitPrice !== null && item.quotedUnitPrice !== undefined) ||
+                  (item.salesOrderUnitPrice !== null && item.salesOrderUnitPrice !== undefined) ? (
+                    <div className="mt-0.5 space-y-0.5 text-[10px] text-gray-500 dark:text-neutral-400">
+                      {item.quotedUnitPrice !== null && item.quotedUnitPrice !== undefined && (
+                        <div>Q: {item.quotedUnitPrice.toFixed(2)}</div>
+                      )}
+                      {item.salesOrderUnitPrice !== null &&
+                        item.salesOrderUnitPrice !== undefined && (
+                          <div>SO: {item.salesOrderUnitPrice.toFixed(2)}</div>
+                        )}
+                    </div>
+                  ) : null}
+                </Table.Cell>
+                <Table.Cell className="whitespace-nowrap text-right font-mono text-xs font-semibold">
+                  {(item.currentQty * item.unitPrice).toFixed(2)}
+                </Table.Cell>
+                <Table.Cell className="whitespace-nowrap">
+                  <SalesComparisonChart
+                    monthlySales={item.monthlySales}
+                    averageSales={item.averageSales}
+                    outlierIndices={item.outlierIndices}
+                    periodLabels={periodLabels}
+                  />
+                </Table.Cell>
+                <Table.Cell className="whitespace-nowrap">
+                  <Badge color="gray" className="inline-flex">
+                    {item.cat}
+                  </Badge>
+                </Table.Cell>
+              </Table.Row>
             );
           })}
         </Table.Body>

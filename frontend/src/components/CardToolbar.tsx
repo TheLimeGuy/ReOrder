@@ -1,4 +1,4 @@
-import { Select } from "flowbite-react";
+import { Button, Card, Select } from "flowbite-react";
 import { SortDirection, SortKey } from "../types/stock";
 import { ColumnFilterPopover } from "./ColumnFilterPopover";
 import { InStockFilterPopover } from "./InStockFilterPopover";
@@ -45,7 +45,7 @@ export function CardToolbar({
   onInStockAtSupplierOnlyChange,
 }: CardToolbarProps) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+    <Card className="[&>div]:flex [&>div]:flex-row [&>div]:flex-wrap [&>div]:items-center [&>div]:justify-between [&>div]:gap-2 [&>div]:px-3 [&>div]:py-2">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-neutral-400">
           Sort:
@@ -62,8 +62,10 @@ export function CardToolbar({
             </option>
           ))}
         </Select>
-        <button
+        <Button
           type="button"
+          size="xs"
+          color="light"
           onClick={() => onSort(sortKey)}
           aria-label={`Toggle sort direction (currently ${sortDir})`}
           title={
@@ -71,10 +73,9 @@ export function CardToolbar({
               ? "Sorted ascending — click to sort descending"
               : "Sorted descending — click to sort ascending"
           }
-          className="inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-gray-50 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100 dark:border-neutral-800 dark:bg-black dark:text-neutral-200 dark:hover:bg-neutral-900"
         >
           <span>{sortDir === "asc" ? "▲ Asc" : "▼ Desc"}</span>
-        </button>
+        </Button>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -111,6 +112,6 @@ export function CardToolbar({
           />
         </div>
       </div>
-    </div>
+    </Card>
   );
 }

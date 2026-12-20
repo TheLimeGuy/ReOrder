@@ -144,7 +144,6 @@ def normalize_for_search(text: str, config: dict[str, Any]) -> str:
     # Normalize stray leading dot on storage sizes (e.g. .500gb -> 500gb) and leading zeros (05m -> 5m, preserving .05m)
     pre_fixed = re.sub(r"(?<!\d)\.(\d+(?:mb|gb|tb)\b)", r"\1", pre_fixed)
     pre_fixed = re.sub(r"(?<![\d.])\b0+(\d+(?:\.\d+)?(?:mb|gb|tb|m|cm|mm|w|v|mah|\"))", r"\1", pre_fixed)
-    pre_fixed = re.sub(r"(?<!\d)\.(\d+(?:gb|tb|mb))\b", r"\1", pre_fixed)
     pre_fixed = pre_fixed.replace("™", "").replace("®", "")
 
     replaced = _apply_phrase_replacements(pre_fixed, phrases)
@@ -314,9 +313,7 @@ class _FeatureTable:
             raw_desc = str(item.get("description", "") or "")
             self.desc_token_sets.append(set(re.findall(r"[a-z0-9\.\-\/]+", raw_desc.lower())))
             norm_search = normalize_for_search(raw_desc, config)
-            sig, tset, sset, bset, nset, aset, stset = normalize_for_grouping(
-                norm_search, config
-            )
+            sig, tset, sset, bset, nset, aset, stset = normalize_for_grouping(norm_search, config)
             cat = str(item.get("cat", "") or "").strip().upper()
             mapped_type = category_types.get(cat)
             if not mapped_type:
@@ -338,11 +335,7 @@ class _FeatureTable:
             self.num_sets.append(nset)
             self.alnum_sets.append(aset)
             self.strict_sets.append(stset)
-            self.attr_keys.append(
-                extract_attribute_key(
-                    item, raw_desc, norm_search, sig, sset, nset, stset, tset, type_map
-                )
-            )
+            self.attr_keys.append(extract_attribute_key(item, raw_desc, norm_search, sig, nset, tset, type_map))
 
 
 def _pair_match_score(
@@ -360,20 +353,13 @@ def _pair_match_score(
     pass all grouping guardrails and meet the threshold (or omittable-word rule).
     Returns None if incompatible.
     """
-    if (
-        allow_cross_brand
-        and ft_a.attr_keys[i] is not None
-        and ft_b.attr_keys[j] is not None
-    ):
+    if allow_cross_brand and ft_a.attr_keys[i] is not None and ft_b.attr_keys[j] is not None:
         return 95.0 if ft_a.attr_keys[i] == ft_b.attr_keys[j] else None
 
     if ft_a.size_sets[i] != ft_b.size_sets[j]:
         return None
     cross_brand_typed = bool(
-        allow_cross_brand
-        and ft_a.brand_sets[i] != ft_b.brand_sets[j]
-        and ft_a.type_sets[i]
-        and ft_b.type_sets[j]
+        allow_cross_brand and ft_a.brand_sets[i] != ft_b.brand_sets[j] and ft_a.type_sets[i] and ft_b.type_sets[j]
     )
     if not cross_brand_typed and ft_a.num_sets[i] != ft_b.num_sets[j]:
         return None
@@ -426,17 +412,12 @@ def _pair_match_score(
             if ft_a.brand_sets[i] and ft_b.brand_sets[j]:
                 return None
             shared = ti & tj
-            distinctive = {
-                t for t in (shared - ft_a.size_sets[i] - generic_type_words) if not _SPEC_ALNUM_RE.match(t)
-            }
+            distinctive = {t for t in (shared - ft_a.size_sets[i] - generic_type_words) if not _SPEC_ALNUM_RE.match(t)}
             ino_i = ft_a.codes[i].lower()
             ino_j = ft_b.codes[j].lower()
             same_prefix = len(ino_i) >= 5 and len(ino_j) >= 5 and ino_i[:5] == ino_j[:5]
             if not (
-                model_alnums
-                or ft_a.num_sets[i]
-                or len(distinctive) >= 2
-                or (same_prefix and len(distinctive) >= 1)
+                model_alnums or ft_a.num_sets[i] or len(distinctive) >= 2 or (same_prefix and len(distinctive) >= 1)
             ):
                 return None
         else:
@@ -466,12 +447,7 @@ def _pair_match_score(
             nb_diff = set(ti_nb) ^ set(tj_nb)
             if nb_diff and nb_diff <= _OMITTABLE_GROUPING_WORDS:
                 return float(max(nb_score, threshold))
-            if (
-                ft_a.type_sets[i]
-                and ft_b.type_sets[j]
-                and ft_a.size_sets[i]
-                and len(set(ti_nb) & set(tj_nb)) >= 3
-            ):
+            if ft_a.type_sets[i] and ft_b.type_sets[j] and ft_a.size_sets[i] and len(set(ti_nb) & set(tj_nb)) >= 3:
                 set_score = fuzz.token_set_ratio(" ".join(ti_nb), " ".join(tj_nb))
                 if set_score >= 80:
                     return float(set_score)
@@ -901,11 +877,7 @@ def _is_exact_brand_and_spec_match(
     if score < 95:
         return False
     if via_itemno_in_desc:
-        if (
-            ft_cat.brand_sets[i]
-            and ft_sup.brand_sets[j]
-            and ft_cat.brand_sets[i] != ft_sup.brand_sets[j]
-        ):
+        if ft_cat.brand_sets[i] and ft_sup.brand_sets[j] and ft_cat.brand_sets[i] != ft_sup.brand_sets[j]:
             return False
         return True
     return (
@@ -1028,9 +1000,7 @@ def match_catalog_to_supplier_items(
             s_code = ft_sup.codes[j]
             if _norm_pair(ft_cat.codes[i], s_code) in never_pairs:
                 continue
-            score = _pair_match_score(
-                ft_cat, i, ft_sup, j, threshold, brand_vocab, generic_type_words
-            )
+            score = _pair_match_score(ft_cat, i, ft_sup, j, threshold, brand_vocab, generic_type_words)
             if score is not None:
                 matched_map[j] = ("fuzzy", round(score))
                 if _is_exact_brand_and_spec_match(ft_cat, i, ft_sup, j, score):
@@ -1039,24 +1009,16 @@ def match_catalog_to_supplier_items(
         # 3) ItemNo-in-supplier-description (for >= 4-char model/SKU codes containing a digit)
         c_code_lower = ft_cat.codes[i].lower()
         if len(c_code_lower) >= 4 and any(ch.isdigit() for ch in c_code_lower):
-            for j in sku_index.get(c_code, []):
-                matched_map.setdefault(j, ("exact", 100))
             for j in cand_indices:
                 if j in matched_map:
                     continue
                 if _norm_pair(ft_cat.codes[i], ft_sup.codes[j]) in never_pairs:
                     continue
                 if c_code_lower in ft_sup.desc_token_sets[j]:
-                    if (
-                        ft_cat.type_sets[i]
-                        and ft_sup.type_sets[j]
-                        and not (ft_cat.type_sets[i] & ft_sup.type_sets[j])
-                    ):
+                    if ft_cat.type_sets[i] and ft_sup.type_sets[j] and not (ft_cat.type_sets[i] & ft_sup.type_sets[j]):
                         continue
                     matched_map[j] = ("fuzzy", 95)
-                    if _is_exact_brand_and_spec_match(
-                        ft_cat, i, ft_sup, j, 95.0, via_itemno_in_desc=True
-                    ):
+                    if _is_exact_brand_and_spec_match(ft_cat, i, ft_sup, j, 95.0, via_itemno_in_desc=True):
                         exact_spec_sup_indices.add(j)
 
         # 4) Cross-brand in-stock alternatives (same product type & specs, different brand)
@@ -1116,9 +1078,7 @@ def match_catalog_to_supplier_items(
                         "matchType": mtype,
                         "matchScore": mscore,
                         "priceRelation": price_rel,
-                        "isPrimarySupplier": _is_primary_supplier(
-                            c_supplier, s["supplierName"]
-                        ),
+                        "isPrimarySupplier": _is_primary_supplier(c_supplier, s["supplierName"]),
                     },
                     is_image_eligible,
                 )
@@ -1135,18 +1095,10 @@ def match_catalog_to_supplier_items(
             )
         )
         resolved_image = next(
-            (
-                m["imageUrl"]
-                for m, _ in match_entries
-                if m["matchType"] == "exact" and m.get("imageUrl")
-            ),
+            (m["imageUrl"] for m, _ in match_entries if m["matchType"] == "exact" and m.get("imageUrl")),
             None,
         ) or next(
-            (
-                m["imageUrl"]
-                for m, elig in match_entries
-                if elig and m.get("imageUrl")
-            ),
+            (m["imageUrl"] for m, elig in match_entries if elig and m.get("imageUrl")),
             None,
         )
         c_item["supplierMatches"] = [m for m, _ in match_entries[:max_matches_per_item]]
@@ -1212,10 +1164,7 @@ class CatalogMatchContext:
             for peer in norm_codes:
                 if peer in self.exact_codes:
                     continue
-                if any(
-                    _norm_pair(cm, peer) not in self.never_pairs
-                    for cm in cat_members
-                ):
+                if any(_norm_pair(cm, peer) not in self.never_pairs for cm in cat_members):
                     self.always_group_codes.add(peer)
 
         self.token_aliases: dict[str, set[str]] = defaultdict(set)
@@ -1243,9 +1192,7 @@ class CatalogMatchContext:
         for raw_code in codes:
             if not raw_code:
                 continue
-            if len(raw_code) >= 3 and (
-                raw_code in self.exact_codes or raw_code in self.always_group_codes
-            ):
+            if len(raw_code) >= 3 and (raw_code in self.exact_codes or raw_code in self.always_group_codes):
                 return True
             for var in _normalized_sku_variants(raw_code, is_catalog=False):
                 if var in self.norm_sku_variants:
@@ -1256,9 +1203,7 @@ class CatalogMatchContext:
                     return True
         return False
 
-    def find_fuzzy_matched_indices(
-        self, candidates: list[dict[str, Any]], threshold: int = 89
-    ) -> set[int]:
+    def find_fuzzy_matched_indices(self, candidates: list[dict[str, Any]], threshold: int = 89) -> set[int]:
         if not candidates or not self.ft_cat.items:
             return set()
         ft_cand = _FeatureTable(candidates, self.config, code_key="sku")
@@ -1285,11 +1230,7 @@ class CatalogMatchContext:
                 if _norm_pair(c_code_raw, s_code) in self.never_pairs:
                     continue
                 c_lower = c_code_raw.lower()
-                if (
-                    len(c_lower) >= 4
-                    and any(ch.isdigit() for ch in c_lower)
-                    and c_lower in ft_cand.desc_token_sets[j]
-                ):
+                if len(c_lower) >= 4 and any(ch.isdigit() for ch in c_lower) and c_lower in ft_cand.desc_token_sets[j]:
                     if not (
                         self.ft_cat.type_sets[ci]
                         and ft_cand.type_sets[j]
@@ -1391,9 +1332,7 @@ def search_unmatched_supplier_items(
             or (len(compact_q) >= 4 and compact_q == sku_compact)
         ):
             score = 100
-        elif sku_lower.startswith(raw_q) or (
-            vcode_lower and vcode_lower.startswith(raw_q)
-        ):
+        elif sku_lower.startswith(raw_q) or (vcode_lower and vcode_lower.startswith(raw_q)):
             score = 98
         elif (
             raw_q in sku_lower
@@ -1511,14 +1450,8 @@ def search_unmatched_supplier_items(
     pool_size = max(limit * 3, 150)
     pool = stage1[:pool_size]
 
-    fuzzy_excluded = ctx.find_fuzzy_matched_indices(
-        [it for _, _, it in pool], threshold=threshold
-    )
-    kept_pool = [
-        (sc, sk, it)
-        for idx, (sc, sk, it) in enumerate(pool)
-        if idx not in fuzzy_excluded
-    ]
+    fuzzy_excluded = ctx.find_fuzzy_matched_indices([it for _, _, it in pool], threshold=threshold)
+    kept_pool = [(sc, sk, it) for idx, (sc, sk, it) in enumerate(pool) if idx not in fuzzy_excluded]
     remaining_unscreened = max(0, len(stage1) - len(pool))
     total_matches = len(kept_pool) + remaining_unscreened
     truncated = len(kept_pool) > limit or remaining_unscreened > 0

@@ -1,11 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Label, Modal, TextInput } from "flowbite-react";
 import { useOptionalAuth } from "../hooks/useAuth";
-import {
-  AddToCartItemInput,
-  DoubleOrderConfirmPayload,
-  ItemPendingStatus,
-} from "../types/orders";
+import { AddToCartItemInput, DoubleOrderConfirmPayload, ItemPendingStatus } from "../types/orders";
 
 export interface DoubleOrderPreviewItem {
   item: AddToCartItemInput;
@@ -50,9 +46,7 @@ export function DoubleOrderConfirmModal({
   const isWordValid = confirmText === "CONFIRM";
   const canSubmit = Boolean(trimmedName) && isWordValid && !busy;
   const showCaseHint =
-    confirmText.length > 0 &&
-    !isWordValid &&
-    confirmText.trim().toUpperCase() === "CONFIRM";
+    confirmText.length > 0 && !isWordValid && confirmText.trim().toUpperCase() === "CONFIRM";
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -66,9 +60,7 @@ export function DoubleOrderConfirmModal({
       <form onSubmit={handleSubmit}>
         <Modal.Body className="space-y-4">
           <div className="rounded-lg border border-amber-300 bg-amber-50/80 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-            <p className="font-semibold">
-              One or more items are already In Cart or On Order.
-            </p>
+            <p className="font-semibold">One or more items are already In Cart or On Order.</p>
             <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">
               Confirming will merge into the shared cart and flag the order with your name.
             </p>
@@ -76,8 +68,7 @@ export function DoubleOrderConfirmModal({
 
           <div className="max-h-56 space-y-2 overflow-y-auto rounded-lg border border-gray-200 p-2.5 dark:border-neutral-800">
             {conflicts.map(({ item, pending }) => {
-              const totalAfter =
-                pending.inCartQty + pending.onOrderQty + item.orderedQty;
+              const totalAfter = pending.inCartQty + pending.onOrderQty + item.orderedQty;
               return (
                 <div
                   key={`${item.itemNo}-${item.sku}`}
@@ -94,9 +85,7 @@ export function DoubleOrderConfirmModal({
                         </span>
                       )}
                     </div>
-                    <span className="text-gray-500 dark:text-neutral-400">
-                      {item.supplierRaw}
-                    </span>
+                    <span className="text-gray-500 dark:text-neutral-400">{item.supplierRaw}</span>
                   </div>
                   <div className="mt-0.5 truncate text-gray-700 dark:text-neutral-300">
                     {item.description}

@@ -103,18 +103,12 @@ export function StockCardGrid({
     );
   }
 
-  const effectiveSize =
-    pageSize === "all" ? Math.max(1, entries.length) : pageSize;
+  const effectiveSize = pageSize === "all" ? Math.max(1, entries.length) : pageSize;
   const totalPages =
-    pageSize === "all"
-      ? 1
-      : Math.max(1, Math.ceil(entries.length / effectiveSize));
+    pageSize === "all" ? 1 : Math.max(1, Math.ceil(entries.length / effectiveSize));
   const safePage = Math.min(page, totalPages);
   const start = pageSize === "all" ? 0 : (safePage - 1) * effectiveSize;
-  const pageEntries =
-    pageSize === "all"
-      ? entries
-      : entries.slice(start, start + effectiveSize);
+  const pageEntries = pageSize === "all" ? entries : entries.slice(start, start + effectiveSize);
 
   return (
     <div className="space-y-4">
@@ -187,8 +181,7 @@ export function StockCardGrid({
                 />
               );
             }
-            const key =
-              entry.kind === "group" ? entry.groupId : entry.item.itemNo;
+            const key = entry.kind === "group" ? entry.groupId : entry.item.itemNo;
             return (
               <StockDeckCard
                 key={key}
@@ -225,10 +218,7 @@ export function StockCardGrid({
         onPageSizeChange={onPageSizeChange}
       />
 
-      <ImageLightbox
-        item={lightboxItem}
-        onClose={() => setLightboxItem(null)}
-      />
+      <ImageLightbox item={lightboxItem} onClose={() => setLightboxItem(null)} />
     </div>
   );
 }

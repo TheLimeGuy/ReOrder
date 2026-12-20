@@ -69,10 +69,7 @@ export function saveQtyOverrides(
       localStorage.removeItem(QTY_OVERRIDES_STORAGE_KEY);
       return;
     }
-    localStorage.setItem(
-      QTY_OVERRIDES_STORAGE_KEY,
-      JSON.stringify({ recommended, alt, newItem })
-    );
+    localStorage.setItem(QTY_OVERRIDES_STORAGE_KEY, JSON.stringify({ recommended, alt, newItem }));
   } catch {
     // Ignore storage quota or access errors
   }
@@ -139,8 +136,7 @@ export function pruneStaleQtyOverrides(
     }
     const supplierName = newKey.slice(0, sepIdx);
     const sku = newKey.slice(sepIdx + 2);
-    const supplierValid =
-      validFeedSuppliers === undefined || validFeedSuppliers.has(supplierName);
+    const supplierValid = validFeedSuppliers === undefined || validFeedSuppliers.has(supplierName);
     const alreadyInCatalog = validItemNos.has(sku);
     if (supplierValid && !alreadyInCatalog && sku.length > 0) {
       nextNewItem[newKey] = qty;

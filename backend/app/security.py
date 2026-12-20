@@ -143,9 +143,7 @@ def _is_disallowed_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool
             return True
         if ip.sixtofour is not None and _is_disallowed_ip(ip.sixtofour):
             return True
-        if ip.teredo is not None and (
-            _is_disallowed_ip(ip.teredo[0]) or _is_disallowed_ip(ip.teredo[1])
-        ):
+        if ip.teredo is not None and (_is_disallowed_ip(ip.teredo[0]) or _is_disallowed_ip(ip.teredo[1])):
             return True
     return False
 
@@ -327,9 +325,7 @@ def sanitize_csv_cell(value: Any) -> Any:
     if not text:
         return text
     stripped = text.lstrip(" \n")
-    if text[0] in _FORMULA_TRIGGER_PREFIXES or (
-        stripped and stripped[0] in _FORMULA_TRIGGER_PREFIXES
-    ):
+    if text[0] in _FORMULA_TRIGGER_PREFIXES or (stripped and stripped[0] in _FORMULA_TRIGGER_PREFIXES):
         return f"'{text}"
     if text[0] == "-" or (stripped and stripped[0] == "-"):
         if _SAFE_NEGATIVE_NUMBER_RE.match(text):
@@ -366,7 +362,7 @@ def build_content_disposition(
     disp = "inline" if disposition == "inline" else "attachment"
     ascii_name, utf8_name = sanitize_download_filename(filename, fallback=fallback)
     encoded_utf8 = quote(utf8_name, safe="-_.~")
-    return f'{disp}; filename="{ascii_name}"; filename*=UTF-8\'\'{encoded_utf8}'
+    return f"{disp}; filename=\"{ascii_name}\"; filename*=UTF-8''{encoded_utf8}"
 
 
 def matches_magic_bytes(ext: str, raw_bytes: bytes) -> bool:

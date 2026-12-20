@@ -9,6 +9,7 @@ import {
   Radio,
   Select,
   Spinner,
+  Table,
   TextInput,
 } from "flowbite-react";
 import { useOptionalAuth } from "../hooks/useAuth";
@@ -132,7 +133,7 @@ export function UploadTicketDocModal({
   const hasPendingPartialDoc = useMemo(() => {
     if (isRevision || !isCompareDoc) return false;
     return items.some((it) => {
-      const prior = docType === "quote" ? it.quotedQty : it.salesOrderQty ?? null;
+      const prior = docType === "quote" ? it.quotedQty : (it.salesOrderQty ?? null);
       return prior !== null && prior !== undefined && prior < it.currentQty;
     });
   }, [isRevision, isCompareDoc, docType, items]);
@@ -165,7 +166,7 @@ export function UploadTicketDocModal({
     const nextQty: Record<number, number> = {};
     const nextPrice: Record<number, string> = {};
     for (const it of items) {
-      const prior = docType === "quote" ? it.quotedQty ?? 0 : it.salesOrderQty ?? 0;
+      const prior = docType === "quote" ? (it.quotedQty ?? 0) : (it.salesOrderQty ?? 0);
       if (isCompareDoc && !isRevision && splitMode === "partial") {
         nextQty[it.id] = 0;
       } else if (isCompareDoc && !isRevision && splitMode === "final" && hasPendingPartialDoc) {
@@ -293,9 +294,7 @@ export function UploadTicketDocModal({
         ) {
           return;
         }
-        setPreviewError(
-          err instanceof Error ? err.message : "Failed to parse document preview"
-        );
+        setPreviewError(err instanceof Error ? err.message : "Failed to parse document preview");
       } finally {
         if (!controller.signal.aborted) {
           setPreviewLoading(false);
@@ -391,7 +390,7 @@ export function UploadTicketDocModal({
     for (const it of items) {
       const prior =
         isCompareDoc && !isRevision && (isPartialDoc || isFinalizeDoc)
-          ? (docType === "quote" ? it.quotedQty : it.salesOrderQty) ?? 0
+          ? ((docType === "quote" ? it.quotedQty : it.salesOrderQty) ?? 0)
           : 0;
       const val = qtyMap[it.id] ?? (isPartialDoc ? 0 : it.currentQty);
       const combined = isPartialDoc || isFinalizeDoc ? prior + val : val;
@@ -438,10 +437,10 @@ export function UploadTicketDocModal({
   const modalTitle = isRevision
     ? "Upload Revised Document"
     : showAddVsRevision
-    ? docType === "quote"
-      ? "Add Another Supplier Quote"
-      : "Add Another Sales Order"
-    : "Upload Stage Document";
+      ? docType === "quote"
+        ? "Add Another Supplier Quote"
+        : "Add Another Sales Order"
+      : "Upload Stage Document";
 
   const handleMapExtraToItem = (extraUid: string, targetItemId: number) => {
     const line = extraLines.find((e) => e.uid === extraUid);
@@ -472,19 +471,12 @@ export function UploadTicketDocModal({
     setBusy(true);
     setError(null);
     try {
-      const resolveItemQty = (
-        itemId: number,
-        fallback: number,
-        maxQty?: number
-      ): number => {
+      const resolveItemQty = (itemId: number, fallback: number, maxQty?: number): number => {
         const draftRaw = qtyDraftMap[itemId];
         let val: number;
         if (draftRaw !== undefined) {
           const parsed = Number(draftRaw);
-          val =
-            draftRaw.trim() !== "" && Number.isFinite(parsed)
-              ? Math.round(parsed)
-              : 0;
+          val = draftRaw.trim() !== "" && Number.isFinite(parsed) ? Math.round(parsed) : 0;
         } else {
           val = Math.round(qtyMap[itemId] ?? fallback);
         }
@@ -538,9 +530,7 @@ export function UploadTicketDocModal({
             const parsedPrice = Number.isFinite(pNum) && pNum >= 0 ? pNum : undefined;
             return {
               itemId: it.id,
-              ...(docType === "quote"
-                ? { quotedQty: qtyVal }
-                : { salesOrderQty: qtyVal }),
+              ...(docType === "quote" ? { quotedQty: qtyVal } : { salesOrderQty: qtyVal }),
               ...(parsedPrice !== undefined ? { unitPrice: parsedPrice } : {}),
               ...(sourceMap[it.id] ? { sourceFilename: sourceMap[it.id] } : {}),
               ...(reasonMap[it.id] ? { reason: reasonMap[it.id] } : {}),
@@ -555,7 +545,9 @@ export function UploadTicketDocModal({
           if (ex.unitPrice.trim() !== "") {
             const pNum = Number(ex.unitPrice);
             if (!Number.isFinite(pNum) || pNum < 0) {
-              setError(`Invalid price for extra line ${ex.rawSku || ex.description}: must be a non-negative number.`);
+              setError(
+                `Invalid price for extra line ${ex.rawSku || ex.description}: must be a non-negative number.`
+              );
               setBusy(false);
               return;
             }
@@ -588,10 +580,7 @@ export function UploadTicketDocModal({
         docType,
         isRevision,
         label: selectedFiles.length === 1 ? label : undefined,
-        labels:
-          selectedFiles.length > 1
-            ? selectedFiles.map((s) => s.label.trim())
-            : undefined,
+        labels: selectedFiles.length > 1 ? selectedFiles.map((s) => s.label.trim()) : undefined,
         notes,
         uploadedBy: signedInUsername ?? uploadedBy,
         poNumber: docType === "po" ? poNumber.trim() : undefined,
@@ -664,7 +653,7 @@ export function UploadTicketDocModal({
                 Upload Mode ({existingNonRevCount} existing {DOC_LABELS[docType]} on ticket)
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <label className="flex cursor-pointer items-start gap-2 rounded-md border border-gray-200 bg-white p-2 text-xs dark:border-neutral-800 dark:bg-neutral-950">
+                <Label className="flex cursor-pointer items-start gap-2 rounded-md border border-gray-200 bg-white p-2 text-xs font-normal dark:border-neutral-800 dark:bg-neutral-950">
                   <Radio
                     name="doc-upload-mode"
                     checked={!isRevision}
@@ -680,8 +669,8 @@ export function UploadTicketDocModal({
                       Split warehouse / branch (aggregates with existing docs)
                     </span>
                   </span>
-                </label>
-                <label className="flex cursor-pointer items-start gap-2 rounded-md border border-gray-200 bg-white p-2 text-xs dark:border-neutral-800 dark:bg-neutral-950">
+                </Label>
+                <Label className="flex cursor-pointer items-start gap-2 rounded-md border border-gray-200 bg-white p-2 text-xs font-normal dark:border-neutral-800 dark:bg-neutral-950">
                   <Radio
                     name="doc-upload-mode"
                     checked={isRevision}
@@ -697,7 +686,7 @@ export function UploadTicketDocModal({
                       Saves new revision &amp; resets baseline for this stage
                     </span>
                   </span>
-                </label>
+                </Label>
               </div>
             </div>
           ) : (
@@ -709,7 +698,8 @@ export function UploadTicketDocModal({
                 disabled={busy}
               />
               <Label htmlFor="doc-is-revision" className="text-xs">
-                Revised document (saves new version and moves ticket back to this document&apos;s stage)
+                Revised document (saves new version and moves ticket back to this document&apos;s
+                stage)
               </Label>
             </div>
           )}
@@ -730,7 +720,8 @@ export function UploadTicketDocModal({
             {selectedFiles.length > 0 && allowMultiple && (
               <div className="mt-2 space-y-1.5 rounded-lg border border-gray-200 bg-gray-50/70 p-2 dark:border-neutral-800 dark:bg-neutral-900/60">
                 <div className="text-[11px] font-semibold text-gray-600 dark:text-neutral-400">
-                  Queued for upload ({selectedFiles.length} file{selectedFiles.length > 1 ? "s" : ""})
+                  Queued for upload ({selectedFiles.length} file
+                  {selectedFiles.length > 1 ? "s" : ""})
                 </div>
                 {selectedFiles.map((entry, idx) => (
                   <div
@@ -744,7 +735,8 @@ export function UploadTicketDocModal({
                       {formatFileSize(entry.file.size)}
                     </span>
                     {selectedFiles.length > 1 && (
-                      <input
+                      <TextInput
+                        sizing="sm"
                         type="text"
                         aria-label={`Branch label for ${entry.file.name}`}
                         value={entry.label}
@@ -756,21 +748,21 @@ export function UploadTicketDocModal({
                         }}
                         placeholder="Branch / Label (e.g. JHB)"
                         disabled={busy}
-                        className="w-40 rounded border border-gray-300 bg-white px-2 py-0.5 text-xs dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+                        className="w-40"
                       />
                     )}
-                    <button
+                    <Button
                       type="button"
+                      size="xs"
+                      color="light"
                       aria-label={`Remove ${entry.file.name}`}
-                      onClick={() =>
-                        setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))
-                      }
+                      onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
                       disabled={busy}
-                      className="rounded px-1.5 py-0.5 text-xs font-semibold text-gray-500 hover:bg-gray-100 hover:text-red-600 dark:hover:bg-neutral-800 dark:hover:text-red-400"
+                      className="border-0 bg-transparent text-gray-500 hover:text-red-600 dark:bg-transparent dark:hover:text-red-400 [&>span]:px-1.5 [&>span]:py-0.5 [&>span]:font-semibold"
                       title="Remove file"
                     >
                       ×
-                    </button>
+                    </Button>
                   </div>
                 ))}
               </div>
@@ -786,7 +778,8 @@ export function UploadTicketDocModal({
                 </div>
               ) : previewError ? (
                 <div className="text-amber-700 dark:text-amber-300">
-                  {previewError} — you can still verify or enter quantities &amp; prices manually below.
+                  {previewError} — you can still verify or enter quantities &amp; prices manually
+                  below.
                 </div>
               ) : previewData ? (
                 <div className="space-y-1">
@@ -809,9 +802,7 @@ export function UploadTicketDocModal({
                   </div>
                   {previewData.files.some((f) => f.warnings.length > 0) && (
                     <div className="text-[11px] text-amber-800 dark:text-amber-300">
-                      {previewData.files
-                        .flatMap((f) => f.warnings)
-                        .join(" ")}
+                      {previewData.files.flatMap((f) => f.warnings).join(" ")}
                     </div>
                   )}
                 </div>
@@ -829,16 +820,12 @@ export function UploadTicketDocModal({
                 sizing="sm"
                 value={poNumber}
                 onChange={(e) => setPoNumber(e.target.value)}
-                placeholder={
-                  extractingPo ? "Detecting PO # from PDF..." : "e.g. PO-12345"
-                }
+                placeholder={extractingPo ? "Detecting PO # from PDF..." : "e.g. PO-12345"}
                 required
                 disabled={busy || extractingPo}
               />
               {poHint && (
-                <p className="mt-1 text-[11px] text-blue-700 dark:text-blue-400">
-                  {poHint}
-                </p>
+                <p className="mt-1 text-[11px] text-blue-700 dark:text-blue-400">{poHint}</p>
               )}
             </div>
           )}
@@ -885,7 +872,7 @@ export function UploadTicketDocModal({
                         : "Sales Order Comparison Mode"}
                     </span>
                     <div className="flex flex-wrap items-center gap-3 text-xs">
-                      <label className="flex cursor-pointer items-center gap-1.5">
+                      <Label className="flex cursor-pointer items-center gap-1.5 text-xs font-normal">
                         <Radio
                           name="doc-split-mode"
                           checked={splitMode === "final"}
@@ -893,8 +880,8 @@ export function UploadTicketDocModal({
                           disabled={busy}
                         />
                         <span>Final (reconcile full PO)</span>
-                      </label>
-                      <label className="flex cursor-pointer items-center gap-1.5">
+                      </Label>
+                      <Label className="flex cursor-pointer items-center gap-1.5 text-xs font-normal">
                         <Radio
                           name="doc-split-mode"
                           checked={splitMode === "partial"}
@@ -902,22 +889,23 @@ export function UploadTicketDocModal({
                           disabled={busy}
                         />
                         <span>Partial / split branch (more expected)</span>
-                      </label>
+                      </Label>
                     </div>
                   </div>
                   {isPartialDoc && (
                     <div className="space-y-1.5 text-[11px] text-purple-900 dark:text-purple-300">
                       <p>
-                        Records this branch&apos;s quantities &amp; prices without flagging missing/shortfall items prematurely.
+                        Records this branch&apos;s quantities &amp; prices without flagging
+                        missing/shortfall items prematurely.
                       </p>
-                      <label className="flex cursor-pointer items-center gap-2 font-medium">
+                      <Label className="flex cursor-pointer items-center gap-2 text-[11px] font-medium text-purple-900 dark:text-purple-300">
                         <Checkbox
                           checked={trackPartialQty}
                           onChange={(e) => setTrackPartialQty(e.target.checked)}
                           disabled={busy}
                         />
                         <span>Record quantities &amp; prices from this branch document</span>
-                      </label>
+                      </Label>
                     </div>
                   )}
                 </div>
@@ -930,15 +918,16 @@ export function UploadTicketDocModal({
                       {showGrvReconcile
                         ? "GRV Received Quantities"
                         : isPartialDoc
-                        ? "Line Items Covered by This Branch Document"
-                        : isFinalizeDoc
-                        ? "Final Line Comparison (combined with prior partial docs)"
-                        : `${DOC_LABELS[docType]} vs. Original PO Comparison`}
+                          ? "Line Items Covered by This Branch Document"
+                          : isFinalizeDoc
+                            ? "Final Line Comparison (combined with prior partial docs)"
+                            : `${DOC_LABELS[docType]} vs. Original PO Comparison`}
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {liveStats.shortfalls > 0 && (
                         <Badge color="warning" size="xs">
-                          {liveStats.shortfalls} shortfall(s) (-{liveStats.shortfallUnits}) → Action Required
+                          {liveStats.shortfalls} shortfall(s) (-{liveStats.shortfallUnits}) → Action
+                          Required
                         </Badge>
                       )}
                       {liveStats.overages > 0 && (
@@ -960,85 +949,81 @@ export function UploadTicketDocModal({
                   </div>
 
                   <div className="max-h-64 overflow-y-auto rounded-lg border border-gray-200 dark:border-neutral-800">
-                    <table className="w-full text-left text-xs">
-                      <thead className="sticky top-0 z-10 bg-gray-50 text-[11px] uppercase text-gray-600 dark:bg-neutral-900 dark:text-neutral-400">
-                        <tr>
-                          <th className="px-2 py-1.5">SKU</th>
-                          <th className="px-2 py-1.5">Description</th>
-                          <th className="px-2 py-1.5 text-right">PO Qty</th>
-                          {(isPartialDoc || isFinalizeDoc) && (
-                            <th className="px-2 py-1.5 text-right">Prev</th>
-                          )}
-                          <th className="px-2 py-1.5 text-right">
-                            {showGrvReconcile ? "Received" : "Doc Qty"}
-                          </th>
-                          {isCompareDoc && (
-                            <>
-                              <th className="px-2 py-1.5 text-right">PO Price</th>
-                              <th className="px-2 py-1.5 text-right">Doc Price</th>
-                              <th className="px-2 py-1.5">Flags</th>
-                            </>
-                          )}
-                          {!isPartialDoc && (
-                            <th className="px-2 py-1.5">Reason</th>
-                          )}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-100 dark:divide-neutral-800">
+                    <Table className="text-xs">
+                      <Table.Head className="sticky top-0 z-10 text-[11px]">
+                        <Table.HeadCell className="px-2 py-1.5">SKU</Table.HeadCell>
+                        <Table.HeadCell className="px-2 py-1.5">Description</Table.HeadCell>
+                        <Table.HeadCell className="px-2 py-1.5 text-right">PO Qty</Table.HeadCell>
+                        {(isPartialDoc || isFinalizeDoc) && (
+                          <Table.HeadCell className="px-2 py-1.5 text-right">Prev</Table.HeadCell>
+                        )}
+                        <Table.HeadCell className="px-2 py-1.5 text-right">
+                          {showGrvReconcile ? "Received" : "Doc Qty"}
+                        </Table.HeadCell>
+                        {isCompareDoc && (
+                          <>
+                            <Table.HeadCell className="px-2 py-1.5 text-right">
+                              PO Price
+                            </Table.HeadCell>
+                            <Table.HeadCell className="px-2 py-1.5 text-right">
+                              Doc Price
+                            </Table.HeadCell>
+                            <Table.HeadCell className="px-2 py-1.5">Flags</Table.HeadCell>
+                          </>
+                        )}
+                        {!isPartialDoc && (
+                          <Table.HeadCell className="px-2 py-1.5">Reason</Table.HeadCell>
+                        )}
+                      </Table.Head>
+                      <Table.Body className="divide-y divide-gray-100 dark:divide-neutral-800">
                         {items.map((it) => {
                           const prior =
                             isPartialDoc || isFinalizeDoc
-                              ? (docType === "quote" ? it.quotedQty : it.salesOrderQty) ?? 0
+                              ? ((docType === "quote" ? it.quotedQty : it.salesOrderQty) ?? 0)
                               : 0;
-                          const val =
-                            qtyMap[it.id] ?? (isPartialDoc ? 0 : it.currentQty);
-                          const combined =
-                            isPartialDoc || isFinalizeDoc ? prior + val : val;
+                          const val = qtyMap[it.id] ?? (isPartialDoc ? 0 : it.currentQty);
+                          const combined = isPartialDoc || isFinalizeDoc ? prior + val : val;
                           const isShort = !isPartialDoc && combined < it.currentQty;
                           const isOver = combined > it.originalOrderedQty;
                           const pStr = priceMap[it.id] ?? "";
                           const parsedP =
-                            pStr.trim() !== "" && !Number.isNaN(Number(pStr))
-                              ? Number(pStr)
-                              : null;
-                          const priceDiff =
-                            parsedP !== null ? parsedP - it.unitPrice : 0;
+                            pStr.trim() !== "" && !Number.isNaN(Number(pStr)) ? Number(pStr) : null;
+                          const priceDiff = parsedP !== null ? parsedP - it.unitPrice : 0;
                           const hasPriceVar =
                             parsedP !== null &&
                             it.unitPrice > 0 &&
                             Math.abs(priceDiff) > PRICE_TOLERANCE;
                           const pricePct =
-                            hasPriceVar && it.unitPrice > 0
-                              ? (priceDiff / it.unitPrice) * 100
-                              : 0;
+                            hasPriceVar && it.unitPrice > 0 ? (priceDiff / it.unitPrice) * 100 : 0;
 
                           return (
-                            <tr
+                            <Table.Row
                               key={it.id}
                               className={
                                 isShort || (hasPriceVar && priceDiff > 0)
                                   ? "bg-amber-50/60 dark:bg-amber-950/20"
                                   : isOver
-                                  ? "bg-purple-50/40 dark:bg-purple-950/15"
-                                  : ""
+                                    ? "bg-purple-50/40 dark:bg-purple-950/15"
+                                    : ""
                               }
                             >
-                              <td className="whitespace-nowrap px-2 py-1.5 font-mono font-medium">
+                              <Table.Cell className="whitespace-nowrap px-2 py-1.5 font-mono font-medium">
                                 {it.sku}
-                              </td>
-                              <td className="max-w-[160px] truncate px-2 py-1.5">
+                              </Table.Cell>
+                              <Table.Cell className="max-w-[160px] truncate px-2 py-1.5">
                                 {it.description}
-                              </td>
-                              <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
+                              </Table.Cell>
+                              <Table.Cell className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
                                 {it.originalOrderedQty}
-                              </td>
+                              </Table.Cell>
                               {(isPartialDoc || isFinalizeDoc) && (
-                                <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono text-gray-500">
+                                <Table.Cell className="whitespace-nowrap px-2 py-1.5 text-right font-mono text-gray-500">
                                   {prior}
-                                </td>
+                                </Table.Cell>
                               )}
-                              <td className="whitespace-nowrap px-2 py-1.5 text-right">
-                                <input
+                              <Table.Cell className="whitespace-nowrap px-2 py-1.5 text-right">
+                                <TextInput
+                                  sizing="sm"
                                   type="number"
                                   min={0}
                                   max={showGrvReconcile ? it.currentQty : undefined}
@@ -1078,17 +1063,18 @@ export function UploadTicketDocModal({
                                       return next;
                                     });
                                   }}
-                                  className="w-16 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs dark:border-neutral-700 dark:bg-neutral-950"
+                                  className="ml-auto w-16 [&_input]:px-1.5 [&_input]:py-0.5 [&_input]:text-right [&_input]:font-mono [&_input]:text-xs"
                                   disabled={busy}
                                 />
-                              </td>
+                              </Table.Cell>
                               {isCompareDoc && (
                                 <>
-                                  <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono text-gray-500">
+                                  <Table.Cell className="whitespace-nowrap px-2 py-1.5 text-right font-mono text-gray-500">
                                     {it.unitPrice.toFixed(2)}
-                                  </td>
-                                  <td className="whitespace-nowrap px-2 py-1.5 text-right">
-                                    <input
+                                  </Table.Cell>
+                                  <Table.Cell className="whitespace-nowrap px-2 py-1.5 text-right">
+                                    <TextInput
+                                      sizing="sm"
                                       type="number"
                                       step="0.01"
                                       min={0}
@@ -1097,7 +1083,10 @@ export function UploadTicketDocModal({
                                       placeholder={it.unitPrice.toFixed(2)}
                                       onChange={(e) => {
                                         const raw = e.target.value;
-                                        if (raw !== "" && (!Number.isFinite(Number(raw)) || Number(raw) < 0)) {
+                                        if (
+                                          raw !== "" &&
+                                          (!Number.isFinite(Number(raw)) || Number(raw) < 0)
+                                        ) {
                                           return;
                                         }
                                         setPriceMap((prev) => ({
@@ -1105,11 +1094,11 @@ export function UploadTicketDocModal({
                                           [it.id]: raw,
                                         }));
                                       }}
-                                      className="w-20 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs dark:border-neutral-700 dark:bg-neutral-950"
+                                      className="ml-auto w-20 [&_input]:px-1.5 [&_input]:py-0.5 [&_input]:text-right [&_input]:font-mono [&_input]:text-xs"
                                       disabled={busy}
                                     />
-                                  </td>
-                                  <td className="whitespace-nowrap px-2 py-1.5">
+                                  </Table.Cell>
+                                  <Table.Cell className="whitespace-nowrap px-2 py-1.5">
                                     <div className="flex flex-wrap gap-1">
                                       {!isPartialDoc && combined === 0 && it.currentQty > 0 && (
                                         <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-800 dark:bg-red-950 dark:text-red-300">
@@ -1139,12 +1128,13 @@ export function UploadTicketDocModal({
                                         </span>
                                       )}
                                     </div>
-                                  </td>
+                                  </Table.Cell>
                                 </>
                               )}
                               {!isPartialDoc && (
-                                <td className="px-2 py-1.5">
-                                  <input
+                                <Table.Cell className="px-2 py-1.5">
+                                  <TextInput
+                                    sizing="sm"
                                     type="text"
                                     aria-label={`Discrepancy reason for ${it.sku}`}
                                     value={reasonMap[it.id] ?? ""}
@@ -1156,15 +1146,15 @@ export function UploadTicketDocModal({
                                     }
                                     placeholder={isShort ? "Short-shipped / OOS" : "—"}
                                     disabled={!isShort || busy}
-                                    className="w-full min-w-[110px] rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs disabled:opacity-40 dark:border-neutral-800 dark:bg-neutral-950"
+                                    className="w-full min-w-[110px] [&_input]:px-1.5 [&_input]:py-0.5 [&_input]:text-xs"
                                   />
-                                </td>
+                                </Table.Cell>
                               )}
-                            </tr>
+                            </Table.Row>
                           );
                         })}
-                      </tbody>
-                    </table>
+                      </Table.Body>
+                    </Table>
                   </div>
                 </>
               )}
@@ -1173,7 +1163,8 @@ export function UploadTicketDocModal({
                 <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50/60 p-2.5 dark:border-neutral-800 dark:bg-neutral-900/40">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-gray-800 dark:text-neutral-200">
-                      Unmatched / Extra Document Lines ({extraLines.filter((e) => e.include).length} selected)
+                      Unmatched / Extra Document Lines ({extraLines.filter((e) => e.include).length}{" "}
+                      selected)
                     </span>
                     <Button
                       type="button"
@@ -1227,7 +1218,8 @@ export function UploadTicketDocModal({
                             }
                             disabled={busy}
                           />
-                          <input
+                          <TextInput
+                            sizing="sm"
                             type="text"
                             aria-label="Extra line SKU"
                             value={ex.rawSku}
@@ -1239,10 +1231,11 @@ export function UploadTicketDocModal({
                                 )
                               )
                             }
-                            className="w-28 rounded border border-gray-300 bg-white px-1.5 py-0.5 font-mono text-xs dark:border-neutral-700 dark:bg-neutral-900"
+                            className="w-28 [&_input]:px-1.5 [&_input]:py-0.5 [&_input]:font-mono [&_input]:text-xs"
                             disabled={busy}
                           />
-                          <input
+                          <TextInput
+                            sizing="sm"
                             type="text"
                             aria-label="Extra line description"
                             value={ex.description}
@@ -1250,16 +1243,15 @@ export function UploadTicketDocModal({
                             onChange={(e) =>
                               setExtraLines((prev) =>
                                 prev.map((row) =>
-                                  row.uid === ex.uid
-                                    ? { ...row, description: e.target.value }
-                                    : row
+                                  row.uid === ex.uid ? { ...row, description: e.target.value } : row
                                 )
                               )
                             }
-                            className="min-w-[140px] flex-1 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-xs dark:border-neutral-700 dark:bg-neutral-900"
+                            className="min-w-[140px] flex-1 [&_input]:px-1.5 [&_input]:py-0.5 [&_input]:text-xs"
                             disabled={busy}
                           />
-                          <input
+                          <TextInput
+                            sizing="sm"
                             type="number"
                             min={0}
                             step={1}
@@ -1301,10 +1293,11 @@ export function UploadTicketDocModal({
                                 return next;
                               });
                             }}
-                            className="w-14 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs dark:border-neutral-700 dark:bg-neutral-900"
+                            className="w-14 [&_input]:px-1.5 [&_input]:py-0.5 [&_input]:text-right [&_input]:font-mono [&_input]:text-xs"
                             disabled={busy}
                           />
-                          <input
+                          <TextInput
+                            sizing="sm"
                             type="number"
                             step="0.01"
                             min={0}
@@ -1313,7 +1306,10 @@ export function UploadTicketDocModal({
                             placeholder="Price"
                             onChange={(e) => {
                               const raw = e.target.value;
-                              if (raw !== "" && (!Number.isFinite(Number(raw)) || Number(raw) < 0)) {
+                              if (
+                                raw !== "" &&
+                                (!Number.isFinite(Number(raw)) || Number(raw) < 0)
+                              ) {
                                 return;
                               }
                               setExtraLines((prev) =>
@@ -1322,10 +1318,11 @@ export function UploadTicketDocModal({
                                 )
                               );
                             }}
-                            className="w-20 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs dark:border-neutral-700 dark:bg-neutral-900"
+                            className="w-20 [&_input]:px-1.5 [&_input]:py-0.5 [&_input]:text-right [&_input]:font-mono [&_input]:text-xs"
                             disabled={busy}
                           />
-                          <select
+                          <Select
+                            sizing="sm"
                             aria-label={`Map extra line ${ex.rawSku || "item"} to PO SKU`}
                             value=""
                             onChange={(e) => {
@@ -1333,7 +1330,7 @@ export function UploadTicketDocModal({
                               if (!Number.isNaN(id)) handleMapExtraToItem(ex.uid, id);
                             }}
                             disabled={busy}
-                            className="max-w-[190px] rounded border border-gray-300 bg-white px-1.5 py-0.5 text-[11px] dark:border-neutral-700 dark:bg-neutral-900"
+                            className="max-w-[190px] [&_select]:py-0.5 [&_select]:text-[11px]"
                           >
                             <option value="">
                               {ex.suggestedSku
@@ -1345,7 +1342,7 @@ export function UploadTicketDocModal({
                                 {it.sku} — {it.description.slice(0, 28)}
                               </option>
                             ))}
-                          </select>
+                          </Select>
                           {ex.isFreight && (
                             <Badge color="gray" size="xs">
                               Freight
@@ -1377,8 +1374,8 @@ export function UploadTicketDocModal({
             {busy
               ? "Uploading..."
               : selectedFiles.length > 1
-              ? `Upload ${selectedFiles.length} Documents`
-              : "Upload Document"}
+                ? `Upload ${selectedFiles.length} Documents`
+                : "Upload Document"}
           </Button>
         </Modal.Footer>
       </form>

@@ -1,5 +1,5 @@
 import { Fragment, ReactNode } from "react";
-import { Badge, Button, Spinner, Table } from "flowbite-react";
+import { Badge, Button, Spinner, Table, TextInput } from "flowbite-react";
 import { NewSupplierItem, SortKey } from "../types/stock";
 import { useMergedStockEntries } from "../hooks/useMergedStockEntries";
 import { safeHttpUrl } from "../lib/safeHttpUrl";
@@ -60,12 +60,14 @@ function CartActionButton({
   onClick: () => void;
 }) {
   return (
-    <button
+    <Button
       type="button"
+      size="xs"
+      color="blue"
       disabled={disabled}
       onClick={onClick}
       title={title}
-      className="inline-flex h-7 w-[106px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 text-xs font-medium text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-600 disabled:shadow-none dark:bg-blue-600 dark:hover:bg-blue-500 dark:disabled:bg-neutral-800 dark:disabled:text-neutral-400"
+      className="h-7 w-[106px] shrink-0 whitespace-nowrap [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:gap-1.5 [&>span]:px-2 [&>span]:py-0"
     >
       <svg
         aria-hidden="true"
@@ -82,7 +84,7 @@ function CartActionButton({
         />
       </svg>
       <span>{label}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -147,18 +149,12 @@ export function StockTable({
     sortRevision,
   });
 
-  const effectiveSize =
-    pageSize === "all" ? Math.max(1, entries.length) : pageSize;
+  const effectiveSize = pageSize === "all" ? Math.max(1, entries.length) : pageSize;
   const totalPages =
-    pageSize === "all"
-      ? 1
-      : Math.max(1, Math.ceil(entries.length / effectiveSize));
+    pageSize === "all" ? 1 : Math.max(1, Math.ceil(entries.length / effectiveSize));
   const safePage = Math.min(page, totalPages);
   const start = pageSize === "all" ? 0 : (safePage - 1) * effectiveSize;
-  const pageEntries =
-    pageSize === "all"
-      ? entries
-      : entries.slice(start, start + effectiveSize);
+  const pageEntries = pageSize === "all" ? entries : entries.slice(start, start + effectiveSize);
 
   const renderItemRow = (
     item: StockRowItem,
@@ -198,9 +194,7 @@ export function StockTable({
     const visibleSupplierTags = opts.hideSupplierTags ? [] : supplierTags;
     const expandedTags = opts.hideSupplierTags
       ? []
-      : supplierTags.filter((tag) =>
-          expandedSupplierItems.has(`${item.itemNo}::${tag.key}`)
-        );
+      : supplierTags.filter((tag) => expandedSupplierItems.has(`${item.itemNo}::${tag.key}`));
 
     const showNoSupplierMatchPill =
       !opts.hideSupplierTags && hasSupplierFeeds && supplierMatches.length === 0;
@@ -234,470 +228,442 @@ export function StockTable({
                   const expandKey = `${item.itemNo}::${tag.key}`;
                   const isTagExpanded = expandedSupplierItems.has(expandKey);
                   return (
-                    <button
+                    <Button
                       key={tag.key}
                       type="button"
+                      size="xs"
+                      pill
+                      color="light"
                       onClick={() => onToggleSupplierExpand(expandKey)}
-                      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${tag.className}`}
+                      className={`shrink-0 border-0 [&>span]:gap-1 [&>span]:px-2 [&>span]:py-0.5 [&>span]:text-[11px] [&>span]:font-semibold ${tag.className}`}
                       title={tag.title}
                     >
                       <span>{isTagExpanded ? "▾" : "▸"}</span>
                       <span>{tag.label}</span>
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
             )}
           </Table.Cell>
-        <Table.Cell className="min-w-[8.5rem] whitespace-nowrap text-right">
-          {isOutOfStockAtSupplier ? (
-            <div className="flex flex-col items-end">
-              <span
-                className="inline-flex items-center rounded bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300"
-                title="The supplier has none of this item left. Order one of the other options instead."
-              >
-                No stock
-              </span>
-              {orderedAlternatives.length > 0 ? (
-                orderedAlternatives.map(({ match, qty }) => (
-                  <div
-                    key={getAltOverrideKey(item.itemNo, match)}
-                    className="mt-0.5 flex h-3.5 items-center text-[10px] font-semibold leading-none text-amber-700 dark:text-amber-400"
-                    title={`Out of stock at supplier — ${qty} recommended for alternative ${match.sku}`}
-                  >
-                    Alt: {match.sku} ({qty})
-                  </div>
-                ))
-              ) : supplierTags.length > 0 ? (
-                <div
-                  aria-hidden="true"
-                  className="mt-0.5 h-3.5 select-none text-[10px] leading-none invisible"
+          <Table.Cell className="min-w-[8.5rem] whitespace-nowrap text-right">
+            {isOutOfStockAtSupplier ? (
+              <div className="flex flex-col items-end">
+                <span
+                  className="inline-flex items-center rounded bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300"
+                  title="The supplier has none of this item left. Order one of the other options instead."
                 >
-                  &nbsp;
-                </div>
-              ) : null}
-            </div>
-          ) : (
-            <div className="flex flex-col items-end">
-              <div className="inline-flex items-center gap-1">
-                <input
-                  type="number"
-                  min={0}
-                  step={1}
-                  aria-label={`Recommended quantity for ${item.itemNo}`}
-                  value={item.recommendedQty}
-                  onChange={(e) => {
-                    const parsed = parseInt(e.target.value, 10);
-                    onRecommendedQtyChange(
-                      item.itemNo,
-                      Number.isNaN(parsed) ? 0 : Math.max(0, parsed),
-                      calcQty
-                    );
-                  }}
-                  className="w-20 rounded-lg border border-gray-300 bg-gray-50 px-2 py-1 text-right text-sm font-medium text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
-                />
-                <ClearQtyButton
-                  qty={item.recommendedQty}
-                  onClear={() =>
-                    onRecommendedQtyChange(item.itemNo, 0, calcQty)
-                  }
-                  ariaLabel={`Clear recommended quantity for ${item.itemNo} to 0`}
-                />
+                  No stock
+                </span>
+                {orderedAlternatives.length > 0 ? (
+                  orderedAlternatives.map(({ match, qty }) => (
+                    <div
+                      key={getAltOverrideKey(item.itemNo, match)}
+                      className="mt-0.5 flex h-3.5 items-center text-[10px] font-semibold leading-none text-amber-700 dark:text-amber-400"
+                      title={`Out of stock at supplier — ${qty} recommended for alternative ${match.sku}`}
+                    >
+                      Alt: {match.sku} ({qty})
+                    </div>
+                  ))
+                ) : supplierTags.length > 0 ? (
+                  <div
+                    aria-hidden="true"
+                    className="mt-0.5 h-3.5 select-none text-[10px] leading-none invisible"
+                  >
+                    &nbsp;
+                  </div>
+                ) : null}
               </div>
-              <QtyDeltaBadge
-                current={item.recommendedQty}
-                calculated={calcQty}
-              />
-              {orderedAlternatives.length > 0 ? (
-                orderedAlternatives.map(({ match, qty }) => (
-                  <div
-                    key={getAltOverrideKey(item.itemNo, match)}
-                    className="mt-0.5 flex h-3.5 items-center text-[10px] font-semibold leading-none text-amber-700 dark:text-amber-400"
-                    title={`${qty} recommended for alternative ${match.sku}`}
-                  >
-                    Alt: {match.sku} ({qty})
-                  </div>
-                ))
-              ) : supplierTags.length > 0 ? (
-                <div
-                  aria-hidden="true"
-                  className="mt-0.5 h-3.5 select-none text-[10px] leading-none invisible"
-                >
-                  &nbsp;
+            ) : (
+              <div className="flex flex-col items-end">
+                <div className="inline-flex items-center gap-1">
+                  <TextInput
+                    sizing="sm"
+                    type="number"
+                    min={0}
+                    step={1}
+                    aria-label={`Recommended quantity for ${item.itemNo}`}
+                    value={item.recommendedQty}
+                    onChange={(e) => {
+                      const parsed = parseInt(e.target.value, 10);
+                      onRecommendedQtyChange(
+                        item.itemNo,
+                        Number.isNaN(parsed) ? 0 : Math.max(0, parsed),
+                        calcQty
+                      );
+                    }}
+                    className="w-20 [&_input]:px-2 [&_input]:py-1 [&_input]:text-right [&_input]:text-sm [&_input]:font-medium"
+                  />
+                  <ClearQtyButton
+                    qty={item.recommendedQty}
+                    onClear={() => onRecommendedQtyChange(item.itemNo, 0, calcQty)}
+                    ariaLabel={`Clear recommended quantity for ${item.itemNo} to 0`}
+                  />
                 </div>
-              ) : null}
-            </div>
-          )}
-        </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-right" title={opts.stockTitle}>
-          <Badge
-            color={getStockBadgeColor(stockVal)}
-            className="inline-flex"
+                <QtyDeltaBadge current={item.recommendedQty} calculated={calcQty} />
+                {orderedAlternatives.length > 0 ? (
+                  orderedAlternatives.map(({ match, qty }) => (
+                    <div
+                      key={getAltOverrideKey(item.itemNo, match)}
+                      className="mt-0.5 flex h-3.5 items-center text-[10px] font-semibold leading-none text-amber-700 dark:text-amber-400"
+                      title={`${qty} recommended for alternative ${match.sku}`}
+                    >
+                      Alt: {match.sku} ({qty})
+                    </div>
+                  ))
+                ) : supplierTags.length > 0 ? (
+                  <div
+                    aria-hidden="true"
+                    className="mt-0.5 h-3.5 select-none text-[10px] leading-none invisible"
+                  >
+                    &nbsp;
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </Table.Cell>
+          <Table.Cell className="whitespace-nowrap text-right" title={opts.stockTitle}>
+            <Badge color={getStockBadgeColor(stockVal)} className="inline-flex">
+              {formatNumber(stockVal)}
+            </Badge>
+          </Table.Cell>
+          <Table.Cell
+            className="whitespace-nowrap text-right font-semibold text-gray-900 dark:text-neutral-100"
+            title={opts.avgTitle}
           >
-            {formatNumber(stockVal)}
-          </Badge>
-        </Table.Cell>
-        <Table.Cell
-          className="whitespace-nowrap text-right font-semibold text-gray-900 dark:text-neutral-100"
-          title={opts.avgTitle}
-        >
-          {formatNumber(avgVal)}
-        </Table.Cell>
-        <Table.Cell className="whitespace-nowrap">
-          <SalesComparisonChart
-            monthlySales={opts.salesOverride?.monthlySales ?? item.monthlySales}
-            averageSales={opts.salesOverride?.averageSales ?? item.averageSales}
-            outlierIndices={
-              opts.salesOverride?.outlierIndices ?? item.outlierIndices
-            }
-            periodLabels={periodLabels}
-            tooltipTitle={opts.salesOverride?.tooltipTitle}
-          />
-        </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-sm text-gray-700 dark:text-neutral-300">
-          <SupplierAutocompleteInput
-            itemNo={item.itemNo}
-            value={item.supplier}
-            originalSupplier={item.originalSupplier}
-            options={baseSupplierOptions}
-            onChange={onSupplierChange}
-          />
-        </Table.Cell>
-        <Table.Cell className="whitespace-nowrap">
-          <Badge color="gray" className="inline-flex">
-            {item.cat}
-          </Badge>
-        </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-gray-800 dark:text-neutral-200">
-          {item.cost.toFixed(2)}
-        </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-right font-mono text-xs">
-          <span
-            className={
-              item.margin < 0
-                ? "text-red-600 dark:text-red-400 font-semibold"
-                : "text-gray-800 dark:text-neutral-200"
-            }
-          >
-            {item.margin.toFixed(2)}%
-          </span>
-        </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-xs text-gray-600 dark:text-neutral-400">
-          {item.lastPurchased || "—"}
-        </Table.Cell>
-        <Table.Cell className="whitespace-nowrap text-xs text-gray-600 dark:text-neutral-400">
-          {(() => {
-            const daysSince = getDaysSinceDate(item.lastSold);
-            const isStale = daysSince !== null && daysSince > STALE_SOLD_DAYS;
-            if (!item.lastSold) return "—";
-            if (!isStale) return item.lastSold;
-            return (
-              <span
-                className="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
-                title={`Not sold for ${daysSince} days (over ${STALE_SOLD_DAYS} days)`}
-              >
-                {item.lastSold}
-              </span>
-            );
-          })()}
-        </Table.Cell>
-        <Table.Cell className="whitespace-nowrap align-middle">
-          {onAddToCart && (
-            <div className="flex items-center justify-start">
-              {opts.groupCartItems ? (
-                <CartActionButton
-                  label="Add Group"
-                  title={
-                    (opts.groupTotalQty ?? 0) > 0
-                      ? `Add group (${opts.groupTotalQty} units) to cart`
-                      : "No items with quantity > 0 in group"
-                  }
-                  disabled={(opts.groupTotalQty ?? 0) <= 0 || cartBusy}
-                  onClick={() => {
-                    if (opts.groupCartItems && opts.groupCartItems.length > 0) {
-                      onAddToCart(opts.groupCartItems);
+            {formatNumber(avgVal)}
+          </Table.Cell>
+          <Table.Cell className="whitespace-nowrap">
+            <SalesComparisonChart
+              monthlySales={opts.salesOverride?.monthlySales ?? item.monthlySales}
+              averageSales={opts.salesOverride?.averageSales ?? item.averageSales}
+              outlierIndices={opts.salesOverride?.outlierIndices ?? item.outlierIndices}
+              periodLabels={periodLabels}
+              tooltipTitle={opts.salesOverride?.tooltipTitle}
+            />
+          </Table.Cell>
+          <Table.Cell className="whitespace-nowrap text-sm text-gray-700 dark:text-neutral-300">
+            <SupplierAutocompleteInput
+              itemNo={item.itemNo}
+              value={item.supplier}
+              originalSupplier={item.originalSupplier}
+              options={baseSupplierOptions}
+              onChange={onSupplierChange}
+            />
+          </Table.Cell>
+          <Table.Cell className="whitespace-nowrap">
+            <Badge color="gray" className="inline-flex">
+              {item.cat}
+            </Badge>
+          </Table.Cell>
+          <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-gray-800 dark:text-neutral-200">
+            {item.cost.toFixed(2)}
+          </Table.Cell>
+          <Table.Cell className="whitespace-nowrap text-right font-mono text-xs">
+            <span
+              className={
+                item.margin < 0
+                  ? "text-red-600 dark:text-red-400 font-semibold"
+                  : "text-gray-800 dark:text-neutral-200"
+              }
+            >
+              {item.margin.toFixed(2)}%
+            </span>
+          </Table.Cell>
+          <Table.Cell className="whitespace-nowrap text-xs text-gray-600 dark:text-neutral-400">
+            {item.lastPurchased || "—"}
+          </Table.Cell>
+          <Table.Cell className="whitespace-nowrap text-xs text-gray-600 dark:text-neutral-400">
+            {(() => {
+              const daysSince = getDaysSinceDate(item.lastSold);
+              const isStale = daysSince !== null && daysSince > STALE_SOLD_DAYS;
+              if (!item.lastSold) return "—";
+              if (!isStale) return item.lastSold;
+              return (
+                <span
+                  className="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
+                  title={`Not sold for ${daysSince} days (over ${STALE_SOLD_DAYS} days)`}
+                >
+                  {item.lastSold}
+                </span>
+              );
+            })()}
+          </Table.Cell>
+          <Table.Cell className="whitespace-nowrap align-middle">
+            {onAddToCart && (
+              <div className="flex items-center justify-start">
+                {opts.groupCartItems ? (
+                  <CartActionButton
+                    label="Add Group"
+                    title={
+                      (opts.groupTotalQty ?? 0) > 0
+                        ? `Add group (${opts.groupTotalQty} units) to cart`
+                        : "No items with quantity > 0 in group"
                     }
-                  }}
-                />
-              ) : (
-                <CartActionButton
-                  label="Add to Cart"
-                  title={
-                    canAddRow
-                      ? `Add ${item.recommendedQty} unit(s) to cart`
-                      : "Set quantity above 0 to add to cart"
-                  }
-                  disabled={!canAddRow || cartBusy}
-                  onClick={() => onAddToCart([buildCartItemFromStockRow(item)])}
-                />
-              )}
-            </div>
-          )}
-        </Table.Cell>
-      </Table.Row>
-      {expandedTags.map((tag) => {
-        const showAltQtyCol = tag.key === "sup-alternatives";
-        const borderParts = tag.panelBorderClass.split(" ");
-        const leftBorderClasses = borderParts.filter((c) => c.includes("border-l-")).join(" ");
-        const boxBorderClasses = borderParts.filter((c) => !c.includes("border-l-")).join(" ");
-        return (
-          <Table.Row
-            key={`${item.itemNo}-${tag.key}-panel`}
-            className={`border-l-4 ${leftBorderClasses} ${tag.panelBgClass}`}
-          >
-            <Table.Cell colSpan={HEADERS.length} className="px-4 py-2.5">
-              <div
-                className={`mb-1.5 flex items-center justify-between text-xs font-semibold ${tag.panelTitleClass}`}
-              >
-                <span>
-                  {tag.panelTitle} for {item.itemNo} ({tag.matches.length})
-                </span>
-                <span className="font-normal text-gray-600 dark:text-neutral-400">
-                  Our cost: {item.cost.toFixed(2)}
-                </span>
+                    disabled={(opts.groupTotalQty ?? 0) <= 0 || cartBusy}
+                    onClick={() => {
+                      if (opts.groupCartItems && opts.groupCartItems.length > 0) {
+                        onAddToCart(opts.groupCartItems);
+                      }
+                    }}
+                  />
+                ) : (
+                  <CartActionButton
+                    label="Add to Cart"
+                    title={
+                      canAddRow
+                        ? `Add ${item.recommendedQty} unit(s) to cart`
+                        : "Set quantity above 0 to add to cart"
+                    }
+                    disabled={!canAddRow || cartBusy}
+                    onClick={() => onAddToCart([buildCartItemFromStockRow(item)])}
+                  />
+                )}
               </div>
-              <div
-                className={`overflow-x-auto rounded border ${boxBorderClasses} bg-white dark:bg-neutral-950`}
-              >
-                <table className="w-full text-left text-xs">
-                  <thead
-                    className={`${tag.panelHeaderBgClass} text-[11px] uppercase text-gray-600 dark:text-neutral-300`}
-                  >
-                    <tr>
-                      <th className="px-2.5 py-1.5">Supplier</th>
-                      <th className="px-2.5 py-1.5">SKU</th>
-                      <th className="px-2.5 py-1.5">Description</th>
+            )}
+          </Table.Cell>
+        </Table.Row>
+        {expandedTags.map((tag) => {
+          const showAltQtyCol = tag.key === "sup-alternatives";
+          const borderParts = tag.panelBorderClass.split(" ");
+          const leftBorderClasses = borderParts.filter((c) => c.includes("border-l-")).join(" ");
+          const boxBorderClasses = borderParts.filter((c) => !c.includes("border-l-")).join(" ");
+          return (
+            <Table.Row
+              key={`${item.itemNo}-${tag.key}-panel`}
+              className={`border-l-4 ${leftBorderClasses} ${tag.panelBgClass}`}
+            >
+              <Table.Cell colSpan={HEADERS.length} className="px-4 py-2.5">
+                <div
+                  className={`mb-1.5 flex items-center justify-between text-xs font-semibold ${tag.panelTitleClass}`}
+                >
+                  <span>
+                    {tag.panelTitle} for {item.itemNo} ({tag.matches.length})
+                  </span>
+                  <span className="font-normal text-gray-600 dark:text-neutral-400">
+                    Our cost: {item.cost.toFixed(2)}
+                  </span>
+                </div>
+                <div
+                  className={`overflow-x-auto rounded border ${boxBorderClasses} bg-white dark:bg-neutral-950`}
+                >
+                  <Table className="text-xs">
+                    <Table.Head className={`${tag.panelHeaderBgClass} text-[11px]`}>
+                      <Table.HeadCell className="px-2.5 py-1.5">Supplier</Table.HeadCell>
+                      <Table.HeadCell className="px-2.5 py-1.5">SKU</Table.HeadCell>
+                      <Table.HeadCell className="px-2.5 py-1.5">Description</Table.HeadCell>
                       {showAltQtyCol && (
-                        <th className="w-36 min-w-[9rem] whitespace-nowrap px-2.5 py-1.5 text-right">
+                        <Table.HeadCell className="w-36 min-w-[9rem] whitespace-nowrap px-2.5 py-1.5 text-right">
                           Recommended Qty
-                        </th>
+                        </Table.HeadCell>
                       )}
-                      <th className="px-2.5 py-1.5 text-right">
+                      <Table.HeadCell className="px-2.5 py-1.5 text-right">
                         Supplier Stock
-                      </th>
-                      <th className="px-2.5 py-1.5 text-right">Price</th>
-                      <th className="px-2.5 py-1.5">Match</th>
+                      </Table.HeadCell>
+                      <Table.HeadCell className="px-2.5 py-1.5 text-right">Price</Table.HeadCell>
+                      <Table.HeadCell className="px-2.5 py-1.5">Match</Table.HeadCell>
                       {showAltQtyCol && onAddToCart && (
-                        <th className="px-2.5 py-1.5">Cart</th>
+                        <Table.HeadCell className="px-2.5 py-1.5">Cart</Table.HeadCell>
                       )}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-neutral-800">
-                    {tag.matches.map((m, idx) => {
-                      const diff =
-                        m.price !== null && item.cost > 0
-                          ? m.price - item.cost
-                          : null;
-                      const altKey = getAltOverrideKey(item.itemNo, m);
-                      const isAltInStock =
-                        m.stockQty !== null && m.stockQty > 0;
-                      const canOrderAlt = isAltInStock;
-                      const autoAltQty = showAltQtyCol ? getAutoAltQty(m) : 0;
-                      const altQty = showAltQtyCol ? getEffectiveAltQty(m) : 0;
-                      return (
-                        <tr
-                          key={`${m.supplierName}-${m.sku}-${idx}`}
-                          className={
-                            altQty > 0
-                              ? "bg-amber-50/50 hover:bg-amber-50 dark:bg-amber-950/25 dark:hover:bg-amber-950/40"
-                              : "hover:bg-gray-50 dark:hover:bg-neutral-900"
-                          }
-                        >
-                          <td className="whitespace-nowrap px-2.5 py-1.5 font-medium text-gray-900 dark:text-neutral-100">
-                            {m.supplierName}
-                            {m.isPrimarySupplier && (
-                              <span className="ml-1 text-[10px] text-blue-600 dark:text-blue-400">
-                                (Primary)
-                              </span>
-                            )}
-                          </td>
-                          <td className="whitespace-nowrap px-2.5 py-1.5 font-mono text-gray-800 dark:text-neutral-200">
-                            {m.sku}
-                          </td>
-                          <td className="px-2.5 py-1.5 text-gray-800 dark:text-neutral-200">
-                            {(() => {
-                              const safeMatchUrl = safeHttpUrl(m.url);
-                              return safeMatchUrl ? (
-                                <a
-                                  href={safeMatchUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-blue-600 hover:underline dark:text-blue-400"
-                                >
-                                  {m.description}
-                                </a>
-                              ) : (
-                                m.description
-                              );
-                            })()}
-                            {m.eta && (
-                              <span className="ml-2 text-[11px] text-gray-500 dark:text-neutral-400">
-                                ETA: {m.eta}
-                              </span>
-                            )}
-                          </td>
-                          {showAltQtyCol && (
-                            <td className="w-36 min-w-[9rem] whitespace-nowrap px-2.5 py-1.5 text-right">
-                              {canOrderAlt ? (
-                                <div className="flex flex-col items-end">
-                                  <div className="inline-flex items-center gap-1">
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      step={1}
-                                      aria-label={`Recommended quantity for alternative ${m.sku}`}
-                                      value={altQty}
-                                      onChange={(e) => {
-                                        const parsed = parseInt(
-                                          e.target.value,
-                                          10
-                                        );
-                                        onAltRecommendedQtyChange(
-                                          altKey,
-                                          Number.isNaN(parsed)
-                                            ? 0
-                                            : Math.max(0, parsed),
-                                          autoAltQty
-                                        );
-                                      }}
-                                      className={`w-16 rounded border px-1.5 py-0.5 text-right text-xs font-medium focus:outline-none focus:ring-1 ${
-                                        altQty > 0
-                                          ? "border-amber-400 bg-amber-50 text-amber-900 focus:border-amber-500 focus:ring-amber-500 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200"
-                                          : "border-gray-300 bg-gray-50 text-gray-800 focus:border-blue-500 focus:ring-blue-500 dark:border-neutral-800 dark:bg-black dark:text-neutral-200"
-                                      }`}
-                                    />
-                                    <ClearQtyButton
-                                      qty={altQty}
-                                      size="sm"
-                                      onClear={() =>
-                                        onAltRecommendedQtyChange(
-                                          altKey,
-                                          0,
-                                          autoAltQty
-                                        )
-                                      }
-                                      ariaLabel={`Clear recommended quantity for alternative ${m.sku} to 0`}
-                                    />
-                                  </div>
-                                  <div className="flex min-w-[7.5rem] justify-end">
-                                    <QtyDeltaBadge
-                                      current={altQty}
-                                      calculated={autoAltQty}
-                                    />
-                                  </div>
-                                </div>
-                              ) : (
-                                <span
-                                  className="text-xs text-gray-600 dark:text-neutral-400"
-                                  title="No stock available at supplier"
-                                >
-                                  —
+                    </Table.Head>
+                    <Table.Body className="divide-y divide-gray-100 dark:divide-neutral-800">
+                      {tag.matches.map((m, idx) => {
+                        const diff = m.price !== null && item.cost > 0 ? m.price - item.cost : null;
+                        const altKey = getAltOverrideKey(item.itemNo, m);
+                        const isAltInStock = m.stockQty !== null && m.stockQty > 0;
+                        const canOrderAlt = isAltInStock;
+                        const autoAltQty = showAltQtyCol ? getAutoAltQty(m) : 0;
+                        const altQty = showAltQtyCol ? getEffectiveAltQty(m) : 0;
+                        return (
+                          <Table.Row
+                            key={`${m.supplierName}-${m.sku}-${idx}`}
+                            className={
+                              altQty > 0
+                                ? "bg-amber-50/50 hover:bg-amber-50 dark:bg-amber-950/25 dark:hover:bg-amber-950/40"
+                                : "hover:bg-gray-50 dark:hover:bg-neutral-900"
+                            }
+                          >
+                            <Table.Cell className="whitespace-nowrap px-2.5 py-1.5 font-medium text-gray-900 dark:text-neutral-100">
+                              {m.supplierName}
+                              {m.isPrimarySupplier && (
+                                <span className="ml-1 text-[10px] text-blue-600 dark:text-blue-400">
+                                  (Primary)
                                 </span>
                               )}
-                            </td>
-                          )}
-                          <td
-                            className="whitespace-nowrap px-2.5 py-1.5 text-right"
-                            title={m.stockBreakdown ?? undefined}
-                          >
-                            {m.stockQty === null ? (
-                              <Badge color="gray" className="inline-flex">
-                                N/A
-                              </Badge>
-                            ) : (
-                              <Badge
-                                color={getStockBadgeColor(m.stockQty)}
-                                className="inline-flex"
-                              >
-                                {m.stockQty}
-                              </Badge>
-                            )}
-                            {m.stockBreakdown && (
-                              <div className="mt-0.5 text-[10px] text-gray-500 dark:text-neutral-400">
-                                {m.stockBreakdown}
-                              </div>
-                            )}
-                          </td>
-                          <td className="whitespace-nowrap px-2.5 py-1.5 text-right font-mono">
-                            {m.price === null ? (
-                              <span className="text-gray-600 dark:text-neutral-400">—</span>
-                            ) : (
-                              <div>
-                                <span className="text-gray-900 dark:text-neutral-100">
-                                  {m.price.toFixed(2)}
-                                </span>
-                                {diff !== null && Math.abs(diff) >= 0.01 && (
-                                  <span
-                                    className={`ml-1 text-[10px] font-semibold ${
-                                      diff < 0
-                                        ? "text-emerald-700 dark:text-emerald-400"
-                                        : "text-amber-700 dark:text-amber-400"
-                                    }`}
+                            </Table.Cell>
+                            <Table.Cell className="whitespace-nowrap px-2.5 py-1.5 font-mono text-gray-800 dark:text-neutral-200">
+                              {m.sku}
+                            </Table.Cell>
+                            <Table.Cell className="px-2.5 py-1.5 text-gray-800 dark:text-neutral-200">
+                              {(() => {
+                                const safeMatchUrl = safeHttpUrl(m.url);
+                                return safeMatchUrl ? (
+                                  <a
+                                    href={safeMatchUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-blue-600 hover:underline dark:text-blue-400"
                                   >
-                                    ({diff < 0 ? "" : "+"}
-                                    {diff.toFixed(2)})
+                                    {m.description}
+                                  </a>
+                                ) : (
+                                  m.description
+                                );
+                              })()}
+                              {m.eta && (
+                                <span className="ml-2 text-[11px] text-gray-500 dark:text-neutral-400">
+                                  ETA: {m.eta}
+                                </span>
+                              )}
+                            </Table.Cell>
+                            {showAltQtyCol && (
+                              <Table.Cell className="w-36 min-w-[9rem] whitespace-nowrap px-2.5 py-1.5 text-right">
+                                {canOrderAlt ? (
+                                  <div className="flex flex-col items-end">
+                                    <div className="inline-flex items-center gap-1">
+                                      <TextInput
+                                        sizing="sm"
+                                        color={altQty > 0 ? "warning" : "gray"}
+                                        type="number"
+                                        min={0}
+                                        step={1}
+                                        aria-label={`Recommended quantity for alternative ${m.sku}`}
+                                        value={altQty}
+                                        onChange={(e) => {
+                                          const parsed = parseInt(e.target.value, 10);
+                                          onAltRecommendedQtyChange(
+                                            altKey,
+                                            Number.isNaN(parsed) ? 0 : Math.max(0, parsed),
+                                            autoAltQty
+                                          );
+                                        }}
+                                        className="w-16 [&_input]:px-1.5 [&_input]:py-0.5 [&_input]:text-right [&_input]:text-xs [&_input]:font-medium"
+                                      />
+                                      <ClearQtyButton
+                                        qty={altQty}
+                                        size="sm"
+                                        onClear={() =>
+                                          onAltRecommendedQtyChange(altKey, 0, autoAltQty)
+                                        }
+                                        ariaLabel={`Clear recommended quantity for alternative ${m.sku} to 0`}
+                                      />
+                                    </div>
+                                    <div className="flex min-w-[7.5rem] justify-end">
+                                      <QtyDeltaBadge current={altQty} calculated={autoAltQty} />
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <span
+                                    className="text-xs text-gray-600 dark:text-neutral-400"
+                                    title="No stock available at supplier"
+                                  >
+                                    —
                                   </span>
                                 )}
-                              </div>
+                              </Table.Cell>
                             )}
-                          </td>
-                          <td className="whitespace-nowrap px-2.5 py-1.5">
-                            <Badge
-                              color={
-                                m.matchType === "exact"
-                                  ? "info"
-                                  : m.matchType === "fuzzy"
-                                  ? "purple"
-                                  : "teal"
-                              }
-                              size="xs"
-                              className="inline-flex"
-                              title={
-                                m.matchType === "exact"
-                                  ? "Exact SKU or vendor code match in supplier XML"
-                                  : m.matchType === "fuzzy"
-                                  ? `Close description match (${m.matchScore}%) in supplier XML`
-                                  : "Cross-brand or substitute match in supplier XML"
-                              }
+                            <Table.Cell
+                              className="whitespace-nowrap px-2.5 py-1.5 text-right"
+                              title={m.stockBreakdown ?? undefined}
                             >
-                              {m.matchType === "exact"
-                                ? "Exact"
-                                : m.matchType === "fuzzy"
-                                ? `Fuzzy ${m.matchScore}%`
-                                : "Alternative"}
-                            </Badge>
-                          </td>
-                          {showAltQtyCol && onAddToCart && (
-                            <td className="whitespace-nowrap px-2.5 py-1.5 align-middle">
-                              <div className="flex items-center justify-start">
-                                <CartActionButton
-                                  label="Add to Cart"
-                                  title={
-                                    canOrderAlt && altQty > 0
-                                      ? `Add ${altQty} unit(s) of ${m.sku} to cart`
-                                      : "Set quantity above 0 to add to cart"
-                                  }
-                                  disabled={!canOrderAlt || altQty <= 0 || cartBusy}
-                                  onClick={() =>
-                                    onAddToCart([
-                                      buildCartItemFromAltMatch(item, m, altQty, autoAltQty),
-                                    ])
-                                  }
-                                />
-                              </div>
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </Table.Cell>
-          </Table.Row>
-        );
-      })}
-    </Fragment>
+                              {m.stockQty === null ? (
+                                <Badge color="gray" className="inline-flex">
+                                  N/A
+                                </Badge>
+                              ) : (
+                                <Badge
+                                  color={getStockBadgeColor(m.stockQty)}
+                                  className="inline-flex"
+                                >
+                                  {m.stockQty}
+                                </Badge>
+                              )}
+                              {m.stockBreakdown && (
+                                <div className="mt-0.5 text-[10px] text-gray-500 dark:text-neutral-400">
+                                  {m.stockBreakdown}
+                                </div>
+                              )}
+                            </Table.Cell>
+                            <Table.Cell className="whitespace-nowrap px-2.5 py-1.5 text-right font-mono">
+                              {m.price === null ? (
+                                <span className="text-gray-600 dark:text-neutral-400">—</span>
+                              ) : (
+                                <div>
+                                  <span className="text-gray-900 dark:text-neutral-100">
+                                    {m.price.toFixed(2)}
+                                  </span>
+                                  {diff !== null && Math.abs(diff) >= 0.01 && (
+                                    <span
+                                      className={`ml-1 text-[10px] font-semibold ${
+                                        diff < 0
+                                          ? "text-emerald-700 dark:text-emerald-400"
+                                          : "text-amber-700 dark:text-amber-400"
+                                      }`}
+                                    >
+                                      ({diff < 0 ? "" : "+"}
+                                      {diff.toFixed(2)})
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </Table.Cell>
+                            <Table.Cell className="whitespace-nowrap px-2.5 py-1.5">
+                              <Badge
+                                color={
+                                  m.matchType === "exact"
+                                    ? "info"
+                                    : m.matchType === "fuzzy"
+                                      ? "purple"
+                                      : "teal"
+                                }
+                                size="xs"
+                                className="inline-flex"
+                                title={
+                                  m.matchType === "exact"
+                                    ? "Exact SKU or vendor code match in supplier XML"
+                                    : m.matchType === "fuzzy"
+                                      ? `Close description match (${m.matchScore}%) in supplier XML`
+                                      : "Cross-brand or substitute match in supplier XML"
+                                }
+                              >
+                                {m.matchType === "exact"
+                                  ? "Exact"
+                                  : m.matchType === "fuzzy"
+                                    ? `Fuzzy ${m.matchScore}%`
+                                    : "Alternative"}
+                              </Badge>
+                            </Table.Cell>
+                            {showAltQtyCol && onAddToCart && (
+                              <Table.Cell className="whitespace-nowrap px-2.5 py-1.5 align-middle">
+                                <div className="flex items-center justify-start">
+                                  <CartActionButton
+                                    label="Add to Cart"
+                                    title={
+                                      canOrderAlt && altQty > 0
+                                        ? `Add ${altQty} unit(s) of ${m.sku} to cart`
+                                        : "Set quantity above 0 to add to cart"
+                                    }
+                                    disabled={!canOrderAlt || altQty <= 0 || cartBusy}
+                                    onClick={() =>
+                                      onAddToCart([
+                                        buildCartItemFromAltMatch(item, m, altQty, autoAltQty),
+                                      ])
+                                    }
+                                  />
+                                </div>
+                              </Table.Cell>
+                            )}
+                          </Table.Row>
+                        );
+                      })}
+                    </Table.Body>
+                  </Table>
+                </div>
+              </Table.Cell>
+            </Table.Row>
+          );
+        })}
+      </Fragment>
     );
   };
 
@@ -753,7 +719,8 @@ export function StockTable({
         <Table.Cell className="min-w-[8.5rem] whitespace-nowrap text-right">
           <div className="flex flex-col items-end">
             <div className="inline-flex items-center gap-1">
-              <input
+              <TextInput
+                sizing="sm"
                 type="number"
                 min={0}
                 step={1}
@@ -761,12 +728,9 @@ export function StockTable({
                 value={qty}
                 onChange={(e) => {
                   const parsed = parseInt(e.target.value, 10);
-                  onNewItemQtyChange?.(
-                    newItemKey,
-                    Number.isNaN(parsed) ? 0 : Math.max(0, parsed)
-                  );
+                  onNewItemQtyChange?.(newItemKey, Number.isNaN(parsed) ? 0 : Math.max(0, parsed));
                 }}
-                className="w-20 rounded-lg border border-gray-300 bg-gray-50 px-2 py-1 text-right text-sm font-medium text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100"
+                className="w-20 [&_input]:px-2 [&_input]:py-1 [&_input]:text-right [&_input]:text-sm [&_input]:font-medium"
               />
               <ClearQtyButton
                 qty={qty}
@@ -785,10 +749,7 @@ export function StockTable({
               N/A
             </Badge>
           ) : (
-            <Badge
-              color={getStockBadgeColor(item.stockQty)}
-              className="inline-flex"
-            >
+            <Badge color={getStockBadgeColor(item.stockQty)} className="inline-flex">
               Sup: {formatNumber(item.stockQty)}
             </Badge>
           )}
@@ -843,9 +804,7 @@ export function StockTable({
                     : "Set quantity above 0 to add to cart"
                 }
                 disabled={qty <= 0 || cartBusy}
-                onClick={() =>
-                  onAddToCart([buildCartItemFromNewSupplierItem(item, qty)])
-                }
+                onClick={() => onAddToCart([buildCartItemFromNewSupplierItem(item, qty)])}
               />
             </div>
           )}
@@ -909,29 +868,32 @@ export function StockTable({
                     }`}
                   >
                     {col.key ? (
-                      <button
+                      <Button
                         type="button"
+                        size="xs"
+                        color="light"
                         onClick={() => onSort(col.key as SortKey)}
-                        className="inline-flex items-center gap-1 rounded px-1 py-0.5 uppercase hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:hover:bg-neutral-900"
+                        className="border-0 bg-transparent hover:bg-gray-100 dark:bg-transparent dark:hover:bg-neutral-900 [&>span]:gap-1 [&>span]:px-1 [&>span]:py-0.5 [&>span]:text-xs [&>span]:font-bold [&>span]:uppercase"
                       >
                         <span>{col.label}</span>
                         {col.key === sortKey && (
-                          <span
-                            aria-hidden="true"
-                            className="text-blue-600 dark:text-blue-400"
-                          >
+                          <span aria-hidden="true" className="text-blue-600 dark:text-blue-400">
                             {sortDir === "asc" ? "▲" : "▼"}
                           </span>
                         )}
-                      </button>
+                      </Button>
                     ) : (
                       <span>{col.label}</span>
                     )}
                     {col.key === "description" && groupCount > 0 && (
-                      <button
+                      <Button
                         type="button"
+                        size="xs"
+                        pill
+                        color="blue"
+                        outline
                         onClick={onToggleExpandAll}
-                        className="ml-1.5 inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold normal-case text-blue-800 hover:bg-blue-200 dark:bg-blue-950/80 dark:text-blue-300 dark:hover:bg-blue-900/80"
+                        className="ml-1.5 [&>span]:px-2 [&>span]:py-0.5 [&>span]:text-[10px] [&>span]:font-semibold [&>span]:normal-case"
                         title={
                           allGroupsExpanded
                             ? "Collapse all expanded catalog variant groups and supplier lists"
@@ -939,13 +901,14 @@ export function StockTable({
                         }
                       >
                         {allGroupsExpanded ? "Collapse all" : `Expand all (${groupCount})`}
-                      </button>
+                      </Button>
                     )}
                     {col.key === "inStock" && (
                       <InStockFilterPopover
                         idPrefix="table-instock"
                         checked={inStockAtSupplierOnly}
                         onChange={onInStockAtSupplierOnlyChange}
+                        portal
                       />
                     )}
                     {col.key === "supplier" && (
@@ -957,6 +920,7 @@ export function StockTable({
                         onChange={onSelectedSuppliersChange}
                         searchPlaceholder="Search suppliers..."
                         emptyText="No matching suppliers"
+                        portal
                       />
                     )}
                     {col.key === "cat" && (
@@ -968,6 +932,7 @@ export function StockTable({
                         onChange={onSelectedCategoriesChange}
                         searchPlaceholder="Search categories..."
                         emptyText="No matching categories"
+                        portal
                       />
                     )}
                   </div>
@@ -978,7 +943,10 @@ export function StockTable({
           <Table.Body className="divide-y dark:divide-neutral-800">
             {pageEntries.length === 0 ? (
               <Table.Row>
-                <Table.Cell colSpan={HEADERS.length} className="py-8 text-center text-gray-500 dark:text-neutral-400">
+                <Table.Cell
+                  colSpan={HEADERS.length}
+                  className="py-8 text-center text-gray-500 dark:text-neutral-400"
+                >
                   {searchingNewItems
                     ? "Searching supplier XML feeds..."
                     : "No stock items match the current filters."}
@@ -1013,10 +981,7 @@ export function StockTable({
                     );
                   }
                 }
-                const groupTotalQty = groupCartItems.reduce(
-                  (acc, g) => acc + g.orderedQty,
-                  0
-                );
+                const groupTotalQty = groupCartItems.reduce((acc, g) => acc + g.orderedQty, 0);
 
                 if (!isExpanded) {
                   const groupSeries = computeGroupSalesSeries(entry.members);
@@ -1039,15 +1004,19 @@ export function StockTable({
                       tooltipTitle: "Group Monthly Sales vs. Group Avg",
                     },
                     descAdornment: (
-                      <button
+                      <Button
                         type="button"
+                        size="xs"
+                        pill
+                        color="blue"
+                        outline
                         onClick={() => onToggleGroupExpand(entry.groupId)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800 hover:bg-blue-200 dark:bg-blue-950/80 dark:text-blue-300 dark:hover:bg-blue-900/80"
+                        className="shrink-0 [&>span]:gap-1 [&>span]:px-2 [&>span]:py-0.5 [&>span]:text-[11px] [&>span]:font-semibold"
                         title={`Your catalog items grouped together (e.g. colors/finishes). Click to see all ${entry.members.length} variants.`}
                       >
                         <span>▸</span>
                         <span>{entry.members.length} catalog variants</span>
-                      </button>
+                      </Button>
                     ),
                   });
                 }
@@ -1056,17 +1025,24 @@ export function StockTable({
                 return (
                   <Fragment key={entry.groupId}>
                     <Table.Row className="bg-blue-50/80 hover:bg-blue-50 dark:bg-blue-950/35 dark:hover:bg-blue-950/50">
-                      <Table.Cell colSpan={2} className="py-2 text-xs font-semibold text-blue-900 dark:text-blue-200">
+                      <Table.Cell
+                        colSpan={2}
+                        className="py-2 text-xs font-semibold text-blue-900 dark:text-blue-200"
+                      >
                         <div className="flex items-center gap-2">
-                          <button
+                          <Button
                             type="button"
+                            size="xs"
+                            pill
+                            color="blue"
+                            outline
                             onClick={() => onToggleGroupExpand(entry.groupId)}
-                            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-200/80 px-2 py-0.5 text-[11px] font-semibold text-blue-900 hover:bg-blue-300/80 dark:bg-blue-900/70 dark:text-blue-200 dark:hover:bg-blue-800/80"
+                            className="shrink-0 [&>span]:gap-1 [&>span]:px-2 [&>span]:py-0.5 [&>span]:text-[11px] [&>span]:font-semibold"
                             title="Click to hide the catalog variants in this group"
                           >
                             <span>▾</span>
                             <span>Catalog variants ({entry.members.length})</span>
-                          </button>
+                          </Button>
                           <span className="max-w-md truncate" title={entry.label}>
                             {entry.label}
                           </span>
@@ -1083,18 +1059,19 @@ export function StockTable({
                         </div>
                       </Table.Cell>
                       <Table.Cell className="py-2 text-right">
-                        <Badge
-                          color={getStockBadgeColor(entry.totalStock)}
-                          className="inline-flex"
-                        >
+                        <Badge color={getStockBadgeColor(entry.totalStock)} className="inline-flex">
                           {formatNumber(entry.totalStock)}
                         </Badge>
                       </Table.Cell>
                       <Table.Cell className="py-2 text-right font-semibold text-gray-900 dark:text-neutral-100">
                         {formatNumber(entry.totalAvg)}
                       </Table.Cell>
-                      <Table.Cell colSpan={7} className="py-2 text-xs text-blue-700 dark:text-blue-300">
-                        Catalog group totals (recommended quantity assigned to highest-selling variant)
+                      <Table.Cell
+                        colSpan={7}
+                        className="py-2 text-xs text-blue-700 dark:text-blue-300"
+                      >
+                        Catalog group totals (recommended quantity assigned to highest-selling
+                        variant)
                       </Table.Cell>
                       <Table.Cell className="whitespace-nowrap py-2 align-middle">
                         {onAddToCart && (

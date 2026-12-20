@@ -125,11 +125,7 @@ describe("WCAG AA accessibility across lightbox, table headers, popovers, combob
           searchPlaceholder="Search..."
           emptyText="None"
         />
-        <InStockFilterPopover
-          idPrefix="instock"
-          checked={false}
-          onChange={vi.fn()}
-        />
+        <InStockFilterPopover idPrefix="instock" checked={false} onChange={vi.fn()} />
       </div>
     );
 
@@ -207,11 +203,7 @@ describe("WCAG AA accessibility across lightbox, table headers, popovers, combob
           onToggleTheme={vi.fn()}
           sseStatus="reconnecting"
         />
-        <UndoToast
-          message="Added ITEM-1 to cart"
-          onUndo={vi.fn()}
-          onDismiss={vi.fn()}
-        />
+        <UndoToast message="Added ITEM-1 to cart" onUndo={vi.fn()} onDismiss={vi.fn()} />
       </MemoryRouter>
     );
 

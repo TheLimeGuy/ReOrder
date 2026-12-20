@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import io
-import sys
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.description_matcher import (
     CatalogMatchContext,
@@ -718,10 +715,7 @@ def test_xml_image_url_extraction_and_validation() -> None:
       </Product>
     </ProductCatalog>"""
     _, asb_items = parse_xml_feed(io.BytesIO(asbis_xml), "itemList.xml")
-    assert (
-        asb_items[0]["imageUrl"]
-        == "https://content.it4profit.com/pimg/s/resize/900x900x900x900/asb1.jpg"
-    )
+    assert asb_items[0]["imageUrl"] == "https://content.it4profit.com/pimg/s/resize/900x900x900x900/asb1.jpg"
 
     rct_xml = b"""<CollectionOfProductDto>
       <Value>
@@ -980,22 +974,20 @@ def test_search_unmatched_supplier_items_excludes_catalog_and_keeps_alternatives
     assert res_usbc["items"][0]["eta"] == "2026-12-18"
 
     # Search by vendorCode and supplier filter
-    res_bag = search_unmatched_supplier_items(
-        "PORT-160519", supplier_items, ctx, allowed_supplier_keys={"pinnacle"}
-    )
+    res_bag = search_unmatched_supplier_items("PORT-160519", supplier_items, ctx, allowed_supplier_keys={"pinnacle"})
     assert len(res_bag["items"]) == 1
     assert res_bag["items"][0]["sku"] == "160519"
-    assert search_unmatched_supplier_items(
-        "PORT-160519", supplier_items, ctx, allowed_supplier_keys={"syntech"}
-    )["items"] == []
+    assert (
+        search_unmatched_supplier_items("PORT-160519", supplier_items, ctx, allowed_supplier_keys={"syntech"})["items"]
+        == []
+    )
 
 
 def test_xml_search_endpoint_returns_unmatched_items(monkeypatch, tmp_path: Path) -> None:
-    from fastapi.testclient import TestClient
     from app import main as main_module
-    from tests.auth_helpers import make_authenticated_client
     from app.session_store import session_store
     from app.xml_feeds import LoadedXmlFeed, xml_registry
+    from tests.auth_helpers import make_authenticated_client
 
     stock_csv = (
         '"ITEMNO","DESCRIPTION","CAT","PERIOD 1","PERIOD 2","MARGIN","IN STOCK","COST","SUPPLIER"\n'
@@ -1074,11 +1066,10 @@ def test_xml_search_endpoint_returns_unmatched_items(monkeypatch, tmp_path: Path
 
 
 def test_xml_search_sort_by_cost_asc_and_desc(monkeypatch, tmp_path: Path) -> None:
-    from fastapi.testclient import TestClient
     from app import main as main_module
-    from tests.auth_helpers import make_authenticated_client
     from app.session_store import session_store
     from app.xml_feeds import LoadedXmlFeed, xml_registry
+    from tests.auth_helpers import make_authenticated_client
 
     stock_csv = (
         '"ITEMNO","DESCRIPTION","CAT","PERIOD 1","PERIOD 2","MARGIN","IN STOCK","COST","SUPPLIER"\n'
@@ -1290,26 +1281,21 @@ def test_search_unmatched_supplier_items_in_stock_only() -> None:
         },
     ]
 
-    all_res = search_unmatched_supplier_items(
-        "Ubiquiti Switch", supplier_items, ctx, in_stock_only=False
-    )
+    all_res = search_unmatched_supplier_items("Ubiquiti Switch", supplier_items, ctx, in_stock_only=False)
     assert [it["sku"] for it in all_res["items"]] == ["STK-POS", "STK-NONE", "STK-ZERO"]
     assert all_res["totalMatches"] == 3
 
-    in_stock_res = search_unmatched_supplier_items(
-        "Ubiquiti Switch", supplier_items, ctx, in_stock_only=True, limit=1
-    )
+    in_stock_res = search_unmatched_supplier_items("Ubiquiti Switch", supplier_items, ctx, in_stock_only=True, limit=1)
     assert [it["sku"] for it in in_stock_res["items"]] == ["STK-POS"]
     assert in_stock_res["totalMatches"] == 1
     assert in_stock_res["truncated"] is False
 
 
 def test_xml_search_endpoint_in_stock_only(monkeypatch, tmp_path: Path) -> None:
-    from fastapi.testclient import TestClient
     from app import main as main_module
-    from tests.auth_helpers import make_authenticated_client
     from app.session_store import session_store
     from app.xml_feeds import LoadedXmlFeed, xml_registry
+    from tests.auth_helpers import make_authenticated_client
 
     stock_csv = (
         '"ITEMNO","DESCRIPTION","CAT","PERIOD 1","PERIOD 2","MARGIN","IN STOCK","COST","SUPPLIER"\n'

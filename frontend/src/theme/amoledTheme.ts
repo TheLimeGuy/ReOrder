@@ -1,8 +1,9 @@
 import type { CustomFlowbiteTheme } from "flowbite-react";
 
 /**
- * Flowbite theme overrides for true AMOLED black (#000000) and near-black
- * elevated surfaces in dark mode, replacing default slate/gray-800 backgrounds.
+ * Centralized Flowbite React theme overrides for Light mode and true AMOLED
+ * black (#000000) / near-black elevated surfaces in dark mode, replacing
+ * default slate/gray-800 backgrounds and scattered ad-hoc component overrides.
  */
 export const amoledTheme: CustomFlowbiteTheme = {
   card: {
@@ -30,8 +31,7 @@ export const amoledTheme: CustomFlowbiteTheme = {
     row: {
       base: "group/row",
       hovered: "hover:bg-gray-50 dark:hover:bg-neutral-950",
-      striped:
-        "odd:bg-white even:bg-gray-50 odd:dark:bg-black even:dark:bg-neutral-950",
+      striped: "odd:bg-white even:bg-gray-50 odd:dark:bg-black even:dark:bg-neutral-950",
     },
   },
   modal: {
@@ -60,8 +60,15 @@ export const amoledTheme: CustomFlowbiteTheme = {
       input: {
         colors: {
           gray: "border-gray-300 bg-gray-50 text-gray-900 focus:border-cyan-500 focus:ring-cyan-500 dark:border-neutral-800 dark:bg-black dark:text-neutral-100 dark:placeholder-neutral-500 dark:focus:border-blue-500 dark:focus:ring-blue-500",
+          warning:
+            "border-amber-400 bg-amber-50 text-amber-900 placeholder-amber-700 focus:border-amber-500 focus:ring-amber-500 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200 dark:placeholder-amber-400 dark:focus:border-amber-500 dark:focus:ring-amber-500",
         },
       },
+    },
+  },
+  textarea: {
+    colors: {
+      gray: "border-gray-300 bg-gray-50 text-gray-900 focus:border-cyan-500 focus:ring-cyan-500 dark:border-neutral-800 dark:bg-black dark:text-neutral-100 dark:placeholder-neutral-500 dark:focus:border-blue-500 dark:focus:ring-blue-500",
     },
   },
   select: {
@@ -81,6 +88,80 @@ export const amoledTheme: CustomFlowbiteTheme = {
         },
       },
     },
+  },
+  checkbox: {
+    root: {
+      base: "h-4 w-4 rounded border border-gray-300 bg-gray-100 focus:ring-2 dark:border-neutral-700 dark:bg-neutral-900",
+      color: {
+        default:
+          "text-blue-600 focus:ring-blue-500 dark:ring-offset-neutral-950 dark:focus:ring-blue-600",
+      },
+    },
+  },
+  radio: {
+    root: {
+      base: "h-4 w-4 border border-gray-300 text-blue-600 focus:ring-2 focus:ring-blue-500 dark:border-neutral-700 dark:bg-neutral-900 dark:focus:bg-blue-600 dark:focus:ring-blue-600",
+    },
+  },
+  toggleSwitch: {
+    root: {
+      label: "ml-3 mt-0.5 text-start text-sm font-medium text-gray-900 dark:text-neutral-200",
+    },
+    toggle: {
+      base: "relative rounded-full border after:absolute after:rounded-full after:bg-white after:transition-all group-focus:ring-4 group-focus:ring-cyan-500/25",
+      checked: {
+        off: "border-gray-200 bg-gray-200 dark:border-neutral-700 dark:bg-neutral-800",
+      },
+    },
+  },
+  toast: {
+    root: {
+      base: "flex w-full max-w-xs items-center rounded-lg border border-gray-200 bg-white p-3 text-gray-700 shadow dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200",
+    },
+    toggle: {
+      base: "-m-1.5 ml-auto inline-flex h-8 w-8 rounded-lg bg-white p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-900 focus:ring-2 focus:ring-gray-300 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white",
+    },
+  },
+  popover: {
+    base: "z-50 inline-block w-72 max-w-[100vw] rounded-lg border border-gray-200 bg-white text-left text-sm font-normal normal-case text-gray-700 shadow-xl outline-none dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200",
+    content: "z-10 overflow-hidden rounded-[7px] p-3",
+    arrow: {
+      base: "h-2 w-2 z-0 rotate-45 mix-blend-lighten bg-white border border-gray-200 dark:border-neutral-800 dark:bg-neutral-950 dark:mix-blend-color",
+      placement: "-4px",
+    },
+  },
+  tooltip: {
+    target: "w-fit",
+    base: "absolute z-50 inline-block rounded-lg px-3 py-2 text-xs font-medium shadow-sm",
+    style: {
+      dark: "bg-gray-900 text-white dark:border dark:border-neutral-700 dark:bg-neutral-900",
+      light: "border border-gray-200 bg-white text-gray-900",
+      auto: "border border-gray-200 bg-white text-gray-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100",
+    },
+    arrow: {
+      base: "absolute z-10 h-2 w-2 rotate-45",
+      style: {
+        dark: "bg-gray-900 dark:bg-neutral-900",
+        light: "bg-white",
+        auto: "bg-white dark:bg-neutral-900",
+      },
+      placement: "-4px",
+    },
+  },
+  alert: {
+    base: "flex flex-col gap-2 rounded-lg p-4 text-sm",
+    color: {
+      info: "border border-cyan-200 bg-cyan-50 text-cyan-800 dark:border-cyan-900/70 dark:bg-cyan-950/40 dark:text-cyan-200",
+      failure:
+        "border border-red-200 bg-red-50 text-red-800 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200",
+      warning:
+        "border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-200",
+      success:
+        "border border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-200",
+    },
+  },
+  progress: {
+    base: "w-full overflow-hidden rounded-full bg-gray-200 dark:bg-neutral-800",
   },
   button: {
     color: {
@@ -113,8 +194,7 @@ export const amoledTheme: CustomFlowbiteTheme = {
   tabs: {
     tablist: {
       variant: {
-        underline:
-          "-mb-px flex-wrap border-b border-gray-200 dark:border-neutral-800",
+        underline: "-mb-px flex-wrap border-b border-gray-200 dark:border-neutral-800",
       },
     },
   },

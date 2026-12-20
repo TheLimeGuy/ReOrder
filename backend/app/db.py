@@ -60,9 +60,7 @@ def configure_database(database_url: str, documents_dir: Path | None = None) -> 
     global engine, SessionLocal, DOCUMENTS_DIR, FEEDS_DIR, STOCK_IMPORT_DEFAULTS_PATH, _initialized
     engine.dispose()
     engine = _build_engine(database_url)
-    SessionLocal = sessionmaker(
-        bind=engine, autoflush=False, autocommit=False, expire_on_commit=False
-    )
+    SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
     if documents_dir is not None:
         DOCUMENTS_DIR = documents_dir
         FEEDS_DIR = documents_dir.parent / "feeds"
@@ -92,9 +90,7 @@ def init_db() -> None:
             cols = {c["name"] for c in inspector.get_columns(tbl)}
             if "is_new_item" not in cols:
                 with engine.begin() as conn:
-                    conn.execute(
-                        text(f"ALTER TABLE {tbl} ADD COLUMN is_new_item BOOLEAN NOT NULL DEFAULT FALSE")
-                    )
+                    conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN is_new_item BOOLEAN NOT NULL DEFAULT FALSE"))
     if inspector.has_table("order_ticket_items"):
         cols = {c["name"] for c in inspector.get_columns("order_ticket_items")}
         for col_name, col_def in (
@@ -104,9 +100,7 @@ def init_db() -> None:
         ):
             if col_name not in cols:
                 with engine.begin() as conn:
-                    conn.execute(
-                        text(f"ALTER TABLE order_ticket_items ADD COLUMN {col_name} {col_def}")
-                    )
+                    conn.execute(text(f"ALTER TABLE order_ticket_items ADD COLUMN {col_name} {col_def}"))
     if inspector.has_table("ticket_documents"):
         cols = {c["name"] for c in inspector.get_columns("ticket_documents")}
         for col_name, col_def in (
@@ -115,9 +109,7 @@ def init_db() -> None:
         ):
             if col_name not in cols:
                 with engine.begin() as conn:
-                    conn.execute(
-                        text(f"ALTER TABLE ticket_documents ADD COLUMN {col_name} {col_def}")
-                    )
+                    conn.execute(text(f"ALTER TABLE ticket_documents ADD COLUMN {col_name} {col_def}"))
     _initialized = True
 
 

@@ -36,9 +36,7 @@ export function PaginationBar({
                 start + effectiveSize,
                 totalEntries
               )} of ${totalEntries} ${groupSimilar ? "entries" : "items"}${
-                groupSimilar && totalEntries !== totalItems
-                  ? ` (${totalItems} items)`
-                  : ""
+                groupSimilar && totalEntries !== totalItems ? ` (${totalItems} items)` : ""
               }`}
         </span>
         <div className="flex items-center gap-2">

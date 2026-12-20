@@ -18,9 +18,7 @@ describe("safeHttpUrl and safeDocumentUrl", () => {
     expect(safeHttpUrl("https://example.com/product?id=1")).toBe(
       "https://example.com/product?id=1"
     );
-    expect(safeHttpUrl("http://cdn.example.com/img.png")).toBe(
-      "http://cdn.example.com/img.png"
-    );
+    expect(safeHttpUrl("http://cdn.example.com/img.png")).toBe("http://cdn.example.com/img.png");
 
     expect(safeHttpUrl("javascript:alert(1)")).toBeNull();
     expect(safeHttpUrl("JAVASCRIPT:alert(1)")).toBeNull();
@@ -35,9 +33,7 @@ describe("safeHttpUrl and safeDocumentUrl", () => {
   });
 
   it("safeDocumentUrl permits same-origin /api/ download paths while blocking XSS schemes", () => {
-    expect(safeDocumentUrl("/api/orders/12/documents/3")).toBe(
-      "/api/orders/12/documents/3"
-    );
+    expect(safeDocumentUrl("/api/orders/12/documents/3")).toBe("/api/orders/12/documents/3");
     expect(safeDocumentUrl("javascript:alert(1)")).toBeNull();
     expect(safeDocumentUrl("data:text/html,xss")).toBeNull();
     expect(safeDocumentUrl("//evil.example.com/doc.pdf")).toBeNull();
@@ -164,9 +160,7 @@ describe("safeHttpUrl and safeDocumentUrl", () => {
         onOpenLightbox={vi.fn()}
       />
     );
-    const nextBtn = deckContainer.querySelector(
-      'button[aria-label*="Next"]'
-    ) as HTMLElement | null;
+    const nextBtn = deckContainer.querySelector('button[aria-label*="Next"]') as HTMLElement | null;
     if (nextBtn) {
       await user.click(nextBtn);
     }

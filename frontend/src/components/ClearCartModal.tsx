@@ -40,7 +40,8 @@ export function ClearCartModal({
         <Modal.Body className="space-y-4">
           <div className="rounded-lg border border-red-200 bg-red-50/70 p-3 text-sm text-red-900 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
             <p className="font-semibold">
-              This will remove all {totalItems} line(s) ({totalUnits} units) from the shared cart for all users.
+              This will remove all {totalItems} line(s) ({totalUnits} units) from the shared cart
+              for all users.
             </p>
           </div>
           <div>

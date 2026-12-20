@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 
 from app import db as db_module
 from app import stock_import
-from app.main import app
 from app.xml_feeds import xml_registry
 from tests.auth_helpers import make_authenticated_client
 
@@ -56,9 +55,7 @@ def test_stock_import_csv_54_columns_cp1252_and_constraints() -> None:
             "salacc": "001200",
             "cstacc": "002300",
             "retailMarkupPct": 25.0,
-            "supplierCodes": {
-                "syntech": {"supplierDisplay": "Syntech", "suppCode": "SYN01"}
-            },
+            "supplierCodes": {"syntech": {"supplierDisplay": "Syntech", "suppCode": "SYN01"}},
         }
     )
     xml_idx = {
@@ -78,9 +75,7 @@ def test_stock_import_csv_54_columns_cp1252_and_constraints() -> None:
         "by_sku": {},
     }
 
-    raw = stock_import.export_stock_import_csv(
-        rows_input, defaults=defaults, xml_index=xml_idx
-    )
+    raw = stock_import.export_stock_import_csv(rows_input, defaults=defaults, xml_index=xml_idx)
     assert b"\r\n" in raw
     text = raw.decode("cp1252")
     parsed = list(csv.reader(io.StringIO(text)))
@@ -110,9 +105,7 @@ def test_stock_import_csv_54_columns_cp1252_and_constraints() -> None:
 
     # Default includeHeaderRow=False emits raw data rows only (Fincon format)
     no_hdr_defaults = stock_import.validate_stock_import_defaults({"includeHeaderRow": False})
-    raw_no_hdr = stock_import.export_stock_import_csv(
-        rows_input, defaults=no_hdr_defaults, xml_index=xml_idx
-    )
+    raw_no_hdr = stock_import.export_stock_import_csv(rows_input, defaults=no_hdr_defaults, xml_index=xml_idx)
     parsed_no_hdr = list(csv.reader(io.StringIO(raw_no_hdr.decode("cp1252"))))
     assert len(parsed_no_hdr) == 1
     assert parsed_no_hdr[0][0] == "VERY-LONG-SKU-1234567890-"
@@ -364,9 +357,7 @@ def test_stock_import_disambiguates_25_char_prefix_collisions() -> None:
     assert all(1 <= len(sn) <= 25 for sn in stocknos)
 
     # Order-independent deterministic STOCKNO generation
-    rows_rev = stock_import.build_stock_import_rows(
-        [items[1], items[0]], defaults=defaults, xml_index={}
-    )
+    rows_rev = stock_import.build_stock_import_rows([items[1], items[0]], defaults=defaults, xml_index={})
     assert [r["STOCKNO"] for r in rows_rev] == [stocknos[1], stocknos[0]]
 
     # Exact 25-char SKU + colliding 30-char SKU keeps exact 25-char SKU untouched

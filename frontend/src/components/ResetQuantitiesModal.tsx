@@ -31,9 +31,7 @@ export function ResetQuantitiesModal({
 
   const isConfirmed = confirmText === "CLEAR";
   const showCaseHint =
-    confirmText.length > 0 &&
-    !isConfirmed &&
-    confirmText.trim().toUpperCase() === "CLEAR";
+    confirmText.length > 0 && !isConfirmed && confirmText.trim().toUpperCase() === "CLEAR";
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -54,12 +52,15 @@ export function ResetQuantitiesModal({
               {itemOverrideCount} item {itemOverrideCount === 1 ? "override" : "overrides"}
               {newItemOverrideCount > 0 ? (
                 <>
-                  , {altOverrideCount} alternative {altOverrideCount === 1 ? "override" : "overrides"}, and{" "}
-                  {newItemOverrideCount} new-item {newItemOverrideCount === 1 ? "override" : "overrides"}
+                  , {altOverrideCount} alternative{" "}
+                  {altOverrideCount === 1 ? "override" : "overrides"}, and {newItemOverrideCount}{" "}
+                  new-item {newItemOverrideCount === 1 ? "override" : "overrides"}
                 </>
               ) : (
                 <>
-                  {" "}and {altOverrideCount} alternative {altOverrideCount === 1 ? "override" : "overrides"}
+                  {" "}
+                  and {altOverrideCount} alternative{" "}
+                  {altOverrideCount === 1 ? "override" : "overrides"}
                 </>
               )}{" "}
               will be cleared from your saved browser storage.

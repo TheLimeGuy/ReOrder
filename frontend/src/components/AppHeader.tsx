@@ -62,9 +62,7 @@ export function AppHeader({
 
   const hasFilterChips =
     isReorderPage &&
-    (selectedSuppliers.length > 0 ||
-      selectedCategories.length > 0 ||
-      inStockAtSupplierOnly);
+    (selectedSuppliers.length > 0 || selectedCategories.length > 0 || inStockAtSupplierOnly);
 
   const mobileBadgeParts: string[] = [];
   if (activeFilterCount > 0) mobileBadgeParts.push(`${activeFilterCount} filter(s)`);
@@ -74,8 +72,10 @@ export function AppHeader({
   return (
     <div className="sticky top-0 z-20 mb-3 space-y-1.5">
       <Navbar fluid rounded border className="shadow-sm">
-        <button
+        <Button
           type="button"
+          size="xs"
+          color="light"
           onClick={onOpenMenu}
           aria-label={
             mobileBadgeParts.length > 0
@@ -83,7 +83,7 @@ export function AppHeader({
               : "Open menu and options"
           }
           title="Filters, sort, uploads & settings"
-          className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-neutral-800 dark:bg-black dark:text-neutral-200 dark:hover:bg-neutral-900"
+          className="relative h-9 w-9 shrink-0 [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0"
         >
           <svg
             aria-hidden="true"
@@ -121,7 +121,7 @@ export function AppHeader({
               </span>
             )
           )}
-        </button>
+        </Button>
 
         {isReorderPage ? (
           <div className="relative min-w-0 flex-1">
@@ -134,15 +134,17 @@ export function AppHeader({
               onChange={(e) => onSearchChange(e.target.value)}
             />
             {search && (
-              <button
+              <Button
                 type="button"
+                size="xs"
+                color="light"
                 onClick={() => onSearchChange("")}
                 aria-label="Clear search"
                 title="Clear search"
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-xs font-semibold text-gray-600 hover:bg-gray-100 hover:text-gray-800 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 border-0 bg-transparent dark:bg-transparent [&>span]:px-1.5 [&>span]:py-0.5 [&>span]:font-semibold"
               >
                 ×
-              </button>
+              </Button>
             )}
           </div>
         ) : (
@@ -231,22 +233,16 @@ export function AppHeader({
           </nav>
 
           {(isReorderPage || isOrderDetailPage) && (
-            <div
-              role="group"
-              aria-label="View mode"
-              className="inline-flex rounded-lg border border-gray-300 bg-gray-100 p-0.5 dark:border-neutral-800 dark:bg-black"
-            >
-              <button
+            <Button.Group role="group" aria-label="View mode">
+              <Button
                 type="button"
+                size="xs"
+                color={viewMode === "table" ? "blue" : "light"}
                 onClick={() => onViewModeChange("table")}
                 aria-pressed={viewMode === "table"}
                 aria-label="Table view"
                 title="Switch to Table View"
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
-                  viewMode === "table"
-                    ? "bg-white text-gray-900 shadow-sm dark:bg-neutral-800 dark:text-white"
-                    : "text-gray-600 hover:text-gray-900 dark:text-neutral-400 dark:hover:text-neutral-200"
-                }`}
+                className="[&>span]:gap-1 [&>span]:px-2 [&>span]:py-1"
               >
                 <svg
                   aria-hidden="true"
@@ -263,18 +259,16 @@ export function AppHeader({
                   />
                 </svg>
                 <span className="hidden md:inline">Table</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                size="xs"
+                color={viewMode === "cards" ? "blue" : "light"}
                 onClick={() => onViewModeChange("cards")}
                 aria-pressed={viewMode === "cards"}
                 aria-label="Cards view"
                 title="Switch to Card View"
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
-                  viewMode === "cards"
-                    ? "bg-white text-gray-900 shadow-sm dark:bg-neutral-800 dark:text-white"
-                    : "text-gray-600 hover:text-gray-900 dark:text-neutral-400 dark:hover:text-neutral-200"
-                }`}
+                className="[&>span]:gap-1 [&>span]:px-2 [&>span]:py-1"
               >
                 <svg
                   aria-hidden="true"
@@ -291,23 +285,19 @@ export function AppHeader({
                   />
                 </svg>
                 <span className="hidden md:inline">Cards</span>
-              </button>
-            </div>
+              </Button>
+            </Button.Group>
           )}
 
           <div className="hidden md:flex md:items-center md:gap-1.5">
-            <button
+            <Button
               type="button"
+              size="xs"
+              color="light"
               onClick={onToggleTheme}
-              aria-label={
-                isDark ? "Switch to light mode" : "Switch to AMOLED dark mode"
-              }
-              title={
-                isDark
-                  ? "Switch to bright light colors"
-                  : "Switch to pure black dark colors"
-              }
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-neutral-800 dark:bg-black dark:text-neutral-200 dark:hover:bg-neutral-900"
+              aria-label={isDark ? "Switch to light mode" : "Switch to AMOLED dark mode"}
+              title={isDark ? "Switch to bright light colors" : "Switch to pure black dark colors"}
+              className="h-8 w-8 [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0"
             >
               {isDark ? (
                 <svg
@@ -340,7 +330,7 @@ export function AppHeader({
                   />
                 </svg>
               )}
-            </button>
+            </Button>
           </div>
 
           {username && (
@@ -353,12 +343,7 @@ export function AppHeader({
                 {username}
               </Badge>
               {onLogout && (
-                <Button
-                  size="xs"
-                  color="light"
-                  onClick={onLogout}
-                  disabled={loggingOut}
-                >
+                <Button size="xs" color="light" onClick={onLogout} disabled={loggingOut}>
                   {loggingOut ? "Signing out..." : "Log out"}
                 </Button>
               )}
@@ -370,42 +355,57 @@ export function AppHeader({
       {hasFilterChips && (
         <div className="flex flex-wrap items-center gap-1.5 px-1">
           {selectedSuppliers.length > 0 && (
-            <button
+            <Button
               type="button"
+              size="xs"
+              pill
+              color="blue"
+              outline
               onClick={onClearSuppliers}
-              className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-200"
+              className="[&>span]:gap-1 [&>span]:px-2.5 [&>span]:py-0.5"
             >
               <span>Suppliers ({selectedSuppliers.length})</span>
               <span>×</span>
-            </button>
+            </Button>
           )}
           {selectedCategories.length > 0 && (
-            <button
+            <Button
               type="button"
+              size="xs"
+              pill
+              color="blue"
+              outline
               onClick={onClearCategories}
-              className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-200"
+              className="[&>span]:gap-1 [&>span]:px-2.5 [&>span]:py-0.5"
             >
               <span>Categories ({selectedCategories.length})</span>
               <span>×</span>
-            </button>
+            </Button>
           )}
           {inStockAtSupplierOnly && (
-            <button
+            <Button
               type="button"
+              size="xs"
+              pill
+              color="blue"
+              outline
               onClick={onClearInStockAtSupplierOnly}
-              className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-200"
+              className="[&>span]:gap-1 [&>span]:px-2.5 [&>span]:py-0.5"
             >
               <span>In stock at supplier</span>
               <span>×</span>
-            </button>
+            </Button>
           )}
-          <button
+          <Button
             type="button"
+            size="xs"
+            pill
+            color="light"
             onClick={onClearAllFilters}
-            className="inline-flex items-center gap-1 rounded-full border border-gray-300 bg-white px-2.5 py-0.5 text-xs font-medium text-gray-700 hover:bg-gray-100 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-900"
+            className="[&>span]:px-2.5 [&>span]:py-0.5"
           >
             <span>Clear all</span>
-          </button>
+          </Button>
         </div>
       )}
     </div>
