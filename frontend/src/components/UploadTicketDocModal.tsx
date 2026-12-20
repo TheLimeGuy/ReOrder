@@ -11,6 +11,8 @@ import {
   Spinner,
   TextInput,
 } from "flowbite-react";
+import { useOptionalAuth } from "../hooks/useAuth";
+import { apiFetch } from "../lib/apiClient";
 import { extractApiError } from "../lib/apiError";
 import {
   OrderTicket,
@@ -96,6 +98,8 @@ export function UploadTicketDocModal({
   initialIsRevision = false,
   onUpload,
 }: UploadTicketDocModalProps) {
+  const auth = useOptionalAuth();
+  const signedInUsername = auth?.user?.username ?? null;
   const [docType, setDocType] = useState<TicketDocType>(initialDocType);
   const [isRevision, setIsRevision] = useState(initialIsRevision);
   const [selectedFiles, setSelectedFiles] = useState<QueuedDocFile[]>([]);
@@ -224,9 +228,8 @@ export function UploadTicketDocModal({
         form.append("is_revision", String(isRevision));
         form.append("reconciliation_mode", effectiveMode);
 
-        const res = await fetch(`/api/orders/${ticket.id}/documents/parse-preview`, {
+        const res = await apiFetch(`/api/orders/${ticket.id}/documents/parse-preview`, {
           method: "POST",
-          credentials: "same-origin",
           body: form,
           signal: controller.signal,
         });
@@ -346,9 +349,8 @@ export function UploadTicketDocModal({
     try {
       const form = new FormData();
       form.append("file", selected);
-      const res = await fetch("/api/orders/extract-po-number", {
+      const res = await apiFetch("/api/orders/extract-po-number", {
         method: "POST",
-        credentials: "same-origin",
         body: form,
         signal: extractController.signal,
       });
@@ -591,7 +593,7 @@ export function UploadTicketDocModal({
             ? selectedFiles.map((s) => s.label.trim())
             : undefined,
         notes,
-        uploadedBy,
+        uploadedBy: signedInUsername ?? uploadedBy,
         poNumber: docType === "po" ? poNumber.trim() : undefined,
         reconciliation,
         reconciliationMode,
@@ -638,14 +640,19 @@ export function UploadTicketDocModal({
             </div>
             <div>
               <Label htmlFor="doc-uploaded-by" className="mb-1 block text-xs">
-                Uploaded By (optional)
+                {signedInUsername ? "Uploaded By (signed-in user)" : "Uploaded By (optional)"}
               </Label>
               <TextInput
                 id="doc-uploaded-by"
                 sizing="sm"
-                value={uploadedBy}
-                onChange={(e) => setUploadedBy(e.target.value)}
+                value={signedInUsername ?? uploadedBy}
+                onChange={(e) => {
+                  if (!signedInUsername) {
+                    setUploadedBy(e.target.value);
+                  }
+                }}
                 placeholder="Your name"
+                readOnly={Boolean(signedInUsername)}
                 disabled={busy}
               />
             </div>

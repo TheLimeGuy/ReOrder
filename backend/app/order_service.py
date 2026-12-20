@@ -1296,7 +1296,9 @@ def _cart_row_to_ticket_item(row: CartItem, ticket_id: int) -> OrderTicketItem:
     )
 
 
-def checkout_supplier(db: Session, supplier_key: str) -> dict[str, Any]:
+def checkout_supplier(
+    db: Session, supplier_key: str, *, actor_name: str | None = None
+) -> dict[str, Any]:
     created_ticket_id: int | None = None
     for attempt in range(_MAX_DB_RETRIES):
         rows = db.scalars(
@@ -1327,6 +1329,7 @@ def checkout_supplier(db: Session, supplier_key: str) -> dict[str, Any]:
                 db.delete(row)
 
             total_units = sum(r.ordered_qty for r in rows)
+            clean_actor = actor_name.strip() if actor_name else None
             db.add(
                 TicketEvent(
                     ticket_id=ticket.id,
@@ -1334,6 +1337,7 @@ def checkout_supplier(db: Session, supplier_key: str) -> dict[str, Any]:
                     from_status=None,
                     to_status="pending_po",
                     summary=f"Checked out {ticket_number} for {supplier_display} ({len(rows)} items, {total_units} units) — awaiting PO PDF upload",
+                    actor_name=clean_actor,
                 )
             )
             db.commit()
@@ -1348,7 +1352,13 @@ def checkout_supplier(db: Session, supplier_key: str) -> dict[str, Any]:
     return get_ticket_detail(db, created_ticket_id)
 
 
-def add_cart_to_ticket(db: Session, supplier_key: str, ticket_id: int) -> dict[str, Any]:
+def add_cart_to_ticket(
+    db: Session,
+    supplier_key: str,
+    ticket_id: int,
+    *,
+    actor_name: str | None = None,
+) -> dict[str, Any]:
     """Merge a supplier's cart lines into an existing pending_po order ticket."""
     ticket = db.scalar(
         select(OrderTicket)
@@ -1419,6 +1429,7 @@ def add_cart_to_ticket(db: Session, supplier_key: str, ticket_id: int) -> dict[s
         db.delete(row)
 
     ticket.updated_at = _utcnow()
+    clean_actor = actor_name.strip() if actor_name else None
     db.add(
         TicketEvent(
             ticket_id=ticket.id,
@@ -1429,6 +1440,7 @@ def add_cart_to_ticket(db: Session, supplier_key: str, ticket_id: int) -> dict[s
                 f"Added {added_line_count} line(s), {added_units} unit(s) from cart "
                 f"({merged_line_count} merged into existing lines)"
             ),
+            actor_name=clean_actor,
         )
     )
     db.commit()
@@ -2760,7 +2772,7 @@ def upload_ticket_documents(
                     from_status=None,
                     to_status=ar_ticket.status,
                     summary=f"Auto-created from {ticket.ticket_number} ({action_reason}): {len(shortfall_entries)} shortfall line(s)",
-                    actor_name=uploaded_by,
+                    actor_name=clean_uploader,
                 )
             )
             created_action_ticket_id = ar_ticket.id
@@ -2807,7 +2819,7 @@ def upload_ticket_documents(
                 from_status=prev_status,
                 to_status=ticket.status,
                 summary=summary,
-                actor_name=uploaded_by,
+                actor_name=clean_uploader,
             )
         )
         db.commit()
@@ -3051,7 +3063,9 @@ def escalate_ticket_discrepancies(
     return detail
 
 
-def rescan_ticket_documents(db: Session, ticket_id: int) -> dict[str, Any]:
+def rescan_ticket_documents(
+    db: Session, ticket_id: int, *, actor_name: str | None = None
+) -> dict[str, Any]:
     ticket = db.scalar(
         select(OrderTicket)
         .options(
@@ -3200,6 +3214,7 @@ def rescan_ticket_documents(db: Session, ticket_id: int) -> dict[str, Any]:
                     allow_omitted_zero=(effective_mode != "accumulate"),
                 )
 
+    clean_actor = actor_name.strip() if actor_name else None
     db.add(
         TicketEvent(
             ticket_id=ticket.id,
@@ -3207,6 +3222,7 @@ def rescan_ticket_documents(db: Session, ticket_id: int) -> dict[str, Any]:
             from_status=ticket.status,
             to_status=ticket.status,
             summary=f"Re-scanned {scanned_docs} Quote/Sales Order document(s) ({parsed_docs} parsed)",
+            actor_name=clean_actor,
         )
     )
     ticket.updated_at = _utcnow()
@@ -3246,7 +3262,13 @@ def get_document_download(
     return doc, file_path, media_type, disposition
 
 
-def cancel_ticket(db: Session, ticket_id: int, reason: str | None = None) -> dict[str, Any]:
+def cancel_ticket(
+    db: Session,
+    ticket_id: int,
+    reason: str | None = None,
+    *,
+    actor_name: str | None = None,
+) -> dict[str, Any]:
     ticket = db.get(OrderTicket, ticket_id)
     if not ticket:
         raise HTTPException(status_code=404, detail="Order ticket not found")
@@ -3262,6 +3284,7 @@ def cancel_ticket(db: Session, ticket_id: int, reason: str | None = None) -> dic
     ticket.status = "cancelled"
     ticket.cancelled_at = _utcnow()
     ticket.updated_at = _utcnow()
+    clean_actor = actor_name.strip() if actor_name else None
     db.add(
         TicketEvent(
             ticket_id=ticket.id,
@@ -3269,6 +3292,7 @@ def cancel_ticket(db: Session, ticket_id: int, reason: str | None = None) -> dic
             from_status=prev_status,
             to_status="cancelled",
             summary=f"Ticket cancelled{f': {reason}' if reason else ''}",
+            actor_name=clean_actor,
         )
     )
     db.commit()
@@ -3297,7 +3321,13 @@ def delete_cancelled_ticket(db: Session, ticket_id: int) -> None:
         shutil.rmtree(ticket_dir, ignore_errors=True)
 
 
-def resolve_action_ticket(db: Session, ticket_id: int, note: str | None = None) -> dict[str, Any]:
+def resolve_action_ticket(
+    db: Session,
+    ticket_id: int,
+    note: str | None = None,
+    *,
+    actor_name: str | None = None,
+) -> dict[str, Any]:
     ticket = db.get(OrderTicket, ticket_id)
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
@@ -3309,6 +3339,7 @@ def resolve_action_ticket(db: Session, ticket_id: int, note: str | None = None) 
         raise HTTPException(status_code=400, detail="Action Required ticket is already resolved")
 
     clean_note = note.strip() if note else "Marked resolved"
+    clean_actor = actor_name.strip() if actor_name else None
     now = _utcnow()
     claim = db.execute(
         update(OrderTicket)
@@ -3338,6 +3369,7 @@ def resolve_action_ticket(db: Session, ticket_id: int, note: str | None = None) 
             from_status=ticket.status,
             to_status=ticket.status,
             summary=clean_note,
+            actor_name=clean_actor,
         )
     )
     db.commit()
@@ -3345,7 +3377,9 @@ def resolve_action_ticket(db: Session, ticket_id: int, note: str | None = None) 
     return get_ticket_detail(db, ticket_id)
 
 
-def readd_shortfall_to_cart(db: Session, ticket_id: int) -> dict[str, Any]:
+def readd_shortfall_to_cart(
+    db: Session, ticket_id: int, *, actor_name: str | None = None
+) -> dict[str, Any]:
     ticket = db.scalar(
         select(OrderTicket)
         .options(selectinload(OrderTicket.items))
@@ -3416,6 +3450,7 @@ def readd_shortfall_to_cart(db: Session, ticket_id: int) -> dict[str, Any]:
                     detail="Action Required ticket is already resolved or cancelled",
                 )
             _upsert_cart_items(db, validated_items, now=now)
+            clean_actor = actor_name.strip() if actor_name else None
             db.add(
                 TicketEvent(
                     ticket_id=ticket_id,
@@ -3423,6 +3458,7 @@ def readd_shortfall_to_cart(db: Session, ticket_id: int) -> dict[str, Any]:
                     from_status=ticket_status,
                     to_status=ticket_status,
                     summary="Shortfall items re-added to shared cart",
+                    actor_name=clean_actor,
                 )
             )
             db.commit()

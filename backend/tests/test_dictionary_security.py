@@ -17,6 +17,7 @@ from app.description_matcher import (
     normalize_for_search,
 )
 from app.description_templates import format_fincon_description
+from tests.auth_helpers import make_authenticated_client
 
 
 @pytest.fixture()
@@ -35,7 +36,7 @@ def test_base_dictionary_has_no_internal_sku_overrides() -> None:
 
 def test_base_vs_override_separation(isolated_overrides: Path) -> None:
     base_bytes_before = DICTIONARY_PATH.read_bytes()
-    client = TestClient(main.app)
+    client = make_authenticated_client()
 
     res_never = client.post(
         "/api/grouping/never-group",
@@ -64,7 +65,7 @@ def test_base_vs_override_separation(isolated_overrides: Path) -> None:
 
 
 def test_put_dictionary_schema_and_redos_validation(isolated_overrides: Path) -> None:
-    client = TestClient(main.app)
+    client = make_authenticated_client()
 
     # Non-dict payload
     res_list = client.put("/api/dictionary", json=["not", "a", "dict"])
@@ -114,7 +115,7 @@ def test_replacement_backref_and_empty_sku_guards(isolated_overrides: Path) -> N
     formatted = format_fincon_description("ACME WEIRD MOUSE", cat="MS", config=cfg)
     assert isinstance(formatted, str)
 
-    client = TestClient(main.app)
+    client = make_authenticated_client()
     for empty_item in ("", "   "):
         res = client.post(
             "/api/grouping/never-group",
@@ -124,7 +125,7 @@ def test_replacement_backref_and_empty_sku_guards(isolated_overrides: Path) -> N
 
 
 def test_concurrency_and_corrupt_overrides_recovery(isolated_overrides: Path) -> None:
-    client = TestClient(main.app)
+    client = make_authenticated_client()
 
     # Corrupt JSON recovery
     isolated_overrides.write_text("{corrupt json", encoding="utf-8")

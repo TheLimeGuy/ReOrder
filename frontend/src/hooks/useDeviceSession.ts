@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { apiFetch } from "../lib/apiClient";
 import { DevicePosition, SessionStateResponse } from "../types/stock";
 
 const POSITION_STORAGE_KEY = "reorder-last-position";
@@ -41,6 +42,7 @@ function saveLocalPosition(pos: DevicePosition | null): void {
 export type SseConnectionStatus = "connecting" | "connected" | "reconnecting";
 
 interface UseDeviceSessionOptions {
+  enabled?: boolean;
   onRemoteDatasetReset: (
     epoch: number,
     reason: string | null,
@@ -55,6 +57,7 @@ interface UseDeviceSessionOptions {
  * and listens for global datasetEpoch resets + shared cart/orders updates via SSE.
  */
 export function useDeviceSession({
+  enabled = true,
   onRemoteDatasetReset,
   onCartUpdated,
   onOrdersUpdated,
@@ -118,10 +121,9 @@ export function useDeviceSession({
 
   const fetchSessionSnapshot = useCallback(
     async (isWakeCheck: boolean) => {
+      if (!enabled) return;
       try {
-        const res = await fetch("/api/session", {
-          credentials: "same-origin",
-        });
+        const res = await apiFetch("/api/session");
         if (!res.ok) return;
         const snap: SessionStateResponse = await res.json();
         setActiveStockName(snap.activeStockName ?? null);
@@ -167,10 +169,16 @@ export function useDeviceSession({
         // Ignore transient network errors
       }
     },
-    [applyEpochUpdate]
+    [applyEpochUpdate, enabled]
   );
 
   useEffect(() => {
+    if (!enabled) {
+      hasInitializedRef.current = false;
+      setSseStatus("connecting");
+      return;
+    }
+
     void fetchSessionSnapshot(false);
 
     let es: EventSource | null = null;
@@ -299,7 +307,7 @@ export function useDeviceSession({
         window.clearTimeout(noticeTimerRef.current);
       }
     };
-  }, [applyEpochUpdate, fetchSessionSnapshot]);
+  }, [applyEpochUpdate, enabled, fetchSessionSnapshot]);
 
   const syncEpochFromResponse = useCallback(
     (epoch?: number, stockName?: string | null) => {
@@ -332,6 +340,7 @@ export function useDeviceSession({
   );
 
   const reportPosition = useCallback((entryKey: string, itemNo: string) => {
+    if (!enabled) return;
     const epoch = datasetEpochRef.current;
     const nextPos: DevicePosition = { entryKey, itemNo, epoch };
     saveLocalPosition(nextPos);
@@ -341,16 +350,15 @@ export function useDeviceSession({
       window.clearTimeout(saveTimerRef.current);
     }
     saveTimerRef.current = window.setTimeout(() => {
-      void fetch("/api/session/position", {
+      void apiFetch("/api/session/position", {
         method: "PUT",
-        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(nextPos),
       }).catch(() => {
         // Ignore transient network errors
       });
     }, 350);
-  }, []);
+  }, [enabled]);
 
   const dismissResetNotice = useCallback(() => {
     setResetNotice(null);

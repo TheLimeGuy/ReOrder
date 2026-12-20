@@ -23,6 +23,7 @@ from app.description_templates import extract_normalized_brand
 from app.main import app
 from app.session_store import session_store
 from app.xml_feeds import XmlFeedRegistry, xml_registry
+from tests.auth_helpers import make_authenticated_client
 
 
 @pytest.fixture(autouse=True)
@@ -203,7 +204,7 @@ def test_csv_upload_url_persistence_and_local_sync(
     # Unrelated non-product CSV in project root should be safely skipped by sync
     (tmp_path / "notes.csv").write_text("colA\nhello\n", encoding="utf-8")
 
-    client = TestClient(app)
+    client = make_authenticated_client()
     res = client.post(
         "/api/xml/upload",
         files={"files": ("MustekStock.csv", csv_v1, "text/csv")},
@@ -304,7 +305,7 @@ def test_csv_matching_and_search(tmp_path: Path) -> None:
     assert exact[0]["isPrimarySupplier"] is True
     assert exact[0]["stockQty"] == 14
 
-    client = TestClient(app)
+    client = make_authenticated_client()
     search_res = client.get("/api/xml/search", params={"q": "IdeaHub"})
     assert search_res.status_code == 200
     items = search_res.json()["items"]

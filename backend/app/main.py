@@ -13,14 +13,31 @@ from typing import Annotated, Any
 
 import defusedxml.ElementTree as ET
 from defusedxml import DefusedXmlException
-from fastapi import Cookie, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Cookie, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app import order_service, stock_import
+from app.auth import (
+    CSRF_HEADER_NAME,
+    SESSION_COOKIE_NAME,
+    authenticate_user,
+    create_auth_session,
+    ensure_initial_admin,
+    extract_client_ip,
+    get_cors_origins,
+    is_cookie_secure,
+    login_rate_limiter,
+    require_auth,
+    require_csrf,
+    revoke_auth_session,
+    session_ttl_seconds,
+    validate_csrf_origin,
+)
 from app.db import FEEDS_DIR as DEFAULT_FEEDS_DIR, get_db, init_db
+from app.models import User
 from app.security import (
     RemoteFetchError,
     RemoteFetchTooLargeError,
@@ -158,21 +175,14 @@ async def read_upload_batch_limited(
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    ensure_initial_admin()
     try:
         yield
     finally:
         session_store.close_all_subscribers()
 
 
-_DEFAULT_CORS_ORIGINS = (
-    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080"
-)
-_cors_origins = [
-    origin.strip()
-    for origin in os.environ.get("CORS_ORIGINS", _DEFAULT_CORS_ORIGINS).split(",")
-    if origin.strip()
-]
-_cookie_secure = os.environ.get("COOKIE_SECURE", "false").strip().lower() in ("1", "true", "yes")
+_cors_origins = get_cors_origins()
 
 app = FastAPI(title="ReOrder API", version="1.0.0", lifespan=lifespan)
 
@@ -181,9 +191,25 @@ app.add_middleware(
     allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Accept", "Authorization", "Cache-Control", "Last-Event-ID"],
+    allow_headers=[
+        "Content-Type",
+        "Accept",
+        "Authorization",
+        "Cache-Control",
+        "Last-Event-ID",
+        CSRF_HEADER_NAME,
+    ],
 )
 app.add_middleware(SecurityHeadersMiddleware)
+
+# Explicit unauthenticated public router seam reserved for future #84 (/api/public/*).
+public_router = APIRouter(prefix="/api/public", tags=["public"])
+
+# Mandatory authenticated + CSRF-protected router for all main ReOrder endpoints.
+protected_router = APIRouter(
+    prefix="/api",
+    dependencies=[Depends(require_auth), Depends(require_csrf)],
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 FEEDS_DIR = DEFAULT_FEEDS_DIR
@@ -328,8 +354,13 @@ class DevicePositionRequest(BaseModel):
     epoch: int
 
 
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=1, max_length=1024)
+
+
 class DoubleOrderConfirmationRequest(BaseModel):
-    confirmedBy: str
+    confirmedBy: str | None = None
     isSpecialOrder: bool = False
 
 
@@ -400,16 +431,97 @@ def _set_device_cookie(response: Response, device_id: str) -> None:
         path="/",
         samesite="lax",
         httponly=True,
-        secure=_cookie_secure,
+        secure=is_cookie_secure(),
     )
 
 
-@app.get("/api/dictionary")
+def _set_session_cookie(response: Response, raw_token: str) -> None:
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=raw_token,
+        max_age=session_ttl_seconds(),
+        path="/",
+        samesite="lax",
+        httponly=True,
+        secure=is_cookie_secure(),
+    )
+
+
+def _clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        samesite="lax",
+        httponly=True,
+        secure=is_cookie_secure(),
+    )
+
+
+@app.get("/api/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@public_router.get("/status")
+def public_status() -> dict[str, str]:
+    """Unauthenticated seam endpoint reserved for future public customer catalog routes (#84)."""
+    return {"status": "ok", "scope": "public"}
+
+
+@app.post("/api/auth/login")
+def login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    validate_csrf_origin(request)
+    client_ip = extract_client_ip(request)
+    allowed, retry_after = login_rate_limiter.check_allowed(client_ip, payload.username)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed login attempts. Try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    user = authenticate_user(db, payload.username, payload.password)
+    if user is None:
+        login_rate_limiter.record_failure(client_ip, payload.username)
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    login_rate_limiter.clear(client_ip, payload.username)
+    raw_token, _session = create_auth_session(db, user)
+    _set_session_cookie(response, raw_token)
+    return {"id": user.id, "username": user.username, "isAdmin": user.is_admin}
+
+
+@app.post("/api/auth/logout", dependencies=[Depends(require_csrf)])
+def logout(
+    response: Response,
+    session_token: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    revoke_auth_session(db, session_token)
+    _clear_session_cookie(response)
+    return {"ok": True}
+
+
+@protected_router.get("/auth/me")
+def get_me(current_user: User = Depends(require_auth)) -> dict[str, Any]:
+    return {
+        "id": current_user.id,
+        "username": current_user.username,
+        "isAdmin": current_user.is_admin,
+    }
+
+
+@protected_router.get("/dictionary")
 def get_dictionary() -> dict[str, Any]:
     return load_dictionary()
 
 
-@app.put("/api/dictionary")
+@protected_router.put("/dictionary")
 def update_dictionary(payload: DictionaryUpdateRequest) -> dict[str, Any]:
     updates = payload.model_dump(exclude_unset=True, exclude={"sizePattern"})
     with dictionary_lock:
@@ -418,7 +530,7 @@ def update_dictionary(payload: DictionaryUpdateRequest) -> dict[str, Any]:
         return save_dictionary(config)
 
 
-@app.post("/api/grouping/never-group")
+@protected_router.post("/grouping/never-group")
 def add_never_group(payload: NeverGroupRequest) -> dict[str, Any]:
     item_no = payload.itemNo.strip()
     if not item_no:
@@ -448,7 +560,7 @@ def add_never_group(payload: NeverGroupRequest) -> dict[str, Any]:
         return save_dictionary(config)
 
 
-@app.post("/api/grouping/always-group")
+@protected_router.post("/grouping/always-group")
 def add_always_group(payload: AlwaysGroupRequest) -> dict[str, Any]:
     unique_items = list(dict.fromkeys(ino.strip() for ino in payload.itemNos if ino and ino.strip()))
     if len(unique_items) < 2:
@@ -471,12 +583,7 @@ def add_always_group(payload: AlwaysGroupRequest) -> dict[str, Any]:
         return save_dictionary(config)
 
 
-@app.get("/api/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
-
-
-@app.get("/api/session")
+@protected_router.get("/session")
 def get_session(
     response: Response,
     device_cookie: str | None = Cookie(default=None, alias=DEVICE_COOKIE_NAME),
@@ -487,7 +594,7 @@ def get_session(
     return session_store.snapshot(device_id)
 
 
-@app.put("/api/session/position")
+@protected_router.put("/session/position")
 def update_session_position(
     payload: DevicePositionRequest,
     response: Response,
@@ -502,7 +609,7 @@ def update_session_position(
     return {"saved": saved, "datasetEpoch": current_epoch}
 
 
-@app.get("/api/events")
+@protected_router.get("/events")
 async def stream_events(request: Request) -> StreamingResponse:
     if session_store.subscriber_count >= session_store.max_subscribers:
         raise HTTPException(
@@ -547,12 +654,12 @@ async def stream_events(request: Request) -> StreamingResponse:
     )
 
 
-@app.get("/api/xml/status")
+@protected_router.get("/xml/status")
 def xml_status() -> dict[str, Any]:
     return {"feeds": xml_registry.sync_local_directory(FEEDS_DIR)}
 
 
-@app.get("/api/xml/search")
+@protected_router.get("/xml/search")
 def xml_search(
     q: str = Query(default=""),
     suppliers: list[str] | None = Query(default=None),
@@ -588,7 +695,7 @@ def xml_search(
     )
 
 
-@app.post("/api/xml/upload")
+@protected_router.post("/xml/upload")
 async def xml_upload(
     files: list[UploadFile] = File(...),
     supplier_name: str | None = Query(default=None),
@@ -624,7 +731,7 @@ async def xml_upload(
     return {"feeds": feeds, "datasetEpoch": new_epoch, "savedFiles": saved_files}
 
 
-@app.post("/api/xml/url")
+@protected_router.post("/xml/url")
 async def xml_from_url(payload: XmlUrlRequest) -> dict[str, Any]:
     raw_url = payload.url.strip()
     try:
@@ -652,7 +759,7 @@ async def xml_from_url(payload: XmlUrlRequest) -> dict[str, Any]:
     return {"feeds": feeds, "datasetEpoch": new_epoch, "savedFiles": [saved]}
 
 
-@app.delete("/api/xml/{feed_id:path}")
+@protected_router.delete("/xml/{feed_id:path}")
 def xml_delete(feed_id: str) -> dict[str, Any]:
     try:
         removed = xml_registry.remove_feed(feed_id, directory=FEEDS_DIR)
@@ -665,7 +772,7 @@ def xml_delete(feed_id: str) -> dict[str, Any]:
     return {"feeds": feeds, "datasetEpoch": new_epoch}
 
 
-@app.get("/api/default")
+@protected_router.get("/default")
 def analyze_default(
     response: Response,
     needs_order_only: bool = Query(default=True),
@@ -712,7 +819,7 @@ def analyze_default(
     }
 
 
-@app.post("/api/analyze")
+@protected_router.post("/analyze")
 async def analyze_upload(
     response: Response,
     file: UploadFile = File(...),
@@ -743,7 +850,7 @@ async def analyze_upload(
     return result
 
 
-@app.post("/api/export", deprecated=True)
+@protected_router.post("/export", deprecated=True)
 def export_csv(payload: ExportRequest) -> Response:
     try:
         zip_bytes = export_reorder_zip(payload.items)
@@ -760,23 +867,26 @@ def export_csv(payload: ExportRequest) -> Response:
     )
 
 
-@app.get("/api/cart")
+@protected_router.get("/cart")
 def get_cart(db: Session = Depends(get_db)) -> dict[str, Any]:
     return order_service.get_cart_response(db)
 
 
-@app.post("/api/cart/items")
+@protected_router.post("/cart/items")
 def add_cart_items(
     payload: AddCartItemsRequest,
+    current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     confirmation = payload.confirmation.model_dump() if payload.confirmation else None
+    if confirmation is not None:
+        confirmation["confirmedBy"] = current_user.username
     result = order_service.add_cart_items(db, payload.items, confirmation=confirmation)
     session_store.broadcast({"type": "cart_updated"})
     return result
 
 
-@app.post("/api/cart/undo")
+@protected_router.post("/cart/undo")
 def undo_cart_items(
     payload: UndoCartRequest,
     db: Session = Depends(get_db),
@@ -786,7 +896,7 @@ def undo_cart_items(
     return cart
 
 
-@app.patch("/api/cart/items/{item_id}")
+@protected_router.patch("/cart/items/{item_id}")
 def update_cart_item_qty(
     item_id: int,
     payload: UpdateCartQtyRequest,
@@ -797,7 +907,7 @@ def update_cart_item_qty(
     return cart
 
 
-@app.delete("/api/cart/items/{item_id}")
+@protected_router.delete("/cart/items/{item_id}")
 def delete_cart_item(
     item_id: int,
     db: Session = Depends(get_db),
@@ -807,14 +917,14 @@ def delete_cart_item(
     return cart
 
 
-@app.post("/api/cart/clear")
+@protected_router.post("/cart/clear")
 def clear_cart(db: Session = Depends(get_db)) -> dict[str, Any]:
     cart = order_service.clear_cart(db)
     session_store.broadcast({"type": "cart_updated"})
     return cart
 
 
-@app.get("/api/stock-import/defaults")
+@protected_router.get("/stock-import/defaults")
 def get_stock_import_defaults() -> dict[str, Any]:
     xml_registry.sync_local_directory(FEEDS_DIR)
     defaults = stock_import.load_stock_import_defaults()
@@ -844,13 +954,13 @@ def get_stock_import_defaults() -> dict[str, Any]:
     }
 
 
-@app.put("/api/stock-import/defaults")
+@protected_router.put("/stock-import/defaults")
 def update_stock_import_defaults(payload: StockImportDefaultsRequest) -> dict[str, Any]:
     saved = stock_import.save_stock_import_defaults(payload.model_dump())
     return {"defaults": saved}
 
 
-@app.get("/api/cart/export-all-po")
+@protected_router.get("/cart/export-all-po")
 def export_cart_all_po(db: Session = Depends(get_db)) -> Response:
     filename, zip_bytes = order_service.export_cart_all_po_zip(db)
     return Response(
@@ -860,7 +970,7 @@ def export_cart_all_po(db: Session = Depends(get_db)) -> Response:
     )
 
 
-@app.get("/api/cart/export-stock-import")
+@protected_router.get("/cart/export-stock-import")
 def export_cart_stock_import(db: Session = Depends(get_db)) -> Response:
     filename, csv_bytes = order_service.export_cart_stock_import_csv(db)
     return Response(
@@ -870,7 +980,7 @@ def export_cart_stock_import(db: Session = Depends(get_db)) -> Response:
     )
 
 
-@app.get("/api/cart/export-stock-import/{supplier_key}")
+@protected_router.get("/cart/export-stock-import/{supplier_key}")
 def export_cart_supplier_stock_import(
     supplier_key: str,
     db: Session = Depends(get_db),
@@ -883,40 +993,46 @@ def export_cart_supplier_stock_import(
     )
 
 
-@app.post("/api/cart/checkout/{supplier_key}")
+@protected_router.post("/cart/checkout/{supplier_key}")
 def checkout_supplier(
     supplier_key: str,
+    current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    ticket = order_service.checkout_supplier(db, supplier_key)
+    ticket = order_service.checkout_supplier(
+        db, supplier_key, actor_name=current_user.username
+    )
     session_store.broadcast({"type": "cart_updated"})
     session_store.broadcast({"type": "orders_updated"})
     return {"ticket": ticket, "cart": order_service.get_cart_response(db)}
 
 
-@app.post("/api/cart/add-to-order/{supplier_key}/{ticket_id}")
+@protected_router.post("/cart/add-to-order/{supplier_key}/{ticket_id}")
 def add_cart_to_existing_order(
     supplier_key: str,
     ticket_id: int,
+    current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    result = order_service.add_cart_to_ticket(db, supplier_key, ticket_id)
+    result = order_service.add_cart_to_ticket(
+        db, supplier_key, ticket_id, actor_name=current_user.username
+    )
     session_store.broadcast({"type": "cart_updated"})
     session_store.broadcast({"type": "orders_updated"})
     return {**result, "cart": order_service.get_cart_response(db)}
 
 
-@app.get("/api/orders")
+@protected_router.get("/orders")
 def list_orders(db: Session = Depends(get_db)) -> dict[str, Any]:
     return order_service.get_orders_dashboard(db)
 
 
-@app.get("/api/orders/aggregate/all")
+@protected_router.get("/orders/aggregate/all")
 def get_all_on_order(db: Session = Depends(get_db)) -> dict[str, Any]:
     return order_service.get_all_on_order_detail(db)
 
 
-@app.get("/api/orders/aggregate/supplier/{supplier_key}")
+@protected_router.get("/orders/aggregate/supplier/{supplier_key}")
 def get_supplier_on_order(
     supplier_key: str,
     db: Session = Depends(get_db),
@@ -924,7 +1040,7 @@ def get_supplier_on_order(
     return order_service.get_all_on_order_detail(db, supplier_key=supplier_key)
 
 
-@app.get("/api/orders/export-all-po")
+@protected_router.get("/orders/export-all-po")
 def export_orders_all_po(
     scope: str = Query(default="active"),
     ticket_ids: list[int] | None = Query(default=None),
@@ -940,7 +1056,7 @@ def export_orders_all_po(
     )
 
 
-@app.get("/api/orders/{ticket_id}")
+@protected_router.get("/orders/{ticket_id}")
 def get_order_ticket(
     ticket_id: int,
     db: Session = Depends(get_db),
@@ -948,7 +1064,7 @@ def get_order_ticket(
     return order_service.get_ticket_detail(db, ticket_id)
 
 
-@app.get("/api/orders/{ticket_id}/export-po")
+@protected_router.get("/orders/{ticket_id}/export-po")
 def export_ticket_po(
     ticket_id: int,
     db: Session = Depends(get_db),
@@ -961,7 +1077,7 @@ def export_ticket_po(
     )
 
 
-@app.get("/api/orders/{ticket_id}/export-stock-import")
+@protected_router.get("/orders/{ticket_id}/export-stock-import")
 def export_ticket_stock_import(
     ticket_id: int,
     db: Session = Depends(get_db),
@@ -974,7 +1090,7 @@ def export_ticket_stock_import(
     )
 
 
-@app.post("/api/orders/extract-po-number")
+@protected_router.post("/orders/extract-po-number")
 async def extract_po_number(file: UploadFile = File(...)) -> dict[str, str | None]:
     raw = await read_upload_limited(file, MAX_DOC_UPLOAD_BYTES)
     ext, _mime = validate_uploaded_document(file.filename or "po.pdf", file.content_type, raw)
@@ -984,7 +1100,7 @@ async def extract_po_number(file: UploadFile = File(...)) -> dict[str, str | Non
     return {"poNumber": po_number}
 
 
-@app.post("/api/orders/{ticket_id}/documents/parse-preview")
+@protected_router.post("/orders/{ticket_id}/documents/parse-preview")
 async def preview_order_document_parse(
     ticket_id: int,
     file: UploadFile | None = File(default=None),
@@ -1017,7 +1133,7 @@ async def preview_order_document_parse(
     )
 
 
-@app.post("/api/orders/{ticket_id}/documents")
+@protected_router.post("/orders/{ticket_id}/documents")
 async def upload_order_document(
     ticket_id: int,
     file: UploadFile | None = File(default=None),
@@ -1032,6 +1148,7 @@ async def upload_order_document(
     reconciliation_json: str | None = Form(default=None),
     reconciliation_mode: str = Form(default="replace"),
     unexpected_lines_json: str | None = Form(default=None),
+    current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     incoming_files = [*(files or []), *([file] if file is not None else [])]
@@ -1092,6 +1209,7 @@ async def upload_order_document(
         item_label = labels[idx] if idx < len(labels) and labels[idx] else label
         uploads.append((f.filename or "document.bin", f.content_type, raw, item_label))
 
+    _ = uploaded_by  # Server-bound identity overrides client-supplied uploader field
     ticket = order_service.upload_ticket_documents(
         db=db,
         ticket_id=ticket_id,
@@ -1099,7 +1217,7 @@ async def upload_order_document(
         doc_type=doc_type,
         is_revision=is_revision,
         notes=notes,
-        uploaded_by=uploaded_by,
+        uploaded_by=current_user.username,
         po_number=po_number,
         reconciliation=reconciliation,
         reconciliation_mode=reconciliation_mode,
@@ -1109,7 +1227,7 @@ async def upload_order_document(
     return ticket
 
 
-@app.get("/api/orders/{ticket_id}/documents/{doc_id}")
+@protected_router.get("/orders/{ticket_id}/documents/{doc_id}")
 def download_order_document(
     ticket_id: int,
     doc_id: int,
@@ -1129,18 +1247,24 @@ def download_order_document(
     )
 
 
-@app.post("/api/orders/{ticket_id}/cancel")
+@protected_router.post("/orders/{ticket_id}/cancel")
 def cancel_order_ticket(
     ticket_id: int,
     payload: CancelTicketRequest | None = None,
+    current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    ticket = order_service.cancel_ticket(db, ticket_id, reason=payload.reason if payload else None)
+    ticket = order_service.cancel_ticket(
+        db,
+        ticket_id,
+        reason=payload.reason if payload else None,
+        actor_name=current_user.username,
+    )
     session_store.broadcast({"type": "orders_updated"})
     return ticket
 
 
-@app.delete("/api/orders/{ticket_id}")
+@protected_router.delete("/orders/{ticket_id}")
 def delete_order_ticket(
     ticket_id: int,
     db: Session = Depends(get_db),
@@ -1150,21 +1274,28 @@ def delete_order_ticket(
     return {"deleted": True}
 
 
-@app.post("/api/orders/{ticket_id}/resolve")
+@protected_router.post("/orders/{ticket_id}/resolve")
 def resolve_action_ticket(
     ticket_id: int,
     payload: ResolveActionRequest | None = None,
+    current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    ticket = order_service.resolve_action_ticket(db, ticket_id, note=payload.note if payload else None)
+    ticket = order_service.resolve_action_ticket(
+        db,
+        ticket_id,
+        note=payload.note if payload else None,
+        actor_name=current_user.username,
+    )
     session_store.broadcast({"type": "orders_updated"})
     return ticket
 
 
-@app.post("/api/orders/{ticket_id}/discrepancies/acknowledge")
+@protected_router.post("/orders/{ticket_id}/discrepancies/acknowledge")
 def acknowledge_ticket_discrepancies(
     ticket_id: int,
     payload: AcknowledgeDiscrepancyRequest,
+    current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     ticket = order_service.acknowledge_ticket_discrepancies(
@@ -1172,49 +1303,60 @@ def acknowledge_ticket_discrepancies(
         ticket_id=ticket_id,
         discrepancy_id=payload.discrepancyId,
         acknowledge_all=payload.acknowledgeAll,
-        actor_name=payload.actorName,
+        actor_name=current_user.username,
         note=payload.note,
     )
     session_store.broadcast({"type": "orders_updated"})
     return ticket
 
 
-@app.post("/api/orders/{ticket_id}/discrepancies/escalate")
+@protected_router.post("/orders/{ticket_id}/discrepancies/escalate")
 def escalate_ticket_discrepancies(
     ticket_id: int,
     payload: EscalateDiscrepancyRequest | None = None,
+    current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     ticket = order_service.escalate_ticket_discrepancies(
         db=db,
         ticket_id=ticket_id,
         discrepancy_ids=payload.discrepancyIds if payload else None,
-        actor_name=payload.actorName if payload else None,
+        actor_name=current_user.username,
         note=payload.note if payload else None,
     )
     session_store.broadcast({"type": "orders_updated"})
     return ticket
 
 
-@app.post("/api/orders/{ticket_id}/documents/rescan")
+@protected_router.post("/orders/{ticket_id}/documents/rescan")
 def rescan_order_documents(
     ticket_id: int,
+    current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    ticket = order_service.rescan_ticket_documents(db=db, ticket_id=ticket_id)
+    ticket = order_service.rescan_ticket_documents(
+        db=db, ticket_id=ticket_id, actor_name=current_user.username
+    )
     session_store.broadcast({"type": "orders_updated"})
     return ticket
 
 
-@app.post("/api/orders/{ticket_id}/readd-to-cart")
+@protected_router.post("/orders/{ticket_id}/readd-to-cart")
 def readd_action_shortfall(
     ticket_id: int,
+    current_user: User = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    res = order_service.readd_shortfall_to_cart(db, ticket_id)
+    res = order_service.readd_shortfall_to_cart(
+        db, ticket_id, actor_name=current_user.username
+    )
     session_store.broadcast({"type": "cart_updated"})
     session_store.broadcast({"type": "orders_updated"})
     return res
+
+
+app.include_router(public_router)
+app.include_router(protected_router)
 
 
 def _is_truthy_env(name: str, default: str = "false") -> bool:

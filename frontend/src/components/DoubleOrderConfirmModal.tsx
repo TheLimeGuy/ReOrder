@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Label, Modal, TextInput } from "flowbite-react";
+import { useOptionalAuth } from "../hooks/useAuth";
 import {
   AddToCartItemInput,
   DoubleOrderConfirmPayload,
@@ -30,6 +31,8 @@ export function DoubleOrderConfirmModal({
   conflicts,
   busy = false,
 }: DoubleOrderConfirmModalProps) {
+  const auth = useOptionalAuth();
+  const signedInUsername = auth?.user?.username ?? null;
   const [confirmedBy, setConfirmedBy] = useState("");
   const [isSpecialOrder, setIsSpecialOrder] = useState(false);
   const [confirmText, setConfirmText] = useState("");
@@ -42,7 +45,8 @@ export function DoubleOrderConfirmModal({
     }
   }, [open]);
 
-  const trimmedName = confirmedBy.trim();
+  const effectiveName = signedInUsername ?? confirmedBy;
+  const trimmedName = effectiveName.trim();
   const isWordValid = confirmText === "CONFIRM";
   const canSubmit = Boolean(trimmedName) && isWordValid && !busy;
   const showCaseHint =
@@ -130,14 +134,25 @@ export function DoubleOrderConfirmModal({
               htmlFor="double-order-name"
               className="mb-1 block text-sm text-gray-700 dark:text-neutral-300"
             >
-              Your Name <span className="text-red-500">*</span>
+              {signedInUsername ? (
+                "Confirmed By (signed-in user)"
+              ) : (
+                <>
+                  Your Name <span className="text-red-500">*</span>
+                </>
+              )}
             </Label>
             <TextInput
               id="double-order-name"
               ref={nameRef}
-              value={confirmedBy}
-              onChange={(e) => setConfirmedBy(e.target.value)}
+              value={effectiveName}
+              onChange={(e) => {
+                if (!signedInUsername) {
+                  setConfirmedBy(e.target.value);
+                }
+              }}
               placeholder="Enter your full name"
+              readOnly={Boolean(signedInUsername)}
               required
               disabled={busy}
             />

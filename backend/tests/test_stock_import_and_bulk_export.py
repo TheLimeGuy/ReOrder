@@ -12,6 +12,7 @@ from app import db as db_module
 from app import stock_import
 from app.main import app
 from app.xml_feeds import xml_registry
+from tests.auth_helpers import make_authenticated_client
 
 
 @pytest.fixture(autouse=True)
@@ -118,7 +119,7 @@ def test_stock_import_csv_54_columns_cp1252_and_constraints() -> None:
 
 
 def test_defaults_api_validation_and_persistence() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     g1 = client.get("/api/stock-import/defaults")
     assert g1.status_code == 200
@@ -153,7 +154,7 @@ def test_defaults_api_validation_and_persistence() -> None:
 
 
 def test_catalog_detection_and_bulk_zip_exports_with_new_and_alt_items() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
     _upload_synthetic_catalog(client)
 
     # Load a Pinnacle XML feed with barcode + brand metadata for XML enrichment
@@ -265,7 +266,7 @@ def test_catalog_detection_and_bulk_zip_exports_with_new_and_alt_items() -> None
 
 
 def test_same_brand_duplicate_uses_existing_itemno_in_po_and_skips_stock_import() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
     _upload_synthetic_catalog(client)
 
     # Same-brand alternative (LOGI-M171 in catalog vs Logitech M171 from Pinnacle with different SKU)

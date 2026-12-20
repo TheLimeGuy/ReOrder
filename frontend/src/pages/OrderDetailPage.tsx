@@ -6,7 +6,9 @@ import { DeleteTicketModal } from "../components/DeleteTicketModal";
 import { OrderItemsCardGrid } from "../components/OrderItemsCardGrid";
 import { OrderItemsTable } from "../components/OrderItemsTable";
 import { UploadTicketDocModal } from "../components/UploadTicketDocModal";
+import { useOptionalAuth } from "../hooks/useAuth";
 import { downloadBlobEndpoint, triggerFileDownload } from "../hooks/useSharedCartAndOrders";
+import { apiFetch } from "../lib/apiClient";
 import { extractApiError } from "../lib/apiError";
 import { safeDocumentUrl } from "../lib/safeHttpUrl";
 import {
@@ -148,6 +150,8 @@ export function OrderDetailPage({
   onOpenImportDefaults,
   ordersRevision = 0,
 }: OrderDetailPageProps) {
+  const auth = useOptionalAuth();
+  const signedInUsername = auth?.user?.username ?? null;
   const navigate = useNavigate();
   const { ticketId, supplierKey } = useParams<{
     ticketId?: string;
@@ -184,8 +188,7 @@ export function OrderDetailPage({
       setError(null);
       try {
         if (mode === "ticket" && ticketId) {
-          const res = await fetch(`/api/orders/${ticketId}`, {
-            credentials: "same-origin",
+          const res = await apiFetch(`/api/orders/${ticketId}`, {
             signal: controller.signal,
           });
           if (!res.ok) {
@@ -199,8 +202,7 @@ export function OrderDetailPage({
           setTicket(json);
           setAggregate(null);
         } else if (mode === "all") {
-          const res = await fetch("/api/orders/aggregate/all", {
-            credentials: "same-origin",
+          const res = await apiFetch("/api/orders/aggregate/all", {
             signal: controller.signal,
           });
           if (!res.ok) {
@@ -211,9 +213,9 @@ export function OrderDetailPage({
           setAggregate(json);
           setTicket(null);
         } else if (mode === "supplier" && supplierKey) {
-          const res = await fetch(
+          const res = await apiFetch(
             `/api/orders/aggregate/supplier/${encodeURIComponent(supplierKey)}`,
-            { credentials: "same-origin", signal: controller.signal }
+            { signal: controller.signal }
           );
           if (!res.ok) {
             throw await extractApiError(
@@ -748,15 +750,21 @@ export function OrderDetailPage({
 
               {(ticket.unacknowledgedDiscrepancyCount ?? 0) > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <TextInput
-                    sizing="sm"
-                    aria-label="Reviewer name"
-                    value={ackActor}
-                    onChange={(e) => setAckActor(e.target.value)}
-                    placeholder="Your name"
-                    className="w-28"
-                    disabled={busy}
-                  />
+                  {signedInUsername ? (
+                    <Badge color="gray" title="Signed-in reviewer">
+                      Reviewer: {signedInUsername}
+                    </Badge>
+                  ) : (
+                    <TextInput
+                      sizing="sm"
+                      aria-label="Reviewer name"
+                      value={ackActor}
+                      onChange={(e) => setAckActor(e.target.value)}
+                      placeholder="Your name"
+                      className="w-28"
+                      disabled={busy}
+                    />
+                  )}
                   <TextInput
                     sizing="sm"
                     aria-label="Review note"
@@ -775,7 +783,7 @@ export function OrderDetailPage({
                         setBusy(true);
                         void onAcknowledgeDiscrepancies(ticket.id, {
                           acknowledgeAll: true,
-                          actorName: ackActor.trim() || undefined,
+                          actorName: signedInUsername ?? (ackActor.trim() || undefined),
                           note: ackNote.trim() || undefined,
                         })
                           .then((updated) => setTicket(updated))
@@ -796,7 +804,7 @@ export function OrderDetailPage({
                       onClick={() => {
                         setBusy(true);
                         void onEscalateDiscrepancies(ticket.id, {
-                          actorName: ackActor.trim() || undefined,
+                          actorName: signedInUsername ?? (ackActor.trim() || undefined),
                           note: ackNote.trim() || undefined,
                         })
                           .then((updated) => setTicket(updated))
@@ -868,7 +876,7 @@ export function OrderDetailPage({
                             setBusy(true);
                             void onAcknowledgeDiscrepancies(ticket.id, {
                               discrepancyId: d.id,
-                              actorName: ackActor.trim() || undefined,
+                              actorName: signedInUsername ?? (ackActor.trim() || undefined),
                               note: ackNote.trim() || undefined,
                             })
                               .then((updated) => setTicket(updated))

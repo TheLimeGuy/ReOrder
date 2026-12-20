@@ -11,6 +11,7 @@ from app.reorder import (
     export_reorder_zip,
     load_stock_dataframe,
 )
+from tests.auth_helpers import make_authenticated_client
 
 
 def test_iqr_excludes_high_special_order_spike() -> None:
@@ -109,7 +110,7 @@ def test_export_zip_groups_by_supplier_and_excludes_zero_qty() -> None:
         alt_lines = zf.read("Syntech_Alt.csv").decode("utf-8").splitlines()
         assert alt_lines == ["Item Number,Quantity,Unit Price", "ALT-1,4,0"]
 
-    client = TestClient(app)
+    client = make_authenticated_client()
     res = client.post("/api/export", json={"items": payload})
     assert res.status_code == 200
     assert res.headers["content-type"] == "application/zip"
@@ -154,7 +155,7 @@ def test_export_zip_groups_like_suppliers() -> None:
 
 
 def test_api_analyze_and_export() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
     csv_bytes = (
         '"ITEMNO","DESCRIPTION","CAT","PERIOD 15","PERIOD 16","PERIOD 17","PERIOD 18",'
         '"PERIOD 19","PERIOD 20","MARGIN","IN STOCK","COST","SUPPLIER","IMPORT SUPPLIER",'
@@ -176,7 +177,7 @@ def test_api_analyze_and_export() -> None:
 
 
 def test_api_dictionary_endpoints() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
     res = client.get("/api/dictionary")
     assert res.status_code == 200
     cfg = res.json()
