@@ -7,6 +7,7 @@ import pytest
 
 from app import db as db_module
 from tests.auth_helpers import make_authenticated_client
+from tests.pdf_helpers import MINIMAL_PDF_BYTES, make_minimal_pdf
 
 
 @pytest.fixture(autouse=True)
@@ -132,7 +133,7 @@ def test_per_supplier_checkout_document_gates_revisions_and_shortfalls() -> None
         bad_doc = client.post(
             f"/api/orders/{ticket['id']}/documents",
             data={"doc_type": blocked_type, "is_revision": "false"},
-            files={"file": (f"{blocked_type}.pdf", b"%PDF-1.4 test", "application/pdf")},
+            files={"file": (f"{blocked_type}.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
         )
         assert bad_doc.status_code == 400
 
@@ -147,7 +148,7 @@ def test_per_supplier_checkout_document_gates_revisions_and_shortfalls() -> None
     bad_po = client.post(
         f"/api/orders/{ticket['id']}/documents",
         data={"doc_type": "po", "is_revision": "false"},
-        files={"file": ("blank.pdf", b"%PDF-1.4 dummy", "application/pdf")},
+        files={"file": ("blank.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert bad_po.status_code == 400
 
@@ -155,7 +156,7 @@ def test_per_supplier_checkout_document_gates_revisions_and_shortfalls() -> None
     po_up = client.post(
         f"/api/orders/{ticket['id']}/documents",
         data={"doc_type": "po", "is_revision": "false", "po_number": "PO-98765"},
-        files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert po_up.status_code == 200
     assert po_up.json()["status"] == "po_created"
@@ -171,7 +172,7 @@ def test_per_supplier_checkout_document_gates_revisions_and_shortfalls() -> None
             "is_revision": "false",
             "reconciliation_json": json.dumps([{"itemId": syn1_id, "quotedQty": -1}]),
         },
-        files={"file": ("quote.pdf", b"%PDF-1.4 quote", "application/pdf")},
+        files={"file": ("quote.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert bad_quote.status_code == 400
 
@@ -183,7 +184,7 @@ def test_per_supplier_checkout_document_gates_revisions_and_shortfalls() -> None
             "uploaded_by": "Bob",
             "reconciliation_json": json.dumps([{"itemId": syn1_id, "quotedQty": 3, "reason": "Supplier short stock"}]),
         },
-        files={"file": ("quote.pdf", b"%PDF-1.4 quote", "application/pdf")},
+        files={"file": ("quote.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert good_quote.status_code == 200
     t_quoted = good_quote.json()
@@ -196,7 +197,7 @@ def test_per_supplier_checkout_document_gates_revisions_and_shortfalls() -> None
     so_res = client.post(
         f"/api/orders/{ticket['id']}/documents",
         data={"doc_type": "sales_order", "is_revision": "false"},
-        files={"file": ("so.pdf", b"%PDF-1.4 so", "application/pdf")},
+        files={"file": ("so.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert so_res.status_code == 200
     assert so_res.json()["status"] == "dispatched"
@@ -210,7 +211,7 @@ def test_per_supplier_checkout_document_gates_revisions_and_shortfalls() -> None
             "is_revision": "false",
             "reconciliation_json": json.dumps([{"itemId": syn2_id, "receivedQty": 1, "reason": "Short-shipped"}]),
         },
-        files={"file": ("grv.pdf", b"%PDF-1.4 grv", "application/pdf")},
+        files={"file": ("grv.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert grv_res.status_code == 200
     t_booked = grv_res.json()
@@ -224,10 +225,11 @@ def test_per_supplier_checkout_document_gates_revisions_and_shortfalls() -> None
     assert dash["statusIndex"]["onOrderByKey"] == {}
 
     # Revised Quote rolls back from booked_in -> quote_received with v2 document
+    quote_v2_pdf = make_minimal_pdf(width=200, height=200)
     rev_res = client.post(
         f"/api/orders/{ticket['id']}/documents",
         data={"doc_type": "quote", "is_revision": "true"},
-        files={"file": ("quote_v2.pdf", b"%PDF-1.4 quote v2", "application/pdf")},
+        files={"file": ("quote_v2.pdf", quote_v2_pdf, "application/pdf")},
     )
     assert rev_res.status_code == 200
     t_rev = rev_res.json()
@@ -240,7 +242,7 @@ def test_per_supplier_checkout_document_gates_revisions_and_shortfalls() -> None
     # Document download works
     doc_dl = client.get(quote_docs[0]["downloadUrl"])
     assert doc_dl.status_code == 200
-    assert doc_dl.content == b"%PDF-1.4 quote v2"
+    assert doc_dl.content == quote_v2_pdf
 
 
 def test_cancel_and_delete_lifecycle_and_duplicate_detection() -> None:
@@ -305,7 +307,7 @@ def test_cart_survives_dataset_reset_action_readd_and_sse_broadcast() -> None:
         po_res = client.post(
             f"/api/orders/{ticket['id']}/documents",
             data={"doc_type": "po", "is_revision": "false", "po_number": "PO-555"},
-            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+            files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
         )
         assert po_res.status_code == 200
         item_id = ticket["items"][0]["id"]
@@ -316,7 +318,7 @@ def test_cart_survives_dataset_reset_action_readd_and_sse_broadcast() -> None:
                 "is_revision": "false",
                 "reconciliation_json": json.dumps([{"itemId": item_id, "quotedQty": 1}]),
             },
-            files={"file": ("q.pdf", b"%PDF-1.4 q", "application/pdf")},
+            files={"file": ("q.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
         ).json()
         ar_id = q_res["createdActionTicketId"]
 
@@ -394,7 +396,7 @@ def test_multiple_quotes_and_sales_orders_with_labels_and_mixed_branches() -> No
     po_res = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "po", "is_revision": "false", "po_number": "PO-MULTI-1"},
-        files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert po_res.status_code == 200
     assert po_res.json()["status"] == "po_created"
@@ -403,7 +405,7 @@ def test_multiple_quotes_and_sales_orders_with_labels_and_mixed_branches() -> No
     q1 = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "quote", "is_revision": "false", "label": "JHB"},
-        files={"file": ("quote_jhb.pdf", b"%PDF-1.4 q1", "application/pdf")},
+        files={"file": ("quote_jhb.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert q1.status_code == 200
     q1_data = q1.json()
@@ -417,7 +419,7 @@ def test_multiple_quotes_and_sales_orders_with_labels_and_mixed_branches() -> No
     q2 = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "quote", "is_revision": "false", "label": "CPT"},
-        files={"file": ("quote_cpt.pdf", b"%PDF-1.4 q2", "application/pdf")},
+        files={"file": ("quote_cpt.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert q2.status_code == 200
     q2_data = q2.json()
@@ -430,7 +432,7 @@ def test_multiple_quotes_and_sales_orders_with_labels_and_mixed_branches() -> No
     so1 = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "sales_order", "is_revision": "false", "label": "JHB"},
-        files={"file": ("so_jhb.pdf", b"%PDF-1.4 so1", "application/pdf")},
+        files={"file": ("so_jhb.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert so1.status_code == 200
     assert so1.json()["status"] == "dispatched"
@@ -439,7 +441,7 @@ def test_multiple_quotes_and_sales_orders_with_labels_and_mixed_branches() -> No
     so2 = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "sales_order", "is_revision": "false", "label": "CPT"},
-        files={"file": ("so_cpt.pdf", b"%PDF-1.4 so2", "application/pdf")},
+        files={"file": ("so_cpt.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert so2.status_code == 200
     so2_data = so2.json()
@@ -451,7 +453,7 @@ def test_multiple_quotes_and_sales_orders_with_labels_and_mixed_branches() -> No
     q3 = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "quote", "is_revision": "false", "label": "DBN"},
-        files={"file": ("quote_dbn.pdf", b"%PDF-1.4 q3", "application/pdf")},
+        files={"file": ("quote_dbn.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert q3.status_code == 200
     q3_data = q3.json()
@@ -463,7 +465,7 @@ def test_multiple_quotes_and_sales_orders_with_labels_and_mixed_branches() -> No
     grv = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "grv", "is_revision": "false"},
-        files={"file": ("grv.pdf", b"%PDF-1.4 grv", "application/pdf")},
+        files={"file": ("grv.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert grv.status_code == 200
     assert grv.json()["status"] == "booked_in"
@@ -472,7 +474,7 @@ def test_multiple_quotes_and_sales_orders_with_labels_and_mixed_branches() -> No
         bad = client.post(
             f"/api/orders/{tid}/documents",
             data={"doc_type": blocked, "is_revision": "false"},
-            files={"file": (f"{blocked}.pdf", b"%PDF-1.4 x", "application/pdf")},
+            files={"file": (f"{blocked}.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
         )
         assert bad.status_code == 400
 
@@ -480,7 +482,7 @@ def test_multiple_quotes_and_sales_orders_with_labels_and_mixed_branches() -> No
     rev = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "quote", "is_revision": "true", "label": "Revised"},
-        files={"file": ("quote_rev.pdf", b"%PDF-1.4 rev", "application/pdf")},
+        files={"file": ("quote_rev.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert rev.status_code == 200
     rev_data = rev.json()
@@ -513,7 +515,7 @@ def test_quote_and_sales_order_parse_preview_discrepancies_and_ack_escalate() ->
         client.post(
             f"/api/orders/{tid}/documents",
             data={"doc_type": "po", "po_number": "PO-66001"},
-            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+            files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
         ).status_code
         == 200
     )
@@ -590,7 +592,7 @@ def test_quote_and_sales_order_parse_preview_discrepancies_and_ack_escalate() ->
                 [{"rawSku": "EXTRA-99", "description": "Unexpected item", "qty": 1, "unitPrice": 75.0}]
             ),
         },
-        files={"file": ("so_cpt.pdf", b"%PDF-1.4 cpt", "application/pdf")},
+        files={"file": ("so_cpt.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert so2.status_code == 200
     so2_data = so2.json()
@@ -653,7 +655,7 @@ def test_rescan_ticket_documents_on_existing_uploads() -> None:
         client.post(
             f"/api/orders/{tid}/documents",
             data={"doc_type": "po", "po_number": "PO-66002"},
-            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+            files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
         ).status_code
         == 200
     )
@@ -710,7 +712,7 @@ def test_delivery_status_dispatched_backordered_and_partial_grv() -> None:
         client.post(
             f"/api/orders/{tid}/documents",
             data={"doc_type": "po", "po_number": "PO-66003"},
-            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+            files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
         ).status_code
         == 200
     )
@@ -761,7 +763,7 @@ def test_delivery_status_dispatched_backordered_and_partial_grv() -> None:
                 ]
             ),
         },
-        files={"file": ("grv.pdf", b"%PDF-1.4 grv", "application/pdf")},
+        files={"file": ("grv.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert up_grv.status_code == 200
     grv_data = up_grv.json()
@@ -794,7 +796,7 @@ def test_split_quote_reconciliation_accumulate_and_finalize() -> None:
     po_res = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "po", "is_revision": "false", "po_number": "PO-SPLIT-1"},
-        files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert po_res.status_code == 200
 
@@ -814,7 +816,7 @@ def test_split_quote_reconciliation_accumulate_and_finalize() -> None:
                 ]
             ),
         },
-        files={"file": ("q_jhb.pdf", b"%PDF-1.4 q1", "application/pdf")},
+        files={"file": ("q_jhb.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert q1.status_code == 200
     q1_data = q1.json()
@@ -833,7 +835,7 @@ def test_split_quote_reconciliation_accumulate_and_finalize() -> None:
             "reconciliation_mode": "accumulate",
             "reconciliation_json": json.dumps([{"itemId": id_b, "quotedQty": -2}]),
         },
-        files={"file": ("q_err.pdf", b"%PDF-1.4 err", "application/pdf")},
+        files={"file": ("q_err.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert bad_over.status_code == 400
 
@@ -841,7 +843,7 @@ def test_split_quote_reconciliation_accumulate_and_finalize() -> None:
     q2 = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "quote", "is_revision": "false", "label": "DBN"},
-        files={"file": ("q_dbn.pdf", b"%PDF-1.4 q2", "application/pdf")},
+        files={"file": ("q_dbn.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert q2.status_code == 200
     q2_data = q2.json()
@@ -864,7 +866,7 @@ def test_split_quote_reconciliation_accumulate_and_finalize() -> None:
                 ]
             ),
         },
-        files={"file": ("q_cpt.pdf", b"%PDF-1.4 q3", "application/pdf")},
+        files={"file": ("q_cpt.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert q3.status_code == 200
     q3_data = q3.json()
@@ -893,7 +895,7 @@ def test_multi_file_batch_upload_for_quotes_and_sales_orders() -> None:
     po_res = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "po", "is_revision": "false", "po_number": "PO-BATCH-1"},
-        files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert po_res.status_code == 200
 
@@ -906,8 +908,8 @@ def test_multi_file_batch_upload_for_quotes_and_sales_orders() -> None:
             "labels_json": json.dumps(["JHB", "CPT"]),
         },
         files=[
-            ("files", ("quote_jhb.pdf", b"%PDF-1.4 q_jhb", "application/pdf")),
-            ("files", ("quote_cpt.pdf", b"%PDF-1.4 q_cpt", "application/pdf")),
+            ("files", ("quote_jhb.pdf", MINIMAL_PDF_BYTES, "application/pdf")),
+            ("files", ("quote_cpt.pdf", MINIMAL_PDF_BYTES, "application/pdf")),
         ],
     )
     assert q_batch.status_code == 200
@@ -932,8 +934,8 @@ def test_multi_file_batch_upload_for_quotes_and_sales_orders() -> None:
             "labels_json": json.dumps(["JHB", "CPT"]),
         },
         files=[
-            ("files", ("so_jhb.pdf", b"%PDF-1.4 so_jhb", "application/pdf")),
-            ("files", ("so_cpt.pdf", b"%PDF-1.4 so_cpt", "application/pdf")),
+            ("files", ("so_jhb.pdf", MINIMAL_PDF_BYTES, "application/pdf")),
+            ("files", ("so_cpt.pdf", MINIMAL_PDF_BYTES, "application/pdf")),
         ],
     )
     assert so_batch.status_code == 200
@@ -959,8 +961,8 @@ def test_multi_file_batch_upload_for_quotes_and_sales_orders() -> None:
             "reconciliation_json": json.dumps([{"itemId": item_id, "quotedQty": 3, "reason": "Short 1"}]),
         },
         files=[
-            ("files", ("q_dbn.pdf", b"%PDF-1.4 q_dbn", "application/pdf")),
-            ("files", ("q_pe.pdf", b"%PDF-1.4 q_pe", "application/pdf")),
+            ("files", ("q_dbn.pdf", MINIMAL_PDF_BYTES, "application/pdf")),
+            ("files", ("q_pe.pdf", MINIMAL_PDF_BYTES, "application/pdf")),
         ],
     )
     assert q_batch2.status_code == 200
@@ -980,8 +982,8 @@ def test_multi_file_batch_upload_for_quotes_and_sales_orders() -> None:
             f"/api/orders/{tid}/documents",
             data={"doc_type": doc_type, "is_revision": is_rev},
             files=[
-                ("files", ("a.pdf", b"%PDF-1.4 a", "application/pdf")),
-                ("files", ("b.pdf", b"%PDF-1.4 b", "application/pdf")),
+                ("files", ("a.pdf", MINIMAL_PDF_BYTES, "application/pdf")),
+                ("files", ("b.pdf", MINIMAL_PDF_BYTES, "application/pdf")),
             ],
         )
         assert bad.status_code == 400
@@ -1068,7 +1070,7 @@ def test_add_cart_rejected_after_po_upload_and_invalid_targets() -> None:
     po_up = client.post(
         f"/api/orders/{ticket['id']}/documents",
         data={"doc_type": "po", "is_revision": "false", "po_number": "PO-55555"},
-        files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert po_up.status_code == 200
     assert po_up.json()["status"] == "po_created"
@@ -1129,7 +1131,7 @@ def test_partial_single_item_reconciliation_leaves_other_items_untouched() -> No
         client.post(
             f"/api/orders/{tid}/documents",
             data={"doc_type": "po", "is_revision": "false", "po_number": "PO-PART-1"},
-            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+            files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
         ).status_code
         == 200
     )
@@ -1143,7 +1145,7 @@ def test_partial_single_item_reconciliation_leaves_other_items_untouched() -> No
             "reconciliation_mode": "replace",
             "reconciliation_json": json.dumps([{"itemId": id_a, "quotedQty": 3, "reason": "Short 2"}]),
         },
-        files={"file": ("q1.pdf", b"%PDF-1.4 q1", "application/pdf")},
+        files={"file": ("q1.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert q1.status_code == 200
     q1_data = q1.json()
@@ -1181,7 +1183,7 @@ def test_revised_quote_upward_qty_restores_current_qty_and_clears_stale_grv() ->
         client.post(
             f"/api/orders/{tid}/documents",
             data={"doc_type": "po", "is_revision": "false", "po_number": "PO-REV-UP"},
-            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+            files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
         ).status_code
         == 200
     )
@@ -1199,7 +1201,7 @@ def test_revised_quote_upward_qty_restores_current_qty_and_clears_stale_grv() ->
                 ]
             ),
         },
-        files={"file": ("q1.pdf", b"%PDF-1.4 q1", "application/pdf")},
+        files={"file": ("q1.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert q1.status_code == 200
     assert q1.json()["items"][0]["currentQty"] == 2
@@ -1210,7 +1212,7 @@ def test_revised_quote_upward_qty_restores_current_qty_and_clears_stale_grv() ->
         client.post(
             f"/api/orders/{tid}/documents",
             data={"doc_type": "sales_order", "is_revision": "false"},
-            files={"file": ("so.pdf", b"%PDF-1.4 so", "application/pdf")},
+            files={"file": ("so.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
         ).status_code
         == 200
     )
@@ -1226,7 +1228,7 @@ def test_revised_quote_upward_qty_restores_current_qty_and_clears_stale_grv() ->
                 ]
             ),
         },
-        files={"file": ("grv.pdf", b"%PDF-1.4 grv", "application/pdf")},
+        files={"file": ("grv.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert grv.status_code == 200
     assert grv.json()["status"] == "booked_in"
@@ -1244,7 +1246,7 @@ def test_revised_quote_upward_qty_restores_current_qty_and_clears_stale_grv() ->
                 ]
             ),
         },
-        files={"file": ("q_rev1.pdf", b"%PDF-1.4 q_rev1", "application/pdf")},
+        files={"file": ("q_rev1.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert rev1.status_code == 200
     r1 = rev1.json()
@@ -1273,7 +1275,7 @@ def test_revised_quote_upward_qty_restores_current_qty_and_clears_stale_grv() ->
                 ]
             ),
         },
-        files={"file": ("q_rev2.pdf", b"%PDF-1.4 q_rev2", "application/pdf")},
+        files={"file": ("q_rev2.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert rev2.status_code == 200
     r2 = rev2.json()
@@ -1307,7 +1309,7 @@ def test_rescan_on_partial_so_preserves_accumulated_qty_and_mode() -> None:
         client.post(
             f"/api/orders/{tid}/documents",
             data={"doc_type": "po", "is_revision": "false", "po_number": "PO-RESCAN-PART"},
-            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+            files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
         ).status_code
         == 200
     )
@@ -1335,7 +1337,7 @@ def test_rescan_on_partial_so_preserves_accumulated_qty_and_mode() -> None:
             "reconciliation_mode": "accumulate",
             "reconciliation_json": json.dumps([{"itemId": id_b, "salesOrderQty": 2, "unitPrice": 50.0}]),
         },
-        files={"file": ("so_dbn.pdf", b"%PDF-1.4 manual", "application/pdf")},
+        files={"file": ("so_dbn.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert so2.status_code == 200
 
@@ -1368,7 +1370,7 @@ def test_status_transition_guards_cancel_booked_in_and_resolve_ar() -> None:
         client.post(
             f"/api/orders/{tid}/documents",
             data={"doc_type": "po", "is_revision": "false", "po_number": "PO-GUARD-1"},
-            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+            files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
         ).status_code
         == 200
     )
@@ -1379,7 +1381,7 @@ def test_status_transition_guards_cancel_booked_in_and_resolve_ar() -> None:
             "is_revision": "false",
             "reconciliation_json": json.dumps([{"itemId": item_id, "quotedQty": 2}]),
         },
-        files={"file": ("q.pdf", b"%PDF-1.4 q", "application/pdf")},
+        files={"file": ("q.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert q.status_code == 200
     ar_id_1 = q.json()["createdActionTicketId"]
@@ -1388,7 +1390,7 @@ def test_status_transition_guards_cancel_booked_in_and_resolve_ar() -> None:
         client.post(
             f"/api/orders/{tid}/documents",
             data={"doc_type": "sales_order", "is_revision": "false"},
-            files={"file": ("so.pdf", b"%PDF-1.4 so", "application/pdf")},
+            files={"file": ("so.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
         ).status_code
         == 200
     )
@@ -1399,7 +1401,7 @@ def test_status_transition_guards_cancel_booked_in_and_resolve_ar() -> None:
             "is_revision": "false",
             "reconciliation_json": json.dumps([{"itemId": item_id, "receivedQty": 1, "reason": "GRV short"}]),
         },
-        files={"file": ("grv.pdf", b"%PDF-1.4 grv", "application/pdf")},
+        files={"file": ("grv.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert grv.status_code == 200
     assert grv.json()["status"] == "booked_in"
