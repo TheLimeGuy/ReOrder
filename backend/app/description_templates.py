@@ -76,12 +76,16 @@ _VA_MAH_RE = re.compile(r"\b(\d+(?:\.\d+)?\s*(?:k?va|mah|wh|ah|kw))\b", re.IGNOR
 _FAN_MM_RE = re.compile(r"\b(80|90|92|120|140|240|280|360|420)\s*mm\b", re.IGNORECASE)
 _PORT_RE = re.compile(r"\b0?(\d{1,2})[-\s]?ports?\b", re.IGNORECASE)
 _DDR_RE = re.compile(r"\b(ddr[345])\b", re.IGNORECASE)
-_RAM_SPEED_RE = re.compile(r"\b(1333|1600|2133|2400|2666|3000|3200|3600|4800|5200|5600|6000|6400)\s*(?:mhz|mt/s|hz|mz)?\b", re.IGNORECASE)
+_RAM_SPEED_RE = re.compile(
+    r"\b(1333|1600|2133|2400|2666|3000|3200|3600|4800|5200|5600|6000|6400)\s*(?:mhz|mt/s|hz|mz)?\b", re.IGNORECASE
+)
 _REFRESH_RE = re.compile(r"\b(\d{2,3})\s*hz\b", re.IGNORECASE)
 _RES_RE = re.compile(r"\b(1080p|1440p|2160p|4k|8k|16k|fhd|qhd|uhd|uwqhd|hd\+?|\d{3,4}x\d{3,4})\b", re.IGNORECASE)
 _WIFI_RE = re.compile(r"\b((?:ax|ac|be)\d{3,4})\b", re.IGNORECASE)
 _CAT_CABLE_RE = re.compile(r"\b(cat\s*[5678][ae]?)\b", re.IGNORECASE)
-_CPU_RE = re.compile(r"\b((?:core\s*)?(?:i[3579]|r[3579]|ryzen\s*[3579]|u[579]|n\d{3,4})(?:[-\s]?\d{3,5}[a-z]{0,2})?)\b", re.IGNORECASE)
+_CPU_RE = re.compile(
+    r"\b((?:core\s*)?(?:i[3579]|r[3579]|ryzen\s*[3579]|u[579]|n\d{3,4})(?:[-\s]?\d{3,5}[a-z]{0,2})?)\b", re.IGNORECASE
+)
 _GPU_RE = re.compile(r"\b((?:rtx|gtx|rx|arc)\s*[a-z]?\d{3,4}(?:\s*(?:ti|super|xt|xtx|oc))?)\b", re.IGNORECASE)
 _CHIPSET_RE = re.compile(r"\b([abxhz]\d{3}m?(?:-[a-z0-9]+)?)\b", re.IGNORECASE)
 _SOCKET_RE = re.compile(r"\b(am[45]|lga\s*\d{4})\b", re.IGNORECASE)
@@ -121,16 +125,75 @@ _COLOR_ALIASES = {
 
 _STOP_MODEL_WORDS = frozenset(
     {
-        "WITH", "FOR", "AND", "THE", "IN", "TO", "OF", "ON", "AT", "BY", "FROM",
-        "INTERNAL", "EXTERNAL", "PORTABLE", "DESKTOP", "NOTEBOOK", "LAPTOP",
-        "DRIVE", "DISK", "CARD", "MEMORY", "SOLID", "STATE", "HARD", "MONITOR",
-        "SCREEN", "DISPLAY", "GAMING", "WIRELESS", "WIRED", "CORDED", "BLUETOOTH",
-        "SWITCH", "ROUTER", "ACCESS", "POINT", "CABLE", "ADAPTER", "ADAPTOR",
-        "CHARGER", "POWER", "SUPPLY", "CASE", "CHASSIS", "COOLER", "FAN",
-        "KEYBOARD", "MOUSE", "HEADSET", "CARTRIDGE", "TONER", "INK", "PRINTER",
-        "BACKPACK", "SLEEVE", "TOPLOADER", "BAG", "ENCLOSURE", "FILAMENT",
-        "ORIGINAL", "GENERIC", "SERIES", "EDITION", "PRO", "PLUS", "GEN",
-        "INCH", "INCHES", "OPTICAL",
+        "WITH",
+        "FOR",
+        "AND",
+        "THE",
+        "IN",
+        "TO",
+        "OF",
+        "ON",
+        "AT",
+        "BY",
+        "FROM",
+        "INTERNAL",
+        "EXTERNAL",
+        "PORTABLE",
+        "DESKTOP",
+        "NOTEBOOK",
+        "LAPTOP",
+        "DRIVE",
+        "DISK",
+        "CARD",
+        "MEMORY",
+        "SOLID",
+        "STATE",
+        "HARD",
+        "MONITOR",
+        "SCREEN",
+        "DISPLAY",
+        "GAMING",
+        "WIRELESS",
+        "WIRED",
+        "CORDED",
+        "BLUETOOTH",
+        "SWITCH",
+        "ROUTER",
+        "ACCESS",
+        "POINT",
+        "CABLE",
+        "ADAPTER",
+        "ADAPTOR",
+        "CHARGER",
+        "POWER",
+        "SUPPLY",
+        "CASE",
+        "CHASSIS",
+        "COOLER",
+        "FAN",
+        "KEYBOARD",
+        "MOUSE",
+        "HEADSET",
+        "CARTRIDGE",
+        "TONER",
+        "INK",
+        "PRINTER",
+        "BACKPACK",
+        "SLEEVE",
+        "TOPLOADER",
+        "BAG",
+        "ENCLOSURE",
+        "FILAMENT",
+        "ORIGINAL",
+        "GENERIC",
+        "SERIES",
+        "EDITION",
+        "PRO",
+        "PLUS",
+        "GEN",
+        "INCH",
+        "INCHES",
+        "OPTICAL",
     }
 )
 
@@ -183,7 +246,9 @@ def infer_fincon_category(
                 if mapped:
                     if mapped == "HDD" and ("external" in desc_l or "portable" in desc_l or "external" in sup_cat_l):
                         return "EXT"
-                    if mapped == "SSD" and ("external" in desc_l or "portable" in desc_l or "portable-ssd" in sup_cat_l):
+                    if mapped == "SSD" and (
+                        "external" in desc_l or "portable" in desc_l or "portable-ssd" in sup_cat_l
+                    ):
                         return "EXT"
                     return mapped
 
@@ -198,9 +263,7 @@ def infer_fincon_category(
         return "EXT" if _has_word(desc_l, "external|portable") else "SSD"
     if _has_word(desc_l, r"hard\s*drives?|hdd"):
         return "EXT" if _has_word(desc_l, "external|portable") else "HDD"
-    if _DDR_RE.search(desc_l) and not _has_word(
-        desc_l, r"gpu|gddr\d*|graphics|notebooks?|laptops?|motherboards?"
-    ):
+    if _DDR_RE.search(desc_l) and not _has_word(desc_l, r"gpu|gddr\d*|graphics|notebooks?|laptops?|motherboards?"):
         return "MEM"
     if _has_word(desc_l, "monitors?") or (_has_word(desc_l, "display") and _INCH_RE.search(desc_l)):
         return "MON"
@@ -251,7 +314,15 @@ def infer_fincon_category(
     if _has_word(desc_l, "toners?"):
         return "TON"
     if _has_word(desc_l, "ink|cartridges?"):
-        return "CHP" if _has_word(desc_l, "hp") else "CCN" if _has_word(desc_l, "canon") else "CEP" if _has_word(desc_l, "epson") else "CHP"
+        return (
+            "CHP"
+            if _has_word(desc_l, "hp")
+            else "CCN"
+            if _has_word(desc_l, "canon")
+            else "CEP"
+            if _has_word(desc_l, "epson")
+            else "CHP"
+        )
     if _has_word(desc_l, "printers?"):
         return "PRC"
     if _has_word(desc_l, "filaments?"):
@@ -334,8 +405,8 @@ def _extract_connectors(desc_l: str) -> str:
         desc_l,
     )
     if m:
-        left = m.group(1).upper().replace("TYPE-C", "TYPE-C").replace("TYPE C", "TYPE-C").replace("DISPLAYPORT", "DP")
-        right = m.group(2).upper().replace("TYPE-C", "TYPE-C").replace("TYPE C", "TYPE-C").replace("DISPLAYPORT", "DP")
+        left = m.group(1).upper().replace("TYPE C", "TYPE-C").replace("DISPLAYPORT", "DP")
+        right = m.group(2).upper().replace("TYPE C", "TYPE-C").replace("DISPLAYPORT", "DP")
         return f"{left} TO {right}"
     for kw_pat, label in (
         (r"usb-c", "TYPE-C"),
@@ -402,7 +473,11 @@ def extract_description_slots(
     fan_size = f"{fan_m.group(1)}MM" if fan_m else ""
 
     port_m = _PORT_RE.search(cleaned)
-    ports = f"{int(port_m.group(1)):02d} PORT" if (port_m and cat == "NCS" and int(port_m.group(1)) < 10) else (f"{port_m.group(1)} PORT" if port_m else "")
+    ports = (
+        f"{int(port_m.group(1)):02d} PORT"
+        if (port_m and cat == "NCS" and int(port_m.group(1)) < 10)
+        else (f"{port_m.group(1)} PORT" if port_m else "")
+    )
 
     ddr_m = _DDR_RE.search(cleaned)
     ddr_gen = ddr_m.group(1).upper() if ddr_m else ""
@@ -411,11 +486,7 @@ def extract_description_slots(
     ram_speed = f"{ram_spd_m.group(1)}MHZ" if ram_spd_m else ""
 
     is_non_ecc = "nonecc" in norm_tokens or _has_word(desc_l, r"non[-\s]?ecc")
-    if (
-        "sodimm" in norm_tokens
-        or "notebook" in norm_tokens
-        or _has_word(desc_l, r"so-dimm|laptop|notebook")
-    ):
+    if "sodimm" in norm_tokens or "notebook" in norm_tokens or _has_word(desc_l, r"so-dimm|laptop|notebook"):
         ram_form = "NB"
     elif (
         "rdimm" in norm_tokens
@@ -452,11 +523,17 @@ def extract_description_slots(
         else ('2.5"' if re.search(r"(?<![\d.])2\.5(?![\da-z])", desc_l) else "")
     )
     workload = (
-        "SKYHAWK" if _has_word(desc_l, "skyhawk") else
-        "IRONWOLF" if _has_word(desc_l, "ironwolf") else
-        "SURVEILLANCE" if _has_word(desc_l, "surveillance") else
-        "NAS" if _has_word(desc_l, "nas") else
-        "ENTERPRISE" if _has_word(desc_l, "enterprise") else ""
+        "SKYHAWK"
+        if _has_word(desc_l, "skyhawk")
+        else "IRONWOLF"
+        if _has_word(desc_l, "ironwolf")
+        else "SURVEILLANCE"
+        if _has_word(desc_l, "surveillance")
+        else "NAS"
+        if _has_word(desc_l, "nas")
+        else "ENTERPRISE"
+        if _has_word(desc_l, "enterprise")
+        else ""
     )
 
     usb_ver = (
@@ -465,11 +542,7 @@ def extract_description_slots(
         else (
             "USB2"
             if _has_word(desc_l, r"usb\s*2(?:\.0)?")
-            else (
-                "USB-C"
-                if _has_word(desc_l, r"usb-c|type-c|type\s+c")
-                else "USB"
-            )
+            else ("USB-C" if _has_word(desc_l, r"usb-c|type-c|type\s+c") else "USB")
         )
     )
 
@@ -479,11 +552,7 @@ def extract_description_slots(
         else (
             "MICRO SDHC"
             if ("microsdhc" in norm_tokens or _has_word(desc_l, r"micro\s*sdhc"))
-            else (
-                "MICRO SD"
-                if ("microsd" in norm_tokens or _has_word(desc_l, r"micro\s*sd"))
-                else "SD CARD"
-            )
+            else ("MICRO SD" if ("microsd" in norm_tokens or _has_word(desc_l, r"micro\s*sd")) else "SD CARD")
         )
     )
     enc_form = (
@@ -508,30 +577,46 @@ def extract_description_slots(
     bag_type = (
         "BACKPACK"
         if _has_word(desc_l, "backpacks?")
-        else ("SLEEVE" if _has_word(desc_l, "sleeves?") else ("TOPLOADER" if _has_word(desc_l, "toploaders?") else "BAG"))
+        else (
+            "SLEEVE" if _has_word(desc_l, "sleeves?") else ("TOPLOADER" if _has_word(desc_l, "toploaders?") else "BAG")
+        )
     )
 
-    poe = "POE+" if re.search(r"(?<![a-z0-9])poe\+(?![a-z0-9])", desc_l) else ("POE" if _has_word(desc_l, "poe") else "")
+    poe = (
+        "POE+" if re.search(r"(?<![a-z0-9])poe\+(?![a-z0-9])", desc_l) else ("POE" if _has_word(desc_l, "poe") else "")
+    )
     net_speed = "GIGABIT" if _has_word(desc_l, "gigabit|1000") else ("10/100" if _has_word(desc_l, "10/100") else "")
     wifi_m = _WIFI_RE.search(cleaned)
     wifi_class = wifi_m.group(1).upper() if wifi_m else ""
     nc_type = (
         "ACCESS POINT"
         if _has_word(desc_l, r"access\s+points?")
-        else ("RANGE EXTENDER" if _has_word(desc_l, "extenders?") else ("MESH" if _has_word(desc_l, "mesh") else "ADAPTER"))
+        else (
+            "RANGE EXTENDER"
+            if _has_word(desc_l, "extenders?")
+            else ("MESH" if _has_word(desc_l, "mesh") else "ADAPTER")
+        )
     )
 
     cat_cbl_m = _CAT_CABLE_RE.search(cleaned)
     cat_cable = re.sub(r"\s+", "", cat_cbl_m.group(1).upper()) if cat_cbl_m else ""
 
     connectivity = (
-        "BT/2.4GHZ" if (_has_word(desc_l, "bluetooth") or "bt" in norm_tokens) and "2.4ghz" in norm_tokens else
-        "BT" if (_has_word(desc_l, "bluetooth") or "bt" in norm_tokens) else
-        "2.4GHZ" if "2.4ghz" in norm_tokens else
-        "WIRELESS" if "wireless" in norm_tokens else
-        "3.5MM" if _has_word(desc_l, r"3\.5mm") else
-        "USB" if _has_word(desc_l, r"usb[-\w]*") else
-        "WIRED" if "wired" in norm_tokens else ""
+        "BT/2.4GHZ"
+        if (_has_word(desc_l, "bluetooth") or "bt" in norm_tokens) and "2.4ghz" in norm_tokens
+        else "BT"
+        if (_has_word(desc_l, "bluetooth") or "bt" in norm_tokens)
+        else "2.4GHZ"
+        if "2.4ghz" in norm_tokens
+        else "WIRELESS"
+        if "wireless" in norm_tokens
+        else "3.5MM"
+        if _has_word(desc_l, r"3\.5mm")
+        else "USB"
+        if _has_word(desc_l, r"usb[-\w]*")
+        else "WIRED"
+        if "wired" in norm_tokens
+        else ""
     )
 
     if _has_word(desc_l, r"win(?:dows)?\s*11\s*pro|w11p|win11p|11pro"):
@@ -559,11 +644,21 @@ def extract_description_slots(
     mb_form = (
         "M-ATX"
         if _has_word(desc_l, r"m-?atx|micro-atx")
-        else ("ITX" if _has_word(desc_l, r"(?:mini-)?itx") else ("E-ATX" if _has_word(desc_l, "e-atx") else ("ATX" if _has_word(desc_l, "atx") else "")))
+        else (
+            "ITX"
+            if _has_word(desc_l, r"(?:mini-)?itx")
+            else ("E-ATX" if _has_word(desc_l, "e-atx") else ("ATX" if _has_word(desc_l, "atx") else ""))
+        )
     )
     lighting = "ARGB" if _has_word(desc_l, "argb") else ("RGB" if _has_word(desc_l, "rgb") else "")
-    cooler_type = "LIQUID COOLER" if _has_word(desc_l, "liquid") else ("AIR COOLER" if _has_word(desc_l, "coolers?") else "FAN")
-    psu_rating = "PLATINUM" if _has_word(desc_l, "platinum") else ("GOLD" if _has_word(desc_l, "gold") else ("BRONZE" if _has_word(desc_l, "bronze") else ""))
+    cooler_type = (
+        "LIQUID COOLER" if _has_word(desc_l, "liquid") else ("AIR COOLER" if _has_word(desc_l, "coolers?") else "FAN")
+    )
+    psu_rating = (
+        "PLATINUM"
+        if _has_word(desc_l, "platinum")
+        else ("GOLD" if _has_word(desc_l, "gold") else ("BRONZE" if _has_word(desc_l, "bronze") else ""))
+    )
     modular = (
         "SEMI MOD"
         if _has_word(desc_l, r"semi[-\s]?mod(?:ular)?")
@@ -579,7 +674,11 @@ def extract_description_slots(
     printer_type = (
         "3-IN-1"
         if _has_word(desc_l, r"3-in-1|3\s+in\s+1")
-        else ("4-IN-1" if _has_word(desc_l, r"4-in-1|4\s+in\s+1") else ("ECOTANK" if _has_word(desc_l, "ecotank") else "LASER" if _has_word(desc_l, "laser") else ""))
+        else (
+            "4-IN-1"
+            if _has_word(desc_l, r"4-in-1|4\s+in\s+1")
+            else ("ECOTANK" if _has_word(desc_l, "ecotank") else "LASER" if _has_word(desc_l, "laser") else "")
+        )
     )
     filament_mat = next(
         (name for name, pat in _FILAMENT_PATTERNS if pat.search(desc_l)),
@@ -598,12 +697,31 @@ def extract_description_slots(
     captured_words = set(
         " ".join(
             [
-                brand_val, capacity, ram, storage, screen_size.replace('"', ""),
-                length, wattage, va_or_mah, fan_size, ddr_gen, ram_speed,
-                resolution, refresh, wifi_class, cat_cable, os_val, color,
-                cpu_val, gpu_model, chipset, socket,
+                brand_val,
+                capacity,
+                ram,
+                storage,
+                screen_size.replace('"', ""),
+                length,
+                wattage,
+                va_or_mah,
+                fan_size,
+                ddr_gen,
+                ram_speed,
+                resolution,
+                refresh,
+                wifi_class,
+                cat_cable,
+                os_val,
+                color,
+                cpu_val,
+                gpu_model,
+                chipset,
+                socket,
             ]
-        ).upper().split()
+        )
+        .upper()
+        .split()
     )
     model_tokens: list[str] = []
     for tok in re.findall(r"[A-Za-z0-9\-\./]+", cleaned):

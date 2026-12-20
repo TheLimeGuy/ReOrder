@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { Alert, Button, Card, Label, Spinner, TextInput } from "flowbite-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
@@ -29,6 +29,11 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const usernameInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    usernameInputRef.current?.focus();
+  }, []);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -77,13 +82,13 @@ export function LoginPage() {
               Username
             </Label>
             <TextInput
+              ref={usernameInputRef}
               id="login-username"
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Enter your username"
               autoComplete="username"
-              autoFocus
               required
               disabled={submitting}
             />
@@ -105,12 +110,7 @@ export function LoginPage() {
             />
           </div>
 
-          <Button
-            type="submit"
-            color="blue"
-            className="w-full"
-            disabled={submitting}
-          >
+          <Button type="submit" color="blue" className="w-full" disabled={submitting}>
             {submitting ? (
               <span className="inline-flex items-center gap-2">
                 <Spinner size="sm" />

@@ -16,7 +16,9 @@ _CAP_RE = re.compile(r"\b(\d+(?:gb|tb))\b", re.IGNORECASE)
 _INCH_RE = re.compile(r'\b(21\.5|22|23\.8|24|27|31\.5|32|34|14|15\.6|16|17\.3|17)(?:"|\'\'|\s*inch)\b', re.IGNORECASE)
 _LEN_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*(?:m|meter|meters|metre|metres)\b", re.IGNORECASE)
 _PORT_RE = re.compile(r"\b(\d{1,2})\s*[-\s]?ports?\b", re.IGNORECASE)
-_RAM_SPEED_RE = re.compile(r"\b(2400|2666|3000|3200|3600|4800|5200|5600|6000|6400)\s*(?:mhz|mt/s|hz|mz)?\b", re.IGNORECASE)
+_RAM_SPEED_RE = re.compile(
+    r"\b(2400|2666|3000|3200|3600|4800|5200|5600|6000|6400)\s*(?:mhz|mt/s|hz|mz)?\b", re.IGNORECASE
+)
 _KIT_RE = re.compile(r"\b(?:2\s*x\s*\d+gb|kit)\b", re.IGNORECASE)
 
 _CAP_TIER = {
@@ -59,9 +61,7 @@ def extract_attribute_key(
     raw_desc: str,
     norm_search: str,
     sig: str,
-    size_sets: set[str],
     num_sets: set[str],
-    strict_sets: set[int],
     type_sets: set[int],
     type_map: dict[str, int],
 ) -> tuple[Any, ...] | None:
@@ -77,7 +77,13 @@ def extract_attribute_key(
 
     # 1. Flash Drives
     if has_type("flashdrive") or cat == "FD":
-        if has_type("microsd") or has_type("sdcard") or has_type("compactflash") or "compactflash" in toks or "ssd" in toks:
+        if (
+            has_type("microsd")
+            or has_type("sdcard")
+            or has_type("compactflash")
+            or "compactflash" in toks
+            or "ssd" in toks
+        ):
             return None
         caps = [_norm_cap(m) for m in _CAP_RE.findall(norm_search)]
         if len(set(caps)) != 1:
@@ -169,11 +175,7 @@ def extract_attribute_key(
             or _has_word(raw_l, r"passport|elements|canvio|one\s+touch|expansion|lacie")
         )
         if is_ext:
-            ext_ff = (
-                "3.5"
-                if (_has_word(raw_l, "desktop|hub") or re.search(r'(?<![\d.])3\.5"', raw_l))
-                else "2.5"
-            )
+            ext_ff = "3.5" if (_has_word(raw_l, "desktop|hub") or re.search(r'(?<![\d.])3\.5"', raw_l)) else "2.5"
             return ("hdd", f"external-{ext_ff}", caps[0])
         if "surveillance" in toks or _has_word(raw_l, "skyhawk|purple"):
             workload = "surveillance"
@@ -193,9 +195,7 @@ def extract_attribute_key(
         spd_m = _RAM_SPEED_RE.search(norm_search)
         if len(set(caps)) == 1 and spd_m:
             speed = f"{spd_m.group(1)}mhz"
-            if "ecc" in toks or "rdimm" in toks or _has_word(
-                raw_l, r"reg|registered|synology|thinksys(?:tem)?|2rx4"
-            ):
+            if "ecc" in toks or "rdimm" in toks or _has_word(raw_l, r"reg|registered|synology|thinksys(?:tem)?|2rx4"):
                 ff = "ecc-rdimm"
             elif "sodimm" in toks or _has_word(raw_l, "so-dimm|laptop") or "notebook" in toks:
                 ff = "sodimm"
@@ -243,9 +243,7 @@ def extract_attribute_key(
         ports = str(int(pm.group(1)))
         sku_text = f"{item.get('itemNo', '') or ''} {item.get('sku', '') or ''}".lower()
         is_gigabit = (
-            "gigabit" in toks
-            or _has_word(raw_l, "10/100/1000")
-            or bool(re.search(r"\bsg(?:\d|-|$)", sku_text))
+            "gigabit" in toks or _has_word(raw_l, "10/100/1000") or bool(re.search(r"\bsg(?:\d|-|$)", sku_text))
         )
         speed = "gigabit" if is_gigabit else "10/100"
         is_poe = "poe" in toks or bool(re.search(r"\bpoe\+?(?![a-z0-9])", raw_l))
@@ -259,14 +257,9 @@ def extract_attribute_key(
     # 8. HDMI, Cat6/Cat5e, & USB-C-to-USB-C Cables
     is_usbc_to_usbc = "usb-c to usb-c" in norm_search or "usb-c-to-usb-c" in toks
     if (
-        "cable" in toks
-        or "ethernet" in toks
-        or "patch" in toks
-        or cat in ("CAB", "CVG", "CUC")
-        or is_usbc_to_usbc
+        "cable" in toks or "ethernet" in toks or "patch" in toks or cat in ("CAB", "CVG", "CUC") or is_usbc_to_usbc
     ) and not any(
-        w in toks
-        for w in ("adapter", "powerbank", "hub", "dock", "docking", "monitor", "enclosure", "switch")
+        w in toks for w in ("adapter", "powerbank", "hub", "dock", "docking", "monitor", "enclosure", "switch")
     ):
         len_m = _LEN_RE.search(norm_search)
         if len_m:
@@ -284,11 +277,7 @@ def extract_attribute_key(
                     and "vga" not in toks
                     and "dvi" not in toks
                 ):
-                    res = (
-                        "8k"
-                        if ("8k" in toks or bool(re.search(r"(?<![\d.])2\.1(?![\d.])", raw_l)))
-                        else "4k"
-                    )
+                    res = "8k" if ("8k" in toks or bool(re.search(r"(?<![\d.])2\.1(?![\d.])", raw_l))) else "4k"
                     return ("cable", "hdmi", length, res)
                 if "cat6" in toks or "cat5e" in toks:
                     std = "cat6" if "cat6" in toks else "cat5e"
@@ -303,19 +292,25 @@ def extract_attribute_key(
 
     # 10. Universal, Laptop-Brand, & USB-C Power Adapters / Chargers
     if (
-        has_type("adapter")
-        or has_type("charger")
-        or _has_word(raw_l, "chargers?|adaptors?")
-        or "adapter" in toks
-        or cat == "ADA"
-    ) and not any(
-        w in toks for w in ("hub", "dock", "monitor", "enclosure", "switch")
-    ) and not ("cable" in toks and not _has_word(raw_l, "chargers?") and "adapter" not in toks):
+        (
+            has_type("adapter")
+            or has_type("charger")
+            or _has_word(raw_l, "chargers?|adaptors?")
+            or "adapter" in toks
+            or cat == "ADA"
+        )
+        and not any(w in toks for w in ("hub", "dock", "monitor", "enclosure", "switch"))
+        and not ("cable" in toks and not _has_word(raw_l, "chargers?") and "adapter" not in toks)
+    ):
         wm = re.search(r"\b(\d{2,3})w\b", norm_search)
         if wm:
             watts = f"{wm.group(1)}w"
             laptop_brands = toks & {"hp", "dell", "acer", "lenovo", "asus", "toshiba", "mecer", "dynabook"}
-            if "usb-c" in toks or ("gan" in toks and watts in ("20w", "30w", "45w", "65w")) or (watts == "20w" and _has_word(raw_l, "wall")):
+            if (
+                "usb-c" in toks
+                or ("gan" in toks and watts in ("20w", "30w", "45w", "65w"))
+                or (watts == "20w" and _has_word(raw_l, "wall"))
+            ):
                 return ("charger", "usb-c", watts)
             if laptop_brands and len(laptop_brands) == 1:
                 return ("charger", next(iter(laptop_brands)), watts)
@@ -339,12 +334,22 @@ def extract_attribute_key(
             return ("powerbank", f"{mah_m.group(1)}mah")
 
     # 14. Directional DisplayPort -> HDMI & HDMI -> VGA Adapters (no length, not mini-DP)
-    if (_has_word(raw_l, "dp") or "displayport" in toks) and "hdmi" in toks and ("adapter" in toks or _has_word(raw_l, "adaptors?")):
-        if not _has_word(raw_l, r"mini(?:dp|displayport)?") and re.search(r"\b(?:dp|displayport)\s+to\s+hdmi\b", norm_search) and not _LEN_RE.search(norm_search):
+    if (
+        (_has_word(raw_l, "dp") or "displayport" in toks)
+        and "hdmi" in toks
+        and ("adapter" in toks or _has_word(raw_l, "adaptors?"))
+    ):
+        if (
+            not _has_word(raw_l, r"mini(?:dp|displayport)?")
+            and re.search(r"\b(?:dp|displayport)\s+to\s+hdmi\b", norm_search)
+            and not _LEN_RE.search(norm_search)
+        ):
             return ("adapter-dir", "dp-to-hdmi")
     if "hdmi" in toks and "vga" in toks and ("adapter" in toks or _has_word(raw_l, r"adaptors?|no\s+aud(?:io)?")):
         if re.search(r"\bhdmi\s+(?:m\s+)?to\s+vga\b", norm_search) and not _LEN_RE.search(norm_search):
-            has_aud = _has_word(raw_l, r"with\s+audio") or (_has_word(raw_l, "audio") and not _has_word(raw_l, r"no\s+aud(?:io)?"))
+            has_aud = _has_word(raw_l, r"with\s+audio") or (
+                _has_word(raw_l, "audio") and not _has_word(raw_l, r"no\s+aud(?:io)?")
+            )
             return ("adapter-dir", "hdmi-to-vga", has_aud)
 
     # 15. AIO Liquid CPU Coolers (radiator size: 120mm, 240mm, 280mm, 360mm)
@@ -358,7 +363,11 @@ def extract_attribute_key(
         wm = re.search(r"\b(\d{3,4})w\b", norm_search)
         if wm:
             watts = f"{wm.group(1)}w"
-            eff = "platinum" if "platinum" in toks else ("gold" if "gold" in toks else ("bronze" if "bronze" in toks else None))
+            eff = (
+                "platinum"
+                if "platinum" in toks
+                else ("gold" if "gold" in toks else ("bronze" if "bronze" in toks else None))
+            )
             if eff:
                 is_non_mod = _has_word(raw_l, r"non[-\s]?modular")
                 mod = "modular" if (_has_word(raw_l, "modular") and not is_non_mod) else "non-modular"

@@ -79,15 +79,13 @@ def _build_minimal_xlsx(rows: list[list[str]]) -> bytes:
             if is_num:
                 cells.append(f'<c r="{col}{r_idx}"><v>{val}</v></c>')
             else:
-                cells.append(
-                    f'<c r="{col}{r_idx}" t="inlineStr"><is><t>{val}</t></is></c>'
-                )
+                cells.append(f'<c r="{col}{r_idx}" t="inlineStr"><is><t>{val}</t></is></c>')
         sheet_rows.append(f'<row r="{r_idx}">{"".join(cells)}</row>')
 
     sheet_xml = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        f'<sheetData>{"".join(sheet_rows)}</sheetData></worksheet>'
+        f"<sheetData>{''.join(sheet_rows)}</sheetData></worksheet>"
     )
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:

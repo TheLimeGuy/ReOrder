@@ -1,8 +1,4 @@
-import {
-  CartResponse,
-  OrdersDashboardResponse,
-  OrderTicket,
-} from "../types/orders";
+import { CartResponse, OrdersDashboardResponse, OrderTicket } from "../types/orders";
 import { AnalyzeResponse, DictionaryConfig, StockItem } from "../types/stock";
 
 export const EMPTY_DICTIONARY: DictionaryConfig = {
@@ -42,9 +38,7 @@ export function makeStockItem(overrides: Partial<StockItem> = {}): StockItem {
   };
 }
 
-export function makeAnalyzeResponse(
-  items: StockItem[] = [makeStockItem()]
-): AnalyzeResponse {
+export function makeAnalyzeResponse(items: StockItem[] = [makeStockItem()]): AnalyzeResponse {
   return {
     items,
     allItemNos: items.map((i) => i.itemNo),

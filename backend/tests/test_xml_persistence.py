@@ -1,15 +1,13 @@
 from __future__ import annotations
 
+import socket
 from contextlib import asynccontextmanager
 from pathlib import Path
-import socket
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 
 import app.main as main_module
-from app.main import app
 from app.session_store import session_store
 from app.xml_feeds import XmlFeedRegistry, xml_registry
 from tests.auth_helpers import make_authenticated_client
@@ -97,7 +95,9 @@ def test_upload_overwrites_matching_supplier_and_clears_stale_nonlocal(tmp_path:
     # Upload with a different filename but same detected supplier ("Syntech")
     res = client.post(
         "/api/xml/upload",
-        files={"files": ("syntech-2026-12-09.xml", _syntech_xml("NEW-1", "New Syntech Item", qty=9), "application/xml")},
+        files={
+            "files": ("syntech-2026-12-09.xml", _syntech_xml("NEW-1", "New Syntech Item", qty=9), "application/xml")
+        },
     )
     assert res.status_code == 200
     body = res.json()
@@ -166,9 +166,7 @@ def test_url_import_writes_local_overwrites_and_survives_reload(
     monkeypatch.setattr(
         socket,
         "getaddrinfo",
-        lambda host, port, *args, **kwargs: [
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))
-        ],
+        lambda host, port, *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))],
     )
     monkeypatch.setattr(httpx.AsyncClient, "stream", _mock_stream)
 

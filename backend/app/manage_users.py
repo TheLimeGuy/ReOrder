@@ -35,9 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_create.add_argument("username", help="Username")
     p_create.add_argument("--password", help="Password (prompts securely if omitted)")
     p_create.add_argument("--admin", action="store_true", help="Grant admin role")
-    p_create.add_argument(
-        "--inactive", action="store_true", help="Create account in disabled state"
-    )
+    p_create.add_argument("--inactive", action="store_true", help="Create account in disabled state")
 
     p_rotate = sub.add_parser(
         "rotate",
@@ -65,11 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     with db_module.SessionLocal() as db:
         try:
             if args.command == "create":
-                password = (
-                    args.password
-                    if args.password is not None
-                    else _prompt_password(confirm=True)
-                )
+                password = args.password if args.password is not None else _prompt_password(confirm=True)
                 user = create_user(
                     db,
                     args.username,
@@ -77,17 +71,11 @@ def main(argv: list[str] | None = None) -> int:
                     is_admin=bool(args.admin),
                     is_active=not bool(args.inactive),
                 )
-                print(
-                    f"Created user '{user.username}' (admin={user.is_admin}, active={user.is_active})"
-                )
+                print(f"Created user '{user.username}' (admin={user.is_admin}, active={user.is_active})")
                 return 0
 
             if args.command in {"rotate", "set-password"}:
-                password = (
-                    args.password
-                    if args.password is not None
-                    else _prompt_password(confirm=True)
-                )
+                password = args.password if args.password is not None else _prompt_password(confirm=True)
                 user = rotate_user_password(db, args.username, password)
                 print(f"Rotated password and revoked active sessions for '{user.username}'")
                 return 0

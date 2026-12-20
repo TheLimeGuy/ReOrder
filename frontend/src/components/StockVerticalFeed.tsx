@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "flowbite-react";
 import { getNewItemKey, TableEntry } from "../lib/stockViewHelpers";
 import { AddToCartItemInput, ItemPendingStatus } from "../types/orders";
 import { DevicePosition } from "../types/stock";
@@ -12,16 +13,8 @@ interface StockVerticalFeedProps {
   altQtyOverrides: Record<string, number>;
   periodLabels?: string[];
   supplierOptions: string[];
-  onRecommendedQtyChange: (
-    itemNo: string,
-    qty: number,
-    calculatedQty?: number
-  ) => void;
-  onAltRecommendedQtyChange: (
-    altKey: string,
-    qty: number,
-    autoAltQty?: number
-  ) => void;
+  onRecommendedQtyChange: (itemNo: string, qty: number, calculatedQty?: number) => void;
+  onAltRecommendedQtyChange: (altKey: string, qty: number, autoAltQty?: number) => void;
   onSupplierChange?: (itemNo: string, supplier: string | null) => void;
   onSplitItem: (itemNo: string, groupMemberNos: string[]) => void;
   savedPosition: DevicePosition | null;
@@ -114,14 +107,10 @@ export function StockVerticalFeed({
         );
       }
       if (entry.kind === "new-item") {
-        return (
-          entry.key === savedPosition.entryKey ||
-          entry.item.sku === savedPosition.itemNo
-        );
+        return entry.key === savedPosition.entryKey || entry.item.sku === savedPosition.itemNo;
       }
       return (
-        entry.item.itemNo === savedPosition.entryKey ||
-        entry.item.itemNo === savedPosition.itemNo
+        entry.item.itemNo === savedPosition.entryKey || entry.item.itemNo === savedPosition.itemNo
       );
     });
     hasRestoredRef.current = true;
@@ -156,10 +145,7 @@ export function StockVerticalFeed({
       if (!el || entries.length === 0) return;
       const slotH = el.clientHeight;
       if (slotH <= 0) return;
-      const nextIdx = Math.max(
-        0,
-        Math.min(entries.length - 1, Math.round(el.scrollTop / slotH))
-      );
+      const nextIdx = Math.max(0, Math.min(entries.length - 1, Math.round(el.scrollTop / slotH)));
       setActiveIdx((prev) => {
         if (prev !== nextIdx) {
           hasRestoredRef.current = true;
@@ -197,8 +183,8 @@ export function StockVerticalFeed({
         {searchingNewItems
           ? "Searching supplier XML feeds..."
           : newSupplierError
-          ? `Supplier feed search error: ${newSupplierError}`
-          : "No stock items match the current filters."}
+            ? `Supplier feed search error: ${newSupplierError}`
+            : "No stock items match the current filters."}
       </div>
     );
   }
@@ -258,12 +244,15 @@ export function StockVerticalFeed({
       </div>
 
       {activeIdx > 0 && (
-        <button
+        <Button
           type="button"
+          color="blue"
+          pill
+          size="sm"
           onClick={() => jumpToIndex(0)}
           aria-label="Go to top"
           title="Go to top"
-          className="absolute bottom-12 right-3 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg transition hover:bg-blue-700 active:scale-95 focus:outline-none focus:ring-2 focus:ring-blue-400 dark:bg-blue-500 dark:hover:bg-blue-600"
+          className="absolute bottom-12 right-3 z-20 h-10 w-10 shadow-lg [&>span]:p-0"
         >
           <svg
             aria-hidden="true"
@@ -279,7 +268,7 @@ export function StockVerticalFeed({
               d="M5 15l7-7 7 7"
             />
           </svg>
-        </button>
+        </Button>
       )}
 
       <div className="flex shrink-0 items-center justify-between gap-2 border-t border-gray-200 bg-white px-2.5 py-1.5 text-xs dark:border-neutral-800 dark:bg-neutral-950">
@@ -288,31 +277,32 @@ export function StockVerticalFeed({
         </span>
 
         <div className="flex items-center gap-1.5">
-          <button
+          <Button
             type="button"
+            size="xs"
+            color="light"
             disabled={activeIdx <= 0}
             onClick={() => jumpToIndex(activeIdx - 1)}
             aria-label="Previous item"
-            className="inline-flex h-7 w-8 items-center justify-center rounded-md border border-gray-300 bg-gray-50 font-bold text-gray-700 disabled:opacity-40 dark:border-neutral-800 dark:bg-black dark:text-neutral-200"
+            className="h-7 w-8 [&>span]:p-0 [&>span]:font-bold"
           >
             ↑
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            size="xs"
+            color="light"
             disabled={activeIdx >= entries.length - 1}
             onClick={() => jumpToIndex(activeIdx + 1)}
             aria-label="Next item"
-            className="inline-flex h-7 w-8 items-center justify-center rounded-md border border-gray-300 bg-gray-50 font-bold text-gray-700 disabled:opacity-40 dark:border-neutral-800 dark:bg-black dark:text-neutral-200"
+            className="h-7 w-8 [&>span]:p-0 [&>span]:font-bold"
           >
             ↓
-          </button>
+          </Button>
         </div>
       </div>
 
-      <ImageLightbox
-        item={lightboxItem}
-        onClose={() => setLightboxItem(null)}
-      />
+      <ImageLightbox item={lightboxItem} onClose={() => setLightboxItem(null)} />
     </div>
   );
 }

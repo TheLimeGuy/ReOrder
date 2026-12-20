@@ -14,14 +14,13 @@ from app.session_store import DeviceSessionStore, session_store
 from app.xml_feeds import XmlFeedRegistry, xml_registry
 from tests.auth_helpers import make_authenticated_client
 
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_health_endpoint(tmp_path: Path) -> None:
     configure_database(f"sqlite:///{tmp_path / 'test.db'}", documents_dir=tmp_path / "documents")
-    client = TestClient(app)
-    resp = client.get("/api/health")
+    with TestClient(app) as client:
+        resp = client.get("/api/health")
     assert resp.status_code == 200
     assert resp.json() == {"status": "ok"}
 

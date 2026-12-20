@@ -6,11 +6,7 @@ import type { DoubleOrderPreviewItem } from "./components/DoubleOrderConfirmModa
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { OptionsDrawer } from "./components/OptionsDrawer";
 import { StockCardGrid } from "./components/StockCardGrid";
-import {
-  buildSupplierTags,
-  StockRowItem,
-  StockTable,
-} from "./components/StockTable";
+import { buildSupplierTags, StockRowItem, StockTable } from "./components/StockTable";
 import { UndoToast } from "./components/UndoToast";
 import { AuthProvider, AuthUser, useAuth } from "./hooks/useAuth";
 import { useDeviceSession } from "./hooks/useDeviceSession";
@@ -64,10 +60,7 @@ const StockImportDefaultsModal = lazy(() =>
     default: m.StockImportDefaultsModal,
   }))
 );
-import {
-  AddToCartItemInput,
-  DoubleOrderConfirmPayload,
-} from "./types/orders";
+import { AddToCartItemInput, DoubleOrderConfirmPayload } from "./types/orders";
 import {
   AnalyzeResponse,
   GroupPlacement,
@@ -79,10 +72,7 @@ import {
   XmlSearchResponse,
 } from "./types/stock";
 
-function isPrimarySupplierMatch(
-  itemSupplier: string,
-  feedSupplier: string
-): boolean {
+function isPrimarySupplierMatch(itemSupplier: string, feedSupplier: string): boolean {
   const a = itemSupplier.trim().toLowerCase();
   const b = feedSupplier.trim().toLowerCase();
   if (!a || !b) return false;
@@ -172,15 +162,11 @@ function AuthenticatedWorkspace({
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [inStockAtSupplierOnly, setInStockAtSupplierOnly] = useState(false);
   const [needsOrderOnly, setNeedsOrderOnly] = useState(true);
-  const [hidePendingItems, setHidePendingItems] = useState<boolean>(
-    loadHidePendingSetting
-  );
+  const [hidePendingItems, setHidePendingItems] = useState<boolean>(loadHidePendingSetting);
   const [groupSimilar, setGroupSimilar] = useState(true);
   const [groupPlacement, setGroupPlacement] = useState<GroupPlacement>("natural");
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
-  const [expandedSupplierItems, setExpandedSupplierItems] = useState<Set<string>>(
-    () => new Set()
-  );
+  const [expandedSupplierItems, setExpandedSupplierItems] = useState<Set<string>>(() => new Set());
   const [coverMonths, setCoverMonths] = useState(1);
 
   const [pendingDoubleOrder, setPendingDoubleOrder] = useState<{
@@ -189,19 +175,19 @@ function AuthenticatedWorkspace({
   } | null>(null);
 
   const [initialQtyOverrides] = useState(loadQtyOverrides);
-  const [recommendedQtyOverrides, setRecommendedQtyOverrides] = useState<
-    Record<string, number>
-  >(() => initialQtyOverrides.recommended);
+  const [recommendedQtyOverrides, setRecommendedQtyOverrides] = useState<Record<string, number>>(
+    () => initialQtyOverrides.recommended
+  );
   const recommendedQtyOverridesRef = useRef(recommendedQtyOverrides);
   recommendedQtyOverridesRef.current = recommendedQtyOverrides;
-  const [altQtyOverrides, setAltQtyOverrides] = useState<
-    Record<string, number>
-  >(() => initialQtyOverrides.alt);
+  const [altQtyOverrides, setAltQtyOverrides] = useState<Record<string, number>>(
+    () => initialQtyOverrides.alt
+  );
   const altQtyOverridesRef = useRef(altQtyOverrides);
   altQtyOverridesRef.current = altQtyOverrides;
-  const [newItemQtyOverrides, setNewItemQtyOverrides] = useState<
-    Record<string, number>
-  >(() => initialQtyOverrides.newItem);
+  const [newItemQtyOverrides, setNewItemQtyOverrides] = useState<Record<string, number>>(
+    () => initialQtyOverrides.newItem
+  );
   const newItemQtyOverridesRef = useRef(newItemQtyOverrides);
   newItemQtyOverridesRef.current = newItemQtyOverrides;
   const [newSupplierItems, setNewSupplierItems] = useState<NewSupplierItem[]>([]);
@@ -210,9 +196,7 @@ function AuthenticatedWorkspace({
   const [searchingNewItems, setSearchingNewItems] = useState(false);
   const [newSupplierError, setNewSupplierError] = useState<string | null>(null);
   const [ordersRevision, setOrdersRevision] = useState(0);
-  const [supplierOverrides, setSupplierOverrides] = useState<
-    Record<string, string>
-  >({});
+  const [supplierOverrides, setSupplierOverrides] = useState<Record<string, string>>({});
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [stockImportDefaultsOpen, setStockImportDefaultsOpen] = useState(false);
   const [resetModalOpen, setResetModalOpen] = useState(false);
@@ -273,10 +257,7 @@ function AuthenticatedWorkspace({
         });
 
         if (!response.ok) {
-          throw await extractApiError(
-            response,
-            `Request failed (${response.status})`
-          );
+          throw await extractApiError(response, `Request failed (${response.status})`);
         }
 
         const json: AnalyzeResponse = await response.json();
@@ -296,9 +277,7 @@ function AuthenticatedWorkspace({
           setMissingStockFile(true);
           setError(null);
         } else {
-          setError(
-            err instanceof Error ? err.message : "Failed to load stock data"
-          );
+          setError(err instanceof Error ? err.message : "Failed to load stock data");
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -310,11 +289,7 @@ function AuthenticatedWorkspace({
   );
 
   const handleRemoteDatasetReset = useCallback(
-    (
-      _epoch: number,
-      _reason: string | null,
-      options?: { skipRefetch?: boolean }
-    ) => {
+    (_epoch: number, _reason: string | null, options?: { skipRefetch?: boolean }) => {
       resetAllQuantitiesAndView(true);
       setUploadedFile(null);
       if (!options?.skipRefetch) {
@@ -392,11 +367,7 @@ function AuthenticatedWorkspace({
   }, [fetchStockData, needsOrderOnly, coverMonths, syncEpochFromResponse]);
 
   useEffect(() => {
-    saveQtyOverrides(
-      recommendedQtyOverrides,
-      altQtyOverrides,
-      newItemQtyOverrides
-    );
+    saveQtyOverrides(recommendedQtyOverrides, altQtyOverrides, newItemQtyOverrides);
   }, [recommendedQtyOverrides, altQtyOverrides, newItemQtyOverrides]);
 
   useEffect(() => {
@@ -413,9 +384,7 @@ function AuthenticatedWorkspace({
 
     const backendSortKey =
       hasExplicitSort &&
-      ["cost", "inStock", "itemNo", "description", "supplier", "cat"].includes(
-        sortKey
-      )
+      ["cost", "inStock", "itemNo", "description", "supplier", "cat"].includes(sortKey)
         ? sortKey
         : null;
 
@@ -496,13 +465,11 @@ function AuthenticatedWorkspace({
       data.allItemNos && data.allItemNos.length > 0
         ? new Set(data.allItemNos)
         : !needsOrderOnly
-        ? new Set(data.items.map((it) => it.itemNo))
-        : null;
+          ? new Set(data.items.map((it) => it.itemNo))
+          : null;
     if (!validItemNos || validItemNos.size === 0) return;
 
-    const validFeedSuppliers = new Set(
-      (data.loadedFeeds ?? []).map((f) => f.supplierName)
-    );
+    const validFeedSuppliers = new Set((data.loadedFeeds ?? []).map((f) => f.supplierName));
     const pruned = pruneStaleQtyOverrides(
       recommendedQtyOverridesRef.current,
       altQtyOverridesRef.current,
@@ -525,9 +492,7 @@ function AuthenticatedWorkspace({
   const sortedBaseRows = useMemo((): StockRowItem[] => {
     if (!data) return [];
     const q = search.trim();
-    const preparedQuery = q
-      ? prepareSearchQuery(q, data.dictionary)
-      : undefined;
+    const preparedQuery = q ? prepareSearchQuery(q, data.dictionary) : undefined;
     const supplierSet = new Set(selectedSuppliers);
     const categorySet = new Set(selectedCategories);
 
@@ -542,9 +507,7 @@ function AuthenticatedWorkspace({
       }
       if (
         inStockAtSupplierOnly &&
-        !(item.supplierMatches ?? []).some(
-          (m) => m.stockQty !== null && m.stockQty > 0
-        )
+        !(item.supplierMatches ?? []).some((m) => m.stockQty !== null && m.stockQty > 0)
       ) {
         return false;
       }
@@ -568,17 +531,13 @@ function AuthenticatedWorkspace({
     let visibleItems = directMatches;
     if (groupSimilar) {
       const matchedGroupIds = new Set(
-        directMatches
-          .map((it) => it.groupId)
-          .filter((gid): gid is string => Boolean(gid))
+        directMatches.map((it) => it.groupId).filter((gid): gid is string => Boolean(gid))
       );
       if (matchedGroupIds.size > 0) {
         const directIds = new Set(directMatches.map((it) => it.itemNo));
         const extraGroupMembers = data.items.filter(
           (it) =>
-            !directIds.has(it.itemNo) &&
-            it.groupId !== null &&
-            matchedGroupIds.has(it.groupId)
+            !directIds.has(it.itemNo) && it.groupId !== null && matchedGroupIds.has(it.groupId)
         );
         visibleItems = [...directMatches, ...extraGroupMembers];
       }
@@ -608,8 +567,7 @@ function AuthenticatedWorkspace({
           const candMonthlySum = candidate.monthlySales.reduce((a, b) => a + b, 0);
           if (
             candidate.averageSales > topMember.averageSales ||
-            (candidate.averageSales === topMember.averageSales &&
-              candMonthlySum > topMonthlySum)
+            (candidate.averageSales === topMember.averageSales && candMonthlySum > topMonthlySum)
           ) {
             topMember = candidate;
             topMonthlySum = candMonthlySum;
@@ -650,13 +608,9 @@ function AuthenticatedWorkspace({
         if (sB !== sA) return sB - sA;
       }
       const valA =
-        sortKey === "recommendedQty"
-          ? (qtyOverrides[a.itemNo] ?? a.recommendedQty)
-          : a[sortKey];
+        sortKey === "recommendedQty" ? (qtyOverrides[a.itemNo] ?? a.recommendedQty) : a[sortKey];
       const valB =
-        sortKey === "recommendedQty"
-          ? (qtyOverrides[b.itemNo] ?? b.recommendedQty)
-          : b[sortKey];
+        sortKey === "recommendedQty" ? (qtyOverrides[b.itemNo] ?? b.recommendedQty) : b[sortKey];
 
       if (sortKey === "lastPurchased" || sortKey === "lastSold") {
         const timeA = parseDate(String(valA ?? ""))?.getTime() ?? null;
@@ -690,6 +644,7 @@ function AuthenticatedWorkspace({
       }
       return 0;
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resetVersion intentionally triggers re-sort from recommendedQtyOverridesRef
   }, [
     data,
     search,
@@ -710,9 +665,7 @@ function AuthenticatedWorkspace({
         ? sortedBaseRows
         : sortedBaseRows.map((item) => {
             const override = recommendedQtyOverrides[item.itemNo];
-            return override !== undefined
-              ? { ...item, recommendedQty: override }
-              : item;
+            return override !== undefined ? { ...item, recommendedQty: override } : item;
           });
 
     // Hide In-Cart & On-Order items when toggle is ON and no search query is active
@@ -775,18 +728,14 @@ function AuthenticatedWorkspace({
     return keys;
   }, [filteredAndSortedItems]);
 
-  const totalExpandableCount =
-    visibleGroupIds.length + visibleSupplierExpandKeys.length;
+  const totalExpandableCount = visibleGroupIds.length + visibleSupplierExpandKeys.length;
 
   const allGroupsExpanded =
     totalExpandableCount > 0 &&
     visibleGroupIds.every((gid) => expandedGroups.has(gid)) &&
     visibleSupplierExpandKeys.every((k) => expandedSupplierItems.has(k));
 
-  const toggleSetKey = (
-    setter: React.Dispatch<React.SetStateAction<Set<string>>>,
-    key: string
-  ) => {
+  const toggleSetKey = (setter: React.Dispatch<React.SetStateAction<Set<string>>>, key: string) => {
     setter((prev) => {
       const next = new Set(prev);
       if (next.has(key)) {
@@ -798,8 +747,7 @@ function AuthenticatedWorkspace({
     });
   };
 
-  const handleToggleGroupExpand = (groupId: string) =>
-    toggleSetKey(setExpandedGroups, groupId);
+  const handleToggleGroupExpand = (groupId: string) => toggleSetKey(setExpandedGroups, groupId);
 
   const handleToggleSupplierExpand = (itemNo: string) =>
     toggleSetKey(setExpandedSupplierItems, itemNo);
@@ -825,11 +773,7 @@ function AuthenticatedWorkspace({
     }
   };
 
-  const handleRecommendedQtyChange = (
-    itemNo: string,
-    qty: number,
-    calculatedQty?: number
-  ) => {
+  const handleRecommendedQtyChange = (itemNo: string, qty: number, calculatedQty?: number) => {
     setRecommendedQtyOverrides((prev) => {
       if (calculatedQty !== undefined && qty === calculatedQty) {
         if (!(itemNo in prev)) return prev;
@@ -841,11 +785,7 @@ function AuthenticatedWorkspace({
     });
   };
 
-  const handleAltRecommendedQtyChange = (
-    altKey: string,
-    qty: number,
-    autoAltQty?: number
-  ) => {
+  const handleAltRecommendedQtyChange = (altKey: string, qty: number, autoAltQty?: number) => {
     setAltQtyOverrides((prev) => {
       if (autoAltQty !== undefined && qty === autoAltQty) {
         if (!(altKey in prev)) return prev;
@@ -915,25 +855,17 @@ function AuthenticatedWorkspace({
         body: formData,
       });
       if (!response.ok) {
-        throw await extractApiError(
-          response,
-          `Upload failed (${response.status})`
-        );
+        throw await extractApiError(response, `Upload failed (${response.status})`);
       }
       const json: AnalyzeResponse = await response.json();
       resetAllQuantitiesAndView(true);
       setUploadedFile(pendingStockFile);
       setMissingStockFile(false);
       setData(json);
-      acknowledgeLocalReset(
-        json.datasetEpoch,
-        `New stock file uploaded: ${pendingStockFile.name}`
-      );
+      acknowledgeLocalReset(json.datasetEpoch, `New stock file uploaded: ${pendingStockFile.name}`);
       setPendingStockFile(null);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to upload stock file"
-      );
+      setError(err instanceof Error ? err.message : "Failed to upload stock file");
       setPendingStockFile(null);
     } finally {
       setUploadingStock(false);
@@ -1005,15 +937,12 @@ function AuthenticatedWorkspace({
   const itemOverrideCount = Object.keys(recommendedQtyOverrides).length;
   const altOverrideCount = Object.keys(altQtyOverrides).length;
   const newItemOverrideCount = Object.keys(newItemQtyOverrides).length;
-  const totalOverrideCount =
-    itemOverrideCount + altOverrideCount + newItemOverrideCount;
+  const totalOverrideCount = itemOverrideCount + altOverrideCount + newItemOverrideCount;
 
   const visibleNewSupplierItems = useMemo(
     () =>
       inStockAtSupplierOnly
-        ? newSupplierItems.filter(
-            (item) => item.stockQty !== null && item.stockQty > 0
-          )
+        ? newSupplierItems.filter((item) => item.stockQty !== null && item.stockQty > 0)
         : newSupplierItems,
     [newSupplierItems, inStockAtSupplierOnly]
   );
@@ -1041,134 +970,135 @@ function AuthenticatedWorkspace({
   }, [isMobileFeedLayout]);
 
   return (
-      <div
-        className={
-          isMobileFeedLayout
-            ? "flex h-[100dvh] w-full flex-col overflow-hidden px-2.5 pt-2 pb-1"
-            : "w-full px-2.5 py-2.5 sm:px-5 sm:py-4"
-        }
-      >
-        <input
-          ref={stockFileInputRef}
-          type="file"
-          accept=".txt,.csv"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) {
-              setPendingStockFile(file);
-            }
-            e.target.value = "";
-          }}
-        />
+    <div
+      className={
+        isMobileFeedLayout
+          ? "flex h-[100dvh] w-full flex-col overflow-hidden px-2.5 pt-2 pb-1"
+          : "w-full px-2.5 py-2.5 sm:px-5 sm:py-4"
+      }
+    >
+      {/* eslint-disable-next-line no-restricted-syntax -- Programmatically triggered hidden file input for Upload Stock action */}
+      <input
+        ref={stockFileInputRef}
+        type="file"
+        accept=".txt,.csv"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) {
+            setPendingStockFile(file);
+          }
+          e.target.value = "";
+        }}
+      />
 
-        <AppHeader
-          search={search}
-          onSearchChange={(v) => {
-            setSearch(v);
-            setPage(1);
-          }}
-          viewMode={viewMode}
-          onViewModeChange={setViewMode}
-          activeFilterCount={activeFilterCount}
-          selectedSuppliers={selectedSuppliers}
-          selectedCategories={selectedCategories}
-          inStockAtSupplierOnly={inStockAtSupplierOnly}
-          onClearSuppliers={() => {
-            setSelectedSuppliers([]);
-            setPage(1);
-          }}
-          onClearCategories={() => {
-            setSelectedCategories([]);
-            setPage(1);
-          }}
-          onClearInStockAtSupplierOnly={() => {
-            setInStockAtSupplierOnly(false);
-            setPage(1);
-          }}
-          onClearAllFilters={() => {
-            setSearch("");
-            setSelectedSuppliers([]);
-            setSelectedCategories([]);
-            setInStockAtSupplierOnly(false);
-            setPage(1);
-          }}
-          onOpenMenu={() => setDrawerOpen(true)}
-          cartItemCount={cart.totalItems}
-          cartUnitCount={cart.totalUnits}
-          activeOrderCount={activeOrderCount}
-          actionRequiredCount={actionRequiredCount}
-          isDark={isDark}
-          onToggleTheme={onToggleTheme}
-          sseStatus={sseStatus}
-          username={user.username}
-          onLogout={onLogout}
-          loggingOut={loggingOut}
-        />
+      <AppHeader
+        search={search}
+        onSearchChange={(v) => {
+          setSearch(v);
+          setPage(1);
+        }}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+        activeFilterCount={activeFilterCount}
+        selectedSuppliers={selectedSuppliers}
+        selectedCategories={selectedCategories}
+        inStockAtSupplierOnly={inStockAtSupplierOnly}
+        onClearSuppliers={() => {
+          setSelectedSuppliers([]);
+          setPage(1);
+        }}
+        onClearCategories={() => {
+          setSelectedCategories([]);
+          setPage(1);
+        }}
+        onClearInStockAtSupplierOnly={() => {
+          setInStockAtSupplierOnly(false);
+          setPage(1);
+        }}
+        onClearAllFilters={() => {
+          setSearch("");
+          setSelectedSuppliers([]);
+          setSelectedCategories([]);
+          setInStockAtSupplierOnly(false);
+          setPage(1);
+        }}
+        onOpenMenu={() => setDrawerOpen(true)}
+        cartItemCount={cart.totalItems}
+        cartUnitCount={cart.totalUnits}
+        activeOrderCount={activeOrderCount}
+        actionRequiredCount={actionRequiredCount}
+        isDark={isDark}
+        onToggleTheme={onToggleTheme}
+        sseStatus={sseStatus}
+        username={user.username}
+        onLogout={onLogout}
+        loggingOut={loggingOut}
+      />
 
-        <OptionsDrawer
-          open={drawerOpen}
-          onClose={() => setDrawerOpen(false)}
-          sortKey={sortKey}
-          sortDir={sortDir}
-          onSort={handleSort}
-          suppliers={filterSuppliers}
-          selectedSuppliers={selectedSuppliers}
-          onSelectedSuppliersChange={(v) => {
-            setSelectedSuppliers(v);
-            setPage(1);
-          }}
-          categories={data?.categories ?? []}
-          selectedCategories={selectedCategories}
-          onSelectedCategoriesChange={(v) => {
-            setSelectedCategories(v);
-            setPage(1);
-          }}
-          inStockAtSupplierOnly={inStockAtSupplierOnly}
-          onInStockAtSupplierOnlyChange={(v) => {
-            setInStockAtSupplierOnly(v);
-            setPage(1);
-          }}
-          activeFilterCount={activeFilterCount}
-          onClearFilters={() => {
-            setSearch("");
-            setSelectedSuppliers([]);
-            setSelectedCategories([]);
-            setInStockAtSupplierOnly(false);
-            setPage(1);
-          }}
-          viewMode={viewMode}
-          onViewModeChange={setViewMode}
-          needsOrderOnly={needsOrderOnly}
-          onNeedsOrderOnlyChange={setNeedsOrderOnly}
-          hidePendingItems={hidePendingItems}
-          onHidePendingItemsChange={setHidePendingItems}
-          coverMonths={coverMonths}
-          onCoverMonthsChange={setCoverMonths}
-          groupSimilar={groupSimilar}
-          onGroupSimilarChange={(v) => {
-            setGroupSimilar(v);
-            setPage(1);
-          }}
-          groupPlacement={groupPlacement}
-          onGroupPlacementChange={(v) => {
-            setGroupPlacement(v);
-            setPage(1);
-          }}
-          uploadedFileName={uploadedFile?.name ?? activeStockName}
-          onUploadStockClick={() => stockFileInputRef.current?.click()}
-          feedCount={data?.loadedFeeds?.length ?? 0}
-          onOpenXmlModal={() => setImportModalOpen(true)}
-          onOpenImportDefaults={() => setStockImportDefaultsOpen(true)}
-          totalOverrideCount={totalOverrideCount}
-          onOpenResetModal={() => setResetModalOpen(true)}
-          cartItemCount={cart.totalItems}
-          activeOrderCount={activeOrderCount}
-          actionRequiredCount={actionRequiredCount}
-          loading={loading}
-          isDark={isDark}
-          onToggleTheme={onToggleTheme}
-        />
+      <OptionsDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        sortKey={sortKey}
+        sortDir={sortDir}
+        onSort={handleSort}
+        suppliers={filterSuppliers}
+        selectedSuppliers={selectedSuppliers}
+        onSelectedSuppliersChange={(v) => {
+          setSelectedSuppliers(v);
+          setPage(1);
+        }}
+        categories={data?.categories ?? []}
+        selectedCategories={selectedCategories}
+        onSelectedCategoriesChange={(v) => {
+          setSelectedCategories(v);
+          setPage(1);
+        }}
+        inStockAtSupplierOnly={inStockAtSupplierOnly}
+        onInStockAtSupplierOnlyChange={(v) => {
+          setInStockAtSupplierOnly(v);
+          setPage(1);
+        }}
+        activeFilterCount={activeFilterCount}
+        onClearFilters={() => {
+          setSearch("");
+          setSelectedSuppliers([]);
+          setSelectedCategories([]);
+          setInStockAtSupplierOnly(false);
+          setPage(1);
+        }}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+        needsOrderOnly={needsOrderOnly}
+        onNeedsOrderOnlyChange={setNeedsOrderOnly}
+        hidePendingItems={hidePendingItems}
+        onHidePendingItemsChange={setHidePendingItems}
+        coverMonths={coverMonths}
+        onCoverMonthsChange={setCoverMonths}
+        groupSimilar={groupSimilar}
+        onGroupSimilarChange={(v) => {
+          setGroupSimilar(v);
+          setPage(1);
+        }}
+        groupPlacement={groupPlacement}
+        onGroupPlacementChange={(v) => {
+          setGroupPlacement(v);
+          setPage(1);
+        }}
+        uploadedFileName={uploadedFile?.name ?? activeStockName}
+        onUploadStockClick={() => stockFileInputRef.current?.click()}
+        feedCount={data?.loadedFeeds?.length ?? 0}
+        onOpenXmlModal={() => setImportModalOpen(true)}
+        onOpenImportDefaults={() => setStockImportDefaultsOpen(true)}
+        totalOverrideCount={totalOverrideCount}
+        onOpenResetModal={() => setResetModalOpen(true)}
+        cartItemCount={cart.totalItems}
+        activeOrderCount={activeOrderCount}
+        actionRequiredCount={actionRequiredCount}
+        loading={loading}
+        isDark={isDark}
+        onToggleTheme={onToggleTheme}
+      />
 
       {resetNotice && (
         <Alert color="info" className="mb-2" onDismiss={dismissResetNotice}>
@@ -1181,19 +1111,16 @@ function AuthenticatedWorkspace({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>{error}</span>
             {location.pathname === "/" && !data && !loading && (
-              <button
+              <Button
                 type="button"
+                size="xs"
+                color="light"
                 onClick={() =>
-                  void fetchStockData(
-                    needsOrderOnly,
-                    coverMonths,
-                    syncEpochFromResponse
-                  )
+                  void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse)
                 }
-                className="rounded border border-red-300 bg-white px-2 py-0.5 text-xs font-semibold text-red-800 hover:bg-red-50 dark:border-red-800 dark:bg-neutral-900 dark:text-red-200"
               >
                 Retry
-              </button>
+              </Button>
             )}
           </div>
         </Alert>
@@ -1221,7 +1148,8 @@ function AuthenticatedWorkspace({
                       No Stock File Loaded
                     </h1>
                     <p className="mt-2 text-sm text-gray-600 dark:text-neutral-400">
-                      Upload <code className="font-mono">STOCKLEVELINFO.TXT</code> to calculate reorder quantities and match against supplier feeds.
+                      Upload <code className="font-mono">STOCKLEVELINFO.TXT</code> to calculate
+                      reorder quantities and match against supplier feeds.
                     </p>
                     <div className="mt-5 flex flex-wrap justify-center gap-2">
                       <Button
@@ -1231,22 +1159,14 @@ function AuthenticatedWorkspace({
                       >
                         Upload STOCKLEVELINFO.TXT
                       </Button>
-                      <Button
-                        size="sm"
-                        color="light"
-                        onClick={() => setImportModalOpen(true)}
-                      >
+                      <Button size="sm" color="light" onClick={() => setImportModalOpen(true)}>
                         Supplier Feeds
                       </Button>
                       <Button
                         size="sm"
                         color="light"
                         onClick={() =>
-                          void fetchStockData(
-                            needsOrderOnly,
-                            coverMonths,
-                            syncEpochFromResponse
-                          )
+                          void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse)
                         }
                       >
                         Retry
@@ -1263,11 +1183,7 @@ function AuthenticatedWorkspace({
                         size="sm"
                         color="blue"
                         onClick={() =>
-                          void fetchStockData(
-                            needsOrderOnly,
-                            coverMonths,
-                            syncEpochFromResponse
-                          )
+                          void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse)
                         }
                       >
                         Retry
@@ -1586,21 +1502,22 @@ function AuthenticatedWorkspace({
         message={undoState?.label ?? null}
         onUndo={() =>
           void undoLastAdd().catch((err) =>
-            setError(
-              err instanceof Error ? err.message : "Failed to undo cart change"
-            )
+            setError(err instanceof Error ? err.message : "Failed to undo cart change")
           )
         }
         onDismiss={dismissUndo}
       />
 
       {!isMobileFeedLayout && showScrollTop && (
-        <button
+        <Button
           type="button"
+          color="blue"
+          pill
+          size="sm"
           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
           aria-label="Go to top"
           title="Go to top"
-          className="fixed bottom-5 right-5 z-30 inline-flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg transition hover:bg-blue-700 active:scale-95 focus:outline-none focus:ring-2 focus:ring-blue-400 dark:bg-blue-500 dark:hover:bg-blue-600"
+          className="fixed bottom-5 right-5 z-30 h-10 w-10 shadow-lg [&>span]:p-0"
         >
           <svg
             aria-hidden="true"
@@ -1616,9 +1533,9 @@ function AuthenticatedWorkspace({
               d="M5 15l7-7 7 7"
             />
           </svg>
-        </button>
+        </Button>
       )}
-      </div>
+    </div>
   );
 }
 

@@ -15,7 +15,7 @@ import defusedxml.ElementTree as ET
 from defusedxml import DefusedXmlException
 from fastapi import HTTPException
 from pypdf import PdfReader
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, selectinload
 
@@ -28,13 +28,6 @@ from app.doc_parser import (
     match_lines_to_ticket_items,
     parse_document_lines,
 )
-from app.security import (
-    DocumentSecurityError,
-    _parse_http_url,
-    resolve_contained_path,
-    resolve_safe_download_spec,
-    validate_uploaded_document,
-)
 from app.models import (
     CartItem,
     OrderTicket,
@@ -45,6 +38,13 @@ from app.models import (
     TicketEvent,
 )
 from app.reorder import _normalize_supplier_for_export, _sanitize_supplier_filename, export_reorder_csv
+from app.security import (
+    DocumentSecurityError,
+    _parse_http_url,
+    resolve_contained_path,
+    resolve_safe_download_spec,
+    validate_uploaded_document,
+)
 from app.stock_import import (
     CatalogIndex,
     build_xml_metadata_index,
@@ -241,9 +241,7 @@ def _safe_json_loads(raw: str | None, fallback: Any) -> Any:
 
 
 def _next_ticket_number(db: Session, prefix: str, offset: int = 0) -> str:
-    existing = db.scalars(
-        select(OrderTicket.ticket_number).where(OrderTicket.ticket_number.like(f"{prefix}-%"))
-    ).all()
+    existing = db.scalars(select(OrderTicket.ticket_number).where(OrderTicket.ticket_number.like(f"{prefix}-%"))).all()
     max_num = 0
     for code in existing:
         parts = code.split("-", 1)
@@ -278,9 +276,7 @@ def _serialize_cart_item(
         config=dict_config,
     )
     is_same_brand_dup = existing_dup_item_no is not None
-    needs_import = (not is_same_brand_dup) and is_item_missing_from_catalog(
-        item.sku, item.is_new_item, cat_skus
-    )
+    needs_import = (not is_same_brand_dup) and is_item_missing_from_catalog(item.sku, item.is_new_item, cat_skus)
     export_item_no = existing_dup_item_no or item.sku
     fincon_cat = ""
     fincon_desc = ""
@@ -400,12 +396,8 @@ def _serialize_discrepancy(d: TicketDiscrepancy) -> dict[str, Any]:
         "description": d.description,
         "expectedQty": d.expected_qty,
         "actualQty": d.actual_qty,
-        "expectedUnitPrice": (
-            round(float(d.expected_unit_price), 2) if d.expected_unit_price is not None else None
-        ),
-        "actualUnitPrice": (
-            round(float(d.actual_unit_price), 2) if d.actual_unit_price is not None else None
-        ),
+        "expectedUnitPrice": (round(float(d.expected_unit_price), 2) if d.expected_unit_price is not None else None),
+        "actualUnitPrice": (round(float(d.actual_unit_price), 2) if d.actual_unit_price is not None else None),
         "priceDiff": round(float(d.price_diff), 2) if d.price_diff is not None else None,
         "priceDiffPct": round(float(d.price_diff_pct), 2) if d.price_diff_pct is not None else None,
         "note": d.note,
@@ -448,9 +440,7 @@ def _serialize_ticket_item(
         config=d_cfg,
     )
     is_same_brand_dup = existing_dup_item_no is not None
-    needs_import = (not is_same_brand_dup) and is_item_missing_from_catalog(
-        item.sku, item.is_new_item, cat_skus
-    )
+    needs_import = (not is_same_brand_dup) and is_item_missing_from_catalog(item.sku, item.is_new_item, cat_skus)
     export_item_no = existing_dup_item_no or item.sku
     fincon_cat = ""
     fincon_desc = ""
@@ -510,13 +500,9 @@ def _serialize_ticket_item(
         "quotedQty": item.quoted_qty,
         "salesOrderQty": item.sales_order_qty,
         "receivedQty": item.received_qty,
-        "quotedUnitPrice": (
-            round(float(item.quoted_unit_price), 2) if item.quoted_unit_price is not None else None
-        ),
+        "quotedUnitPrice": (round(float(item.quoted_unit_price), 2) if item.quoted_unit_price is not None else None),
         "salesOrderUnitPrice": (
-            round(float(item.sales_order_unit_price), 2)
-            if item.sales_order_unit_price is not None
-            else None
+            round(float(item.sales_order_unit_price), 2) if item.sales_order_unit_price is not None else None
         ),
         "qtyLoweredByQuote": item.qty_lowered_by_quote,
         "discrepancies": discrepancies_out,
@@ -549,11 +535,7 @@ def _doc_order_key(d: TicketDocument) -> tuple[datetime, int]:
 
 def _latest_upstream_revision_key(documents: list[TicketDocument]) -> tuple[datetime, int] | None:
     return max(
-        (
-            _doc_order_key(d)
-            for d in documents
-            if d.is_revision and d.doc_type in ("po", "quote", "sales_order")
-        ),
+        (_doc_order_key(d) for d in documents if d.is_revision and d.doc_type in ("po", "quote", "sales_order")),
         default=None,
     )
 
@@ -597,9 +579,7 @@ def _build_ticket_delivery_context(ticket: OrderTicket) -> dict[str, Any]:
         elif ln.doc_type == "grv" and ln.document_id in active_grv_ids:
             grv_lines_exist = True
             if ln.ticket_item_id is not None:
-                grv_qty_by_item[ln.ticket_item_id] = grv_qty_by_item.get(ln.ticket_item_id, 0) + max(
-                    0, ln.qty
-                )
+                grv_qty_by_item[ln.ticket_item_id] = grv_qty_by_item.get(ln.ticket_item_id, 0) + max(0, ln.qty)
 
     return {
         "has_grv_doc": has_grv_doc,
@@ -628,9 +608,7 @@ def _compute_item_delivery_info(
         else (item.received_qty if (has_grv_doc and item.received_qty is not None) else 0)
     )
     so_qty = item.sales_order_qty
-    pending_delivery_qty = (
-        max(0, (so_qty or 0) - effective_grv_qty) if so_qty is not None else 0
-    )
+    pending_delivery_qty = max(0, (so_qty or 0) - effective_grv_qty) if so_qty is not None else 0
 
     delivery_status: str | None = None
     if so_qty is not None or grv_lines_exist:
@@ -673,9 +651,7 @@ def _serialize_ticket(
     d_cfg = dict_config if dict_config is not None else load_dictionary()
 
     delivery_ctx = _build_ticket_delivery_context(ticket)
-    discrepancies_list = [
-        _serialize_discrepancy(d) for d in (getattr(ticket, "discrepancies", None) or [])
-    ]
+    discrepancies_list = [_serialize_discrepancy(d) for d in (getattr(ticket, "discrepancies", None) or [])]
     discrepancies_by_item: dict[int, list[dict[str, Any]]] = {}
     for d_ser in discrepancies_list:
         tid = d_ser.get("ticketItemId")
@@ -703,12 +679,8 @@ def _serialize_ticket(
     has_duplicates = any(len(it["duplicateTickets"]) > 0 for it in items)
     has_lowered_qty = any(it.qty_lowered_by_quote for it in ticket.items)
     has_over_rec = any(it["isOverRecommended"] for it in items)
-    new_item_count = sum(
-        1 for it in items if it["currentQty"] > 0 and it["needsStockImport"]
-    )
-    supplier_link_count = sum(
-        1 for it in items if it["currentQty"] > 0 and it["isSameBrandDuplicate"]
-    )
+    new_item_count = sum(1 for it in items if it["currentQty"] > 0 and it["needsStockImport"])
+    supplier_link_count = sum(1 for it in items if it["currentQty"] > 0 and it["isSameBrandDuplicate"])
 
     ordered_docs = sorted(
         ticket.documents,
@@ -759,8 +731,7 @@ def _serialize_ticket(
         "missingFromSoCount": sum(1 for it in items if it.get("deliveryStatus") == "missing_from_so"),
         "undeliveredItemCount": len(undelivered_items),
         "undeliveredUnitCount": sum(
-            max(0, int(it.get("originalOrderedQty") or 0) - int(it.get("grvQty") or 0))
-            for it in undelivered_items
+            max(0, int(it.get("originalOrderedQty") or 0) - int(it.get("grvQty") or 0)) for it in undelivered_items
         ),
     }
 
@@ -1012,9 +983,7 @@ def _validate_cart_payload_items(payload_items: list[dict[str, Any]]) -> list[di
         average_sales = _validate_float_field(
             raw.get("averageSales"), "averageSales", min_val=0.0, max_val=MAX_METRIC_ABS, default=0.0
         )
-        margin = _validate_float_field(
-            raw.get("margin"), "margin", min_val=None, max_val=MAX_METRIC_ABS, default=0.0
-        )
+        margin = _validate_float_field(raw.get("margin"), "margin", min_val=None, max_val=MAX_METRIC_ABS, default=0.0)
         calc_rec = _validate_int_field(
             raw.get("calculatedRecommendedQty"),
             "calculatedRecommendedQty",
@@ -1105,9 +1074,7 @@ def _upsert_cart_items(
                     detail=f"Cart quantity for {item_data['sku']} exceeds maximum ({MAX_QTY})",
                 )
             raise OperationalError("Concurrent cart item removal", params=None, orig=Exception("retry"))
-        deltas.append(
-            {"cartItemId": existing_id, "addedQty": item_data["qty"], "wasCreated": False}
-        )
+        deltas.append({"cartItemId": existing_id, "addedQty": item_data["qty"], "wasCreated": False})
 
     for item_data in validated_items:
         existing = db.scalar(
@@ -1169,7 +1136,9 @@ def _upsert_cart_items(
     return deltas
 
 
-def add_cart_items(db: Session, payload_items: list[dict[str, Any]], confirmation: dict[str, Any] | None = None) -> dict[str, Any]:
+def add_cart_items(
+    db: Session, payload_items: list[dict[str, Any]], confirmation: dict[str, Any] | None = None
+) -> dict[str, Any]:
     if not payload_items:
         raise HTTPException(status_code=400, detail="At least one item is required")
 
@@ -1251,7 +1220,7 @@ def remove_cart_item(db: Session, item_id: int) -> dict[str, Any]:
 
 
 def clear_cart(db: Session) -> dict[str, Any]:
-    db.query(CartItem).delete()
+    db.execute(delete(CartItem))
     db.commit()
     return get_cart_response(db)
 
@@ -1296,16 +1265,10 @@ def _cart_row_to_ticket_item(row: CartItem, ticket_id: int) -> OrderTicketItem:
     )
 
 
-def checkout_supplier(
-    db: Session, supplier_key: str, *, actor_name: str | None = None
-) -> dict[str, Any]:
+def checkout_supplier(db: Session, supplier_key: str, *, actor_name: str | None = None) -> dict[str, Any]:
     created_ticket_id: int | None = None
     for attempt in range(_MAX_DB_RETRIES):
-        rows = db.scalars(
-            select(CartItem)
-            .where(CartItem.supplier_key == supplier_key)
-            .order_by(CartItem.id)
-        ).all()
+        rows = db.scalars(select(CartItem).where(CartItem.supplier_key == supplier_key).order_by(CartItem.id)).all()
         if not rows:
             raise HTTPException(status_code=404, detail="No cart items found for this supplier")
 
@@ -1375,11 +1338,7 @@ def add_cart_to_ticket(
     if not ok:
         raise HTTPException(status_code=400, detail=reason)
 
-    rows = db.scalars(
-        select(CartItem)
-        .where(CartItem.supplier_key == supplier_key)
-        .order_by(CartItem.id)
-    ).all()
+    rows = db.scalars(select(CartItem).where(CartItem.supplier_key == supplier_key).order_by(CartItem.id)).all()
     if not rows:
         raise HTTPException(status_code=404, detail="No cart items found for this supplier")
 
@@ -1405,9 +1364,7 @@ def add_cart_to_ticket(
                 existing.calculated_recommended_qty, row.calculated_recommended_qty
             )
             existing.is_new_item = existing.is_new_item or row.is_new_item
-            existing.double_order_confirmed = (
-                existing.double_order_confirmed or row.double_order_confirmed
-            )
+            existing.double_order_confirmed = existing.double_order_confirmed or row.double_order_confirmed
             existing.is_special_order = existing.is_special_order or row.is_special_order
             existing.confirmed_by = existing.confirmed_by or row.confirmed_by
             existing.confirmed_at = existing.confirmed_at or row.confirmed_at
@@ -1484,11 +1441,7 @@ def _resolve_item_export_routing(
 
 
 def export_ticket_po_csv(db: Session, ticket_id: int) -> tuple[str, str]:
-    ticket = db.scalar(
-        select(OrderTicket)
-        .options(selectinload(OrderTicket.items))
-        .where(OrderTicket.id == ticket_id)
-    )
+    ticket = db.scalar(select(OrderTicket).options(selectinload(OrderTicket.items)).where(OrderTicket.id == ticket_id))
     if not ticket:
         raise HTTPException(status_code=404, detail="Order ticket not found")
 
@@ -1556,11 +1509,7 @@ def export_ticket_stock_import_csv(
     ticket_id: int,
     known_catalog_skus: frozenset[str] | None = None,
 ) -> tuple[str, bytes]:
-    ticket = db.scalar(
-        select(OrderTicket)
-        .options(selectinload(OrderTicket.items))
-        .where(OrderTicket.id == ticket_id)
-    )
+    ticket = db.scalar(select(OrderTicket).options(selectinload(OrderTicket.items)).where(OrderTicket.id == ticket_id))
     if not ticket:
         raise HTTPException(status_code=404, detail="Order ticket not found")
 
@@ -1640,9 +1589,7 @@ def export_cart_all_po_zip(
     known_catalog_skus: frozenset[str] | None = None,
 ) -> tuple[str, bytes]:
     rows = db.scalars(
-        select(CartItem)
-        .where(CartItem.ordered_qty > 0)
-        .order_by(CartItem.supplier_display, CartItem.id)
+        select(CartItem).where(CartItem.ordered_qty > 0).order_by(CartItem.supplier_display, CartItem.id)
     ).all()
     if not rows:
         raise HTTPException(status_code=400, detail="Cart has no orderable items to export")
@@ -1718,9 +1665,7 @@ def export_orders_all_po_zip(
         raise HTTPException(status_code=400, detail=f"Invalid export scope '{scope}'")
 
     tickets = db.scalars(stmt).all()
-    orderable_tickets = [
-        t for t in tickets if any(it.current_qty > 0 for it in t.items)
-    ]
+    orderable_tickets = [t for t in tickets if any(it.current_qty > 0 for it in t.items)]
     if not orderable_tickets:
         raise HTTPException(status_code=400, detail="No orderable tickets found to export")
 
@@ -1810,9 +1755,7 @@ def _recompute_doc_type_aggregates_and_discrepancies(
     latest_doc_id = active_docs[-1].id if active_docs else None
 
     active_lines = [
-        ln
-        for ln in (ticket.document_lines or [])
-        if ln.doc_type == doc_type and ln.document_id in active_doc_ids
+        ln for ln in (ticket.document_lines or []) if ln.doc_type == doc_type and ln.document_id in active_doc_ids
     ]
 
     # Aggregate qty and weighted-average unit price per ticket_item_id
@@ -1909,7 +1852,9 @@ def _recompute_doc_type_aggregates_and_discrepancies(
                     actual_unit_price=desc["actualUnitPrice"],
                     price_diff=desc["priceDiff"],
                     price_diff_pct=desc["priceDiffPct"],
-                    note=item.shortfall_reason if desc["discrepancyType"] in ("qty_shortfall", "missing_item") else None,
+                    note=item.shortfall_reason
+                    if desc["discrepancyType"] in ("qty_shortfall", "missing_item")
+                    else None,
                     acknowledged=ack_info is not None,
                     acknowledged_by=ack_info[0] if ack_info else None,
                     acknowledged_note=ack_info[1] if ack_info else None,
@@ -2111,9 +2056,7 @@ def preview_ticket_document_parse(
         )
         all_extracted.extend(res["lines"])
 
-    matched_lines, unmatched_lines = match_lines_to_ticket_items(
-        all_extracted, ticket.items, dict_config=dict_cfg
-    )
+    matched_lines, unmatched_lines = match_lines_to_ticket_items(all_extracted, ticket.items, dict_config=dict_cfg)
 
     # Aggregate matched lines per ticket item across all uploaded files
     batch_qty: dict[int, int] = {}
@@ -2167,9 +2110,7 @@ def preview_ticket_document_parse(
             else None
         )
 
-        effective_total_qty = (
-            (prior_qty + parsed_qty) if parsed_qty is not None else None
-        )
+        effective_total_qty = (prior_qty + parsed_qty) if parsed_qty is not None else None
         descs = evaluate_item_discrepancies(
             po_qty=item.original_ordered_qty,
             po_unit_price=float(item.unit_price),
@@ -2216,37 +2157,6 @@ def preview_ticket_document_parse(
         "unmatchedLines": unmatched_lines,
         "summary": summary_counts,
     }
-
-
-def upload_ticket_document(
-    db: Session,
-    ticket_id: int,
-    filename: str,
-    content_type: str | None,
-    raw_bytes: bytes,
-    doc_type: str,
-    is_revision: bool = False,
-    label: str | None = None,
-    notes: str | None = None,
-    uploaded_by: str | None = None,
-    po_number: str | None = None,
-    reconciliation: list[dict[str, Any]] | None = None,
-    reconciliation_mode: str = "replace",
-    unexpected_lines: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    return upload_ticket_documents(
-        db=db,
-        ticket_id=ticket_id,
-        uploads=[(filename, content_type, raw_bytes, label)],
-        doc_type=doc_type,
-        is_revision=is_revision,
-        notes=notes,
-        uploaded_by=uploaded_by,
-        po_number=po_number,
-        reconciliation=reconciliation,
-        reconciliation_mode=reconciliation_mode,
-        unexpected_lines=unexpected_lines,
-    )
 
 
 def upload_ticket_documents(
@@ -2396,9 +2306,7 @@ def upload_ticket_documents(
         for entry in reconciliation:
             if not isinstance(entry, dict):
                 raise HTTPException(status_code=400, detail="Each reconciliation entry must be an object")
-            item_id = _validate_int_field(
-                entry.get("itemId", 0), "itemId", min_val=0, max_val=2_147_483_647
-            )
+            item_id = _validate_int_field(entry.get("itemId", 0), "itemId", min_val=0, max_val=2_147_483_647)
             item = items_by_id.get(item_id)
             if not item:
                 continue
@@ -2419,9 +2327,7 @@ def upload_ticket_documents(
             raw_price = entry.get("unitPrice")
             doc_unit_price = (
                 round(
-                    _validate_float_field(
-                        raw_price, "unitPrice", min_val=0.0, max_val=MAX_UNIT_PRICE
-                    ),
+                    _validate_float_field(raw_price, "unitPrice", min_val=0.0, max_val=MAX_UNIT_PRICE),
                     2,
                 )
                 if raw_price is not None and raw_price != ""
@@ -2538,9 +2444,7 @@ def upload_ticket_documents(
             raw_lt = uline.get("lineTotal")
             u_total = (
                 round(
-                    _validate_float_field(
-                        raw_lt, "lineTotal", min_val=0.0, max_val=MAX_UNIT_PRICE * MAX_QTY
-                    ),
+                    _validate_float_field(raw_lt, "lineTotal", min_val=0.0, max_val=MAX_UNIT_PRICE * MAX_QTY),
                     2,
                 )
                 if raw_lt is not None and raw_lt != ""
@@ -2594,15 +2498,11 @@ def upload_ticket_documents(
             else:
                 item.received_qty = item.current_qty
 
-    existing_non_rev_count = sum(
-        1 for d in ticket.documents if d.doc_type == doc_type and not d.is_revision
-    )
+    existing_non_rev_count = sum(1 for d in ticket.documents if d.doc_type == doc_type and not d.is_revision)
     max_ver = max((d.version for d in ticket.documents if d.doc_type == doc_type), default=0)
 
     try:
-        ticket_dir = resolve_contained_path(
-            db_module.DOCUMENTS_DIR, str(ticket.id), allow_subdirs=False
-        )
+        ticket_dir = resolve_contained_path(db_module.DOCUMENTS_DIR, str(ticket.id), allow_subdirs=False)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid ticket document directory") from exc
     ticket_dir_existed = ticket_dir.exists()
@@ -2685,9 +2585,7 @@ def upload_ticket_documents(
             db.flush()
 
         if doc_type in ("quote", "sales_order") and (reconciliation or unexpected_lines):
-            allow_omitted_zero = bool(reconciliation) and (
-                {it.id for it in ticket.items} <= reconciled_item_ids
-            )
+            allow_omitted_zero = bool(reconciliation) and ({it.id for it in ticket.items} <= reconciled_item_ids)
             _recompute_doc_type_aggregates_and_discrepancies(
                 db,
                 ticket,
@@ -2799,10 +2697,7 @@ def upload_ticket_documents(
                 summary = f"Uploaded {label_map[doc_type]} v{next_ver}{label_suffix} ({fname})"
         else:
             add_prefix = "additional " if existing_non_rev_count > 0 else ""
-            parts = [
-                f"#{seq_num}{f' [{lbl}]' if lbl else ''} {fname}"
-                for _ver, seq_num, lbl, fname in uploaded_meta
-            ]
+            parts = [f"#{seq_num}{f' [{lbl}]' if lbl else ''} {fname}" for _ver, seq_num, lbl, fname in uploaded_meta]
             summary = f"Uploaded {len(uploaded_meta)} {add_prefix}{plural_map[doc_type]} ({', '.join(parts)})"
         if resolved_po:
             summary += f" — PO #{resolved_po}"
@@ -2859,9 +2754,7 @@ def acknowledge_ticket_discrepancies(
     note: str | None = None,
 ) -> dict[str, Any]:
     ticket = db.scalar(
-        select(OrderTicket)
-        .options(selectinload(OrderTicket.discrepancies))
-        .where(OrderTicket.id == ticket_id)
+        select(OrderTicket).options(selectinload(OrderTicket.discrepancies)).where(OrderTicket.id == ticket_id)
     )
     if not ticket:
         raise HTTPException(status_code=404, detail="Order ticket not found")
@@ -2947,11 +2840,7 @@ def escalate_ticket_discrepancies(
         types_present = {d.discrepancy_type for d in targets}
         doc_types_present = {d.doc_type for d in targets}
         if types_present & {"qty_shortfall", "missing_item"}:
-            action_reason = (
-                "sales_order_shortfall"
-                if "sales_order" in doc_types_present
-                else "quote_shortfall"
-            )
+            action_reason = "sales_order_shortfall" if "sales_order" in doc_types_present else "quote_shortfall"
         elif types_present & {"price_increase", "price_decrease"}:
             action_reason = "price_variance"
         else:
@@ -3063,9 +2952,7 @@ def escalate_ticket_discrepancies(
     return detail
 
 
-def rescan_ticket_documents(
-    db: Session, ticket_id: int, *, actor_name: str | None = None
-) -> dict[str, Any]:
+def rescan_ticket_documents(db: Session, ticket_id: int, *, actor_name: str | None = None) -> dict[str, Any]:
     ticket = db.scalar(
         select(OrderTicket)
         .options(
@@ -3105,18 +2992,14 @@ def rescan_ticket_documents(
 
         parsed_results: list[tuple[TicketDocument, dict[str, Any]]] = []
         try:
-            ticket_dir = resolve_contained_path(
-                db_module.DOCUMENTS_DIR, str(ticket.id), allow_subdirs=False
-            )
+            ticket_dir = resolve_contained_path(db_module.DOCUMENTS_DIR, str(ticket.id), allow_subdirs=False)
         except ValueError:
             ticket_dir = None
         for doc in active_docs:
             if ticket_dir is None:
                 continue
             try:
-                file_path = resolve_contained_path(
-                    ticket_dir, doc.stored_filename, allow_subdirs=False
-                )
+                file_path = resolve_contained_path(ticket_dir, doc.stored_filename, allow_subdirs=False)
             except ValueError:
                 continue
             if file_path.is_symlink() or not file_path.is_file():
@@ -3199,9 +3082,7 @@ def rescan_ticket_documents(
                         and not ln.is_unexpected
                         and ln.ticket_item_id is not None
                     ):
-                        grv_qty_by_item[ln.ticket_item_id] = (
-                            grv_qty_by_item.get(ln.ticket_item_id, 0) + max(0, ln.qty)
-                        )
+                        grv_qty_by_item[ln.ticket_item_id] = grv_qty_by_item.get(ln.ticket_item_id, 0) + max(0, ln.qty)
                 for it in ticket.items:
                     it.received_qty = grv_qty_by_item.get(it.id, 0)
             else:
@@ -3241,12 +3122,8 @@ def get_document_file(db: Session, ticket_id: int, doc_id: int) -> tuple[TicketD
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
     try:
-        ticket_dir = resolve_contained_path(
-            db_module.DOCUMENTS_DIR, str(ticket_id), allow_subdirs=False
-        )
-        file_path = resolve_contained_path(
-            ticket_dir, doc.stored_filename, allow_subdirs=False
-        )
+        ticket_dir = resolve_contained_path(db_module.DOCUMENTS_DIR, str(ticket_id), allow_subdirs=False)
+        file_path = resolve_contained_path(ticket_dir, doc.stored_filename, allow_subdirs=False)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid document path") from exc
     if file_path.is_symlink() or not file_path.is_file():
@@ -3254,9 +3131,7 @@ def get_document_file(db: Session, ticket_id: int, doc_id: int) -> tuple[TicketD
     return doc, file_path
 
 
-def get_document_download(
-    db: Session, ticket_id: int, doc_id: int
-) -> tuple[TicketDocument, Path, str, str]:
+def get_document_download(db: Session, ticket_id: int, doc_id: int) -> tuple[TicketDocument, Path, str, str]:
     doc, file_path = get_document_file(db, ticket_id, doc_id)
     media_type, disposition = resolve_safe_download_spec(doc.original_filename, file_path)
     return doc, file_path, media_type, disposition
@@ -3310,9 +3185,7 @@ def delete_cancelled_ticket(db: Session, ticket_id: int) -> None:
             detail="Only cancelled tickets can be permanently deleted",
         )
     try:
-        ticket_dir = resolve_contained_path(
-            db_module.DOCUMENTS_DIR, str(ticket_id), allow_subdirs=False
-        )
+        ticket_dir = resolve_contained_path(db_module.DOCUMENTS_DIR, str(ticket_id), allow_subdirs=False)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid ticket document directory") from exc
     db.delete(ticket)
@@ -3377,14 +3250,8 @@ def resolve_action_ticket(
     return get_ticket_detail(db, ticket_id)
 
 
-def readd_shortfall_to_cart(
-    db: Session, ticket_id: int, *, actor_name: str | None = None
-) -> dict[str, Any]:
-    ticket = db.scalar(
-        select(OrderTicket)
-        .options(selectinload(OrderTicket.items))
-        .where(OrderTicket.id == ticket_id)
-    )
+def readd_shortfall_to_cart(db: Session, ticket_id: int, *, actor_name: str | None = None) -> dict[str, Any]:
+    ticket = db.scalar(select(OrderTicket).options(selectinload(OrderTicket.items)).where(OrderTicket.id == ticket_id))
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
     if ticket.ticket_kind != "action_required":
@@ -3487,9 +3354,7 @@ def get_orders_dashboard(db: Session) -> dict[str, Any]:
     ).all()
 
     active_standard_tickets = [
-        t
-        for t in all_tickets
-        if t.ticket_kind == "standard" and t.status in ACTIVE_ON_ORDER_STATUSES
+        t for t in all_tickets if t.ticket_kind == "standard" and t.status in ACTIVE_ON_ORDER_STATUSES
     ]
     status_index = build_status_index(db, preloaded_active_tickets=active_standard_tickets)
     duplicate_map = status_index["duplicateSkus"]
@@ -3575,9 +3440,7 @@ def get_orders_dashboard(db: Session) -> dict[str, Any]:
             "totalUnits": all_on_order_units,
             "totalCost": all_on_order_cost,
         },
-        "supplierOnOrderSummaries": sorted(
-            supplier_agg.values(), key=lambda s: s["supplierDisplay"].lower()
-        ),
+        "supplierOnOrderSummaries": sorted(supplier_agg.values(), key=lambda s: s["supplierDisplay"].lower()),
         "statusIndex": status_index,
     }
 
@@ -3650,9 +3513,7 @@ def get_all_on_order_detail(db: Session, supplier_key: str | None = None) -> dic
         discrepancies_by_item: dict[int, list[dict[str, Any]]] = {}
         for d in getattr(t, "discrepancies", None) or []:
             if d.ticket_item_id is not None:
-                discrepancies_by_item.setdefault(d.ticket_item_id, []).append(
-                    _serialize_discrepancy(d)
-                )
+                discrepancies_by_item.setdefault(d.ticket_item_id, []).append(_serialize_discrepancy(d))
         for it in t.items:
             if it.current_qty > 0:
                 items.append(

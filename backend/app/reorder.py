@@ -6,10 +6,8 @@ import math
 import re
 import zipfile
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Any
-
-import numpy as np
-import pandas as pd
 
 from app.description_matcher import assign_similarity_groups, load_dictionary
 from app.security import sanitize_csv_cell
@@ -64,8 +62,31 @@ def _parse_stock_number(raw: Any, col_name: str) -> float:
     return val
 
 
-def load_stock_dataframe(file_bytes: bytes) -> pd.DataFrame:
-    """Decode a cp1252-encoded STOCKLEVELINFO CSV into a normalized DataFrame."""
+@dataclass
+class StockTable:
+    """Lightweight stdlib container replacing a pandas DataFrame for stock CSV data."""
+
+    columns: list[str]
+    rows: list[dict[str, Any]]
+
+
+def _percentile(sorted_vals: list[float], pct: float) -> float:
+    """Compute a linear-interpolated percentile matching numpy.percentile(..., method='linear')."""
+    n = len(sorted_vals)
+    if n == 0:
+        raise ValueError("Cannot compute percentile of an empty sequence")
+    if n == 1:
+        return sorted_vals[0]
+    pos = (pct / 100.0) * (n - 1)
+    lo = math.floor(pos)
+    hi = math.ceil(pos)
+    if lo == hi:
+        return sorted_vals[lo]
+    return sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * (pos - lo)
+
+
+def load_stock_dataframe(file_bytes: bytes) -> StockTable:
+    """Decode a cp1252-encoded STOCKLEVELINFO CSV into a normalized StockTable."""
     if not file_bytes or not file_bytes.strip():
         raise ValueError("CSV file is empty")
     if b"\x00" in file_bytes[:4096]:
@@ -80,27 +101,18 @@ def load_stock_dataframe(file_bytes: bytes) -> pd.DataFrame:
         raise ValueError("CSV file is empty")
 
     try:
-        raw_headers = next(csv.reader(io.StringIO(text)), None)
+        all_rows = list(csv.reader(io.StringIO(text), strict=True))
     except csv.Error as exc:
-        raise ValueError(f"Malformed CSV header: {exc}") from exc
+        raise ValueError(f"Malformed CSV file: {exc}") from exc
 
+    if not all_rows:
+        raise ValueError("CSV file has no header row")
+
+    raw_headers = all_rows[0]
     if not raw_headers or not any(str(h).strip() for h in raw_headers):
         raise ValueError("CSV file has no header row")
 
-    tmp_names = [f"__col_{idx}" for idx in range(len(raw_headers))]
-    try:
-        df = pd.read_csv(
-            io.StringIO(text),
-            header=0,
-            names=tmp_names,
-            index_col=False,
-            dtype=str,
-            na_filter=False,
-        ).fillna("")
-    except (pd.errors.EmptyDataError, pd.errors.ParserError, csv.Error, ValueError) as exc:
-        raise ValueError(f"Malformed CSV file: {exc}") from exc
-
-    kept_tmp: list[str] = []
+    kept_indices: list[tuple[int, str]] = []
     kept_names: list[str] = []
     seen_cols: set[str] = set()
     seen_periods: set[int] = set()
@@ -119,29 +131,48 @@ def load_stock_dataframe(file_bytes: bytes) -> pd.DataFrame:
             continue
         else:
             seen_cols.add(cleaned)
-        kept_tmp.append(tmp_names[idx])
+        kept_indices.append((idx, cleaned))
         kept_names.append(cleaned)
 
-    if not kept_tmp:
+    if not kept_names:
         raise ValueError("CSV file has no usable columns")
 
-    df = df[kept_tmp].copy()
-    df.columns = kept_names
+    period_cols = _detect_period_columns(kept_names)
+    kept_name_set = set(kept_names)
+    numeric_cols = [*BASE_NUMERIC_COLS, *period_cols]
+    numeric_col_set = set(numeric_cols)
 
-    for col in STRING_COLS:
-        if col in df.columns:
-            df[col] = df[col].astype(str).str.strip()
-        else:
-            df[col] = ""
+    final_columns = list(kept_names)
+    for col in [*STRING_COLS, *BASE_NUMERIC_COLS]:
+        if col not in kept_name_set:
+            final_columns.append(col)
+            kept_name_set.add(col)
 
-    period_cols = _detect_period_columns(df.columns)
-    for col in [*BASE_NUMERIC_COLS, *period_cols]:
-        if col in df.columns:
-            df[col] = [_parse_stock_number(v, col) for v in df[col].tolist()]
-        else:
-            df[col] = 0.0
+    rows: list[dict[str, Any]] = []
+    for raw_row in all_rows[1:]:
+        if not raw_row:
+            continue
+        record: dict[str, Any] = {}
+        for idx, col_name in kept_indices:
+            record[col_name] = raw_row[idx] if idx < len(raw_row) else ""
 
-    return df
+        for col in STRING_COLS:
+            record[col] = str(record.get(col, "")).strip()
+
+        for col in numeric_cols:
+            if col in record:
+                record[col] = _parse_stock_number(record[col], col)
+            else:
+                record[col] = 0.0
+
+        # Ensure any remaining non-standard columns remain clean strings
+        for col_name in kept_names:
+            if col_name not in numeric_col_set and col_name not in STRING_COLS:
+                record[col_name] = str(record.get(col_name, ""))
+
+        rows.append(record)
+
+    return StockTable(columns=final_columns, rows=rows)
 
 
 def compute_outlier_adjusted_average(periods: list[float]) -> tuple[int, list[int]]:
@@ -152,31 +183,32 @@ def compute_outlier_adjusted_average(periods: list[float]) -> tuple[int, list[in
     clean_periods = [float(p) for p in periods]
     if not all(math.isfinite(p) for p in clean_periods):
         raise ValueError("Period sales values must be finite numbers")
-    arr = np.asarray(clean_periods, dtype=float)
-    if arr.size == 0:
+    if not clean_periods:
         return 0, []
 
-    q1, q3 = np.percentile(arr, [25, 75])
+    sorted_vals = sorted(clean_periods)
+    q1 = _percentile(sorted_vals, 25.0)
+    q3 = _percentile(sorted_vals, 75.0)
     iqr = q3 - q1
     lower = q1 - 1.5 * iqr
     upper = q3 + 1.5 * iqr
 
-    outlier_mask = (arr < lower) | (arr > upper)
-    kept = arr[~outlier_mask]
-    if kept.size == 0:
-        kept = arr
+    outlier_indices = [i for i, val in enumerate(clean_periods) if val < lower or val > upper]
+    outlier_set = set(outlier_indices)
+    kept = [val for i, val in enumerate(clean_periods) if i not in outlier_set]
+    if not kept:
+        kept = clean_periods
 
-    avg = int(round(float(np.mean(kept))))
-    outlier_indices = [int(i) for i in np.where(outlier_mask)[0]]
+    avg = int(round(sum(kept) / len(kept)))
     return avg, outlier_indices
 
 
 def analyze_stock(
-    df: pd.DataFrame,
+    df: StockTable,
     needs_order_only: bool = True,
     cover_months: float = 1.0,
 ) -> dict[str, Any]:
-    """Build reorder analysis records and filter metadata from a stock DataFrame."""
+    """Build reorder analysis records and filter metadata from a parsed StockTable."""
     if not math.isfinite(cover_months) or cover_months <= 0:
         raise ValueError("cover_months must be a positive finite number")
     period_cols = _detect_period_columns(df.columns)
@@ -186,7 +218,7 @@ def analyze_stock(
     categories_set: set[str] = set()
     reorder_count = 0
 
-    for row in df.to_dict(orient="records"):
+    for row in df.rows:
         monthly_sales = [round(_parse_stock_number(row.get(col), col), 2) for col in period_cols]
         avg_sales, outlier_indices = compute_outlier_adjusted_average(monthly_sales)
         in_stock = round(_parse_stock_number(row.get("IN STOCK"), "IN STOCK"), 2)
@@ -227,16 +259,11 @@ def analyze_stock(
 
     if needs_order_only:
         # Keep any item that needs ordering OR belongs to a group with an item needing ordering
-        groups_needing_order = {
-            item["groupId"]
-            for item in all_items
-            if item["needsOrder"] and item.get("groupId")
-        }
+        groups_needing_order = {item["groupId"] for item in all_items if item["needsOrder"] and item.get("groupId")}
         items = [
             item
             for item in all_items
-            if item["needsOrder"]
-            or (item.get("groupId") and item["groupId"] in groups_needing_order)
+            if item["needsOrder"] or (item.get("groupId") and item["groupId"] in groups_needing_order)
         ]
     else:
         items = all_items
@@ -325,20 +352,24 @@ def _sanitize_supplier_filename(supplier: str) -> str:
 def export_reorder_csv(items: list[dict[str, Any]]) -> str:
     """Export orderable items (Quantity >= 1) to inventory-software CSV format."""
     columns = ["Item Number", "Quantity", "Unit Price"]
-    rows: list[dict[str, Any]] = []
+    rows: list[tuple[str, int, float | int]] = []
+    has_float_price = False
     for item in items:
         qty = _resolve_recommended_qty(item)
         if qty < 1:
             continue
-        rows.append(
-            {
-                "Item Number": sanitize_csv_cell(str(item.get("itemNo", "") or "")),
-                "Quantity": qty,
-                "Unit Price": _resolve_unit_price(item),
-            }
-        )
-    export_df = pd.DataFrame(rows, columns=columns)
-    return export_df.to_csv(index=False)
+        unit_price = _resolve_unit_price(item)
+        if isinstance(unit_price, float):
+            has_float_price = True
+        rows.append((sanitize_csv_cell(str(item.get("itemNo", "") or "")), qty, unit_price))
+
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(columns)
+    for item_no, qty, unit_price in rows:
+        formatted_price: float | int = float(unit_price) if has_float_price else unit_price
+        writer.writerow([item_no, qty, formatted_price])
+    return buf.getvalue()
 
 
 def export_reorder_zip(items: list[dict[str, Any]]) -> bytes:

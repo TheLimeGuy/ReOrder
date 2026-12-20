@@ -5,11 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { useDeviceSession } from "../hooks/useDeviceSession";
 import { getSafeRedirectTarget } from "../pages/LoginPage";
-import {
-  EMPTY_CART_RESPONSE,
-  EMPTY_ORDERS_RESPONSE,
-  makeAnalyzeResponse,
-} from "./testFixtures";
+import { EMPTY_CART_RESPONSE, EMPTY_ORDERS_RESPONSE, makeAnalyzeResponse } from "./testFixtures";
 
 class MockEventSource {
   static instances: MockEventSource[] = [];
@@ -103,10 +99,7 @@ describe("Frontend authentication, route protection, CSRF headers, and SSE lifec
         if (loginAttempts === 1) {
           return jsonResponse({ detail: "Invalid username or password" }, 401);
         }
-        return jsonResponse(
-          { detail: "Too many failed login attempts. Try again later." },
-          429
-        );
+        return jsonResponse({ detail: "Too many failed login attempts. Try again later." }, 429);
       }
       return jsonResponse({}, 404);
     });
@@ -130,9 +123,7 @@ describe("Frontend authentication, route protection, CSRF headers, and SSE lifec
 
     await user.click(submitBtn);
     const alert429 = await screen.findByRole("alert");
-    expect(alert429).toHaveTextContent(
-      "Too many failed login attempts. Try again later."
-    );
+    expect(alert429).toHaveTextContent("Too many failed login attempts. Try again later.");
   });
 
   it("logs in, opens SSE, displays user + Log out in AppHeader, and closes SSE on logout", async () => {
@@ -234,9 +225,7 @@ describe("Frontend authentication, route protection, CSRF headers, and SSE lifec
       if (url === "/api/cart") return jsonResponse(EMPTY_CART_RESPONSE);
       if (url === "/api/orders") return jsonResponse(EMPTY_ORDERS_RESPONSE);
       if (url === "/api/cart/items" && init?.method === "POST") {
-        expect(new Headers(init.headers).get("X-Requested-With")).toBe(
-          "XMLHttpRequest"
-        );
+        expect(new Headers(init.headers).get("X-Requested-With")).toBe("XMLHttpRequest");
         return jsonResponse({ detail: "Session expired" }, 401);
       }
       return jsonResponse({});

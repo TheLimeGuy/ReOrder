@@ -180,12 +180,8 @@ describe("SSE lifecycle, wake throttling, localStorage hygiene, and fuzzy search
     );
     const loaded = loadQtyOverrides();
     expect(loaded.recommended).toEqual({ "ITEM-1": 3 });
-    expect(Object.prototype.hasOwnProperty.call(loaded.recommended, "__proto__")).toBe(
-      false
-    );
-    expect(
-      Object.prototype.hasOwnProperty.call(loaded.recommended, "constructor")
-    ).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(loaded.recommended, "__proto__")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(loaded.recommended, "constructor")).toBe(false);
 
     const pruned = pruneStaleQtyOverrides(
       { "ITEM-1": 3, MISSING: 1 },
@@ -222,14 +218,7 @@ describe("SSE lifecycle, wake throttling, localStorage hygiene, and fuzzy search
     ).toBeGreaterThanOrEqual(90);
 
     expect(
-      fuzzyMatchScore(
-        "sandsk 64gb",
-        "ITEM-2",
-        "kingston 1tb ssd",
-        "Kingston 1TB SSD",
-        dict,
-        prep
-      )
+      fuzzyMatchScore("sandsk 64gb", "ITEM-2", "kingston 1tb ssd", "Kingston 1TB SSD", dict, prep)
     ).toBe(0);
   });
 });

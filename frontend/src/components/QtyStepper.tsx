@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Button, TextInput } from "flowbite-react";
 import { ClearQtyButton } from "./ClearQtyButton";
 
 interface QtyStepperProps {
@@ -40,29 +41,29 @@ export function QtyStepper({
   };
 
   const btnHeight = size === "sm" ? "h-8 w-8" : "h-9 w-9 sm:h-8 sm:w-8";
-  const inputSize =
-    size === "sm"
-      ? "h-8 w-14 text-xs"
-      : "h-9 w-16 text-sm sm:h-8";
+  const inputSize = size === "sm" ? "h-8 w-14 text-xs" : "h-9 w-16 text-sm sm:h-8";
 
-  const borderClasses = highlightAmber
+  const colorOverride = highlightAmber
     ? "border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200"
-    : "border-gray-300 bg-gray-50 text-gray-900 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100";
+    : "";
 
   return (
     <div className="inline-flex items-center gap-1">
-      <div className="inline-flex items-center">
-        <button
+      <Button.Group>
+        <Button
           type="button"
+          size="xs"
+          color="light"
           onClick={() => onChange(clampInt(value - 1))}
           disabled={disabled || value <= min}
           aria-label={`Decrease ${ariaLabel}`}
-          className={`${btnHeight} inline-flex items-center justify-center rounded-l-lg border border-r-0 border-gray-300 bg-white text-sm font-bold text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800`}
+          className={`${btnHeight} rounded-r-none border-r-0 [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:text-sm [&>span]:font-bold`}
         >
           −
-        </button>
-        <input
+        </Button>
+        <TextInput
           type="number"
+          sizing="sm"
           inputMode="numeric"
           min={min}
           max={max}
@@ -91,26 +92,26 @@ export function QtyStepper({
             setFocused(false);
             const parsed = Number(draft);
             const finalVal =
-              draft.trim() !== "" && Number.isFinite(parsed)
-                ? clampInt(parsed)
-                : min;
+              draft.trim() !== "" && Number.isFinite(parsed) ? clampInt(parsed) : min;
             setDraft(String(finalVal));
             if (finalVal !== value) {
               onChange(finalVal);
             }
           }}
-          className={`${inputSize} border px-1.5 text-center font-medium focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50 ${borderClasses}`}
+          className={`${inputSize} [&_input]:h-full [&_input]:rounded-none [&_input]:px-1.5 [&_input]:text-center [&_input]:font-medium ${colorOverride}`}
         />
-        <button
+        <Button
           type="button"
+          size="xs"
+          color="light"
           onClick={() => onChange(clampInt(value + 1))}
           disabled={disabled || (max !== undefined && value >= max)}
           aria-label={`Increase ${ariaLabel}`}
-          className={`${btnHeight} inline-flex items-center justify-center rounded-r-lg border border-l-0 border-gray-300 bg-white text-sm font-bold text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800`}
+          className={`${btnHeight} rounded-l-none border-l-0 [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:text-sm [&>span]:font-bold`}
         >
           +
-        </button>
-      </div>
+        </Button>
+      </Button.Group>
       {showClear && (
         <ClearQtyButton
           qty={value}

@@ -28,7 +28,6 @@ from app.main import app
 from app.models import AuthSession, User
 from tests.auth_helpers import ensure_test_user, make_authenticated_client
 
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -176,9 +175,7 @@ def test_login_session_logout_and_stdlib_scrypt_kdf(monkeypatch: pytest.MonkeyPa
     assert raw_cookie
     expected_token_hash = hashlib.sha256(raw_cookie.encode("utf-8")).hexdigest()
     with db_module.SessionLocal() as db:
-        sess_row = db.scalar(
-            select(AuthSession).where(AuthSession.token_hash == expected_token_hash)
-        )
+        sess_row = db.scalar(select(AuthSession).where(AuthSession.token_hash == expected_token_hash))
         assert sess_row is not None
         assert sess_row.token_hash != raw_cookie
         assert sess_row.revoked_at is None
@@ -229,9 +226,7 @@ def test_login_session_logout_and_stdlib_scrypt_kdf(monkeypatch: pytest.MonkeyPa
     assert exp_client.get("/api/auth/me").status_code == 401
 
 
-def test_bootstrap_and_cli_user_management(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_bootstrap_and_cli_user_management(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     # Starting without ADMIN_USERNAME / ADMIN_PASSWORD creates NO default account
     with TestClient(app) as client:
         assert client.get("/api/health").status_code == 200
@@ -543,9 +538,7 @@ def test_x_forwarded_proto_requires_trusted_proxy(monkeypatch: pytest.MonkeyPatc
     assert is_allowed_origin("javascript://reorder.lan", req_bad_proto) is False
 
 
-def test_csrf_protection_and_serve_frontend_same_origin(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_csrf_protection_and_serve_frontend_same_origin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Build fake frontend dist for SERVE_FRONTEND=true test
     dist_dir = tmp_path / "dist"
     dist_dir.mkdir(parents=True)
@@ -561,24 +554,9 @@ def test_csrf_protection_and_serve_frontend_same_origin(
         base_url="http://reorder.lan:8443",
     )
     assert no_csrf_client.get("/api/cart").status_code == 200
-    assert (
-        no_csrf_client.post(
-            "/api/cart/items", json={"items": [_sample_cart_item()]}
-        ).status_code
-        == 403
-    )
-    assert (
-        no_csrf_client.put(
-            "/api/dictionary", json={"synonyms": {"blk": "black"}}
-        ).status_code
-        == 403
-    )
-    assert (
-        no_csrf_client.patch(
-            "/api/cart/items/1", json={"orderedQty": 2}
-        ).status_code
-        == 403
-    )
+    assert no_csrf_client.post("/api/cart/items", json={"items": [_sample_cart_item()]}).status_code == 403
+    assert no_csrf_client.put("/api/dictionary", json={"synonyms": {"blk": "black"}}).status_code == 403
+    assert no_csrf_client.patch("/api/cart/items/1", json={"orderedQty": 2}).status_code == 403
     assert no_csrf_client.delete("/api/orders/1").status_code == 403
 
     # Cross-origin Origin / Referer / null Origin rejected with 403 even with X-Requested-With
@@ -637,10 +615,7 @@ def test_csrf_protection_and_serve_frontend_same_origin(
         },
     )
     assert preflight.status_code == 200
-    assert (
-        "x-requested-with"
-        in preflight.headers.get("access-control-allow-headers", "").lower()
-    )
+    assert "x-requested-with" in preflight.headers.get("access-control-allow-headers", "").lower()
 
 
 def test_server_bound_actor_identity_ignores_spoofed_names(

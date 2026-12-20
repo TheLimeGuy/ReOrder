@@ -76,11 +76,9 @@ export function ProductImage({
       } w-full shrink-0 items-center justify-center overflow-hidden border-b border-gray-100 bg-white dark:border-neutral-800 dark:bg-neutral-100`}
     >
       {!loaded && (
-        <div
-          aria-hidden="true"
-          className="absolute inset-3 animate-pulse rounded bg-gray-100"
-        />
+        <div aria-hidden="true" className="absolute inset-3 animate-pulse rounded bg-gray-100" />
       )}
+      {/* eslint-disable-next-line no-restricted-syntax -- Frameless image zoom trigger; Flowbite Button chrome/padding distorts portrait product images */}
       <button
         type="button"
         onClick={onOpenLightbox}

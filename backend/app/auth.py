@@ -36,9 +36,7 @@ _MAX_SCRYPT_R = 64
 _MAX_SCRYPT_P = 16
 
 DEFAULT_SESSION_TTL_HOURS = 24
-DEFAULT_CORS_ORIGINS = (
-    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080"
-)
+DEFAULT_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080"
 DEFAULT_TRUSTED_PROXIES = "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 
 _DUMMY_SALT = secrets.token_bytes(_SCRYPT_SALT_BYTES)
@@ -184,15 +182,7 @@ def verify_password(password: str, stored_hash: str) -> bool:
         n = int(parts[1])
         r = int(parts[2])
         p = int(parts[3])
-        if (
-            n < 2
-            or (n & (n - 1)) != 0
-            or n > _MAX_SCRYPT_N
-            or r < 1
-            or r > _MAX_SCRYPT_R
-            or p < 1
-            or p > _MAX_SCRYPT_P
-        ):
+        if n < 2 or (n & (n - 1)) != 0 or n > _MAX_SCRYPT_N or r < 1 or r > _MAX_SCRYPT_R or p < 1 or p > _MAX_SCRYPT_P:
             return False
         salt = base64.b64decode(parts[4].encode("ascii"), validate=True)
         expected = base64.b64decode(parts[5].encode("ascii"), validate=True)
@@ -228,9 +218,7 @@ def create_user(
 ) -> User:
     """Create a new user with a scrypt-hashed password."""
     clean_username = normalize_username(username)
-    existing = db.scalar(
-        select(User).where(func.lower(User.username) == clean_username.lower())
-    )
+    existing = db.scalar(select(User).where(func.lower(User.username) == clean_username.lower()))
     if existing is not None:
         raise ValueError(f"User '{clean_username}' already exists")
 
@@ -261,9 +249,7 @@ def revoke_user_sessions(db: Session, user_id: int) -> int:
 def rotate_user_password(db: Session, username: str, new_password: str) -> User:
     """Rotate a user's password and revoke any active sessions."""
     clean_username = normalize_username(username)
-    user = db.scalar(
-        select(User).where(func.lower(User.username) == clean_username.lower())
-    )
+    user = db.scalar(select(User).where(func.lower(User.username) == clean_username.lower()))
     if user is None:
         raise ValueError(f"User '{clean_username}' not found")
     user.password_hash = hash_password(new_password)
@@ -277,9 +263,7 @@ def rotate_user_password(db: Session, username: str, new_password: str) -> User:
 def set_user_active(db: Session, username: str, active: bool) -> User:
     """Enable or disable a user account, revoking sessions when disabled."""
     clean_username = normalize_username(username)
-    user = db.scalar(
-        select(User).where(func.lower(User.username) == clean_username.lower())
-    )
+    user = db.scalar(select(User).where(func.lower(User.username) == clean_username.lower()))
     if user is None:
         raise ValueError(f"User '{clean_username}' not found")
     user.is_active = bool(active)
@@ -316,16 +300,12 @@ def ensure_initial_admin(
         return None
     if not clean_user or not raw_pass:
         if from_env:
-            logger.warning(
-                "ADMIN_USERNAME and ADMIN_PASSWORD must both be set to bootstrap an admin user; skipping."
-            )
+            logger.warning("ADMIN_USERNAME and ADMIN_PASSWORD must both be set to bootstrap an admin user; skipping.")
             return None
         raise ValueError("Both username and password are required to bootstrap an admin user")
 
     if db is not None:
-        existing = db.scalar(
-            select(User).where(func.lower(User.username) == clean_user.lower())
-        )
+        existing = db.scalar(select(User).where(func.lower(User.username) == clean_user.lower()))
         if existing is not None:
             return existing
         return create_user(db, clean_user, raw_pass, is_admin=True, is_active=True)
@@ -343,9 +323,7 @@ def authenticate_user(db: Session, username: str, password: str) -> User | None:
         _dummy_scrypt_check(password if isinstance(password, str) else "")
         return None
 
-    user = db.scalar(
-        select(User).where(func.lower(User.username) == clean_username.lower())
-    )
+    user = db.scalar(select(User).where(func.lower(User.username) == clean_username.lower()))
     if user is None:
         _dummy_scrypt_check(password)
         return None
@@ -393,9 +371,7 @@ def get_authenticated_user(db: Session, raw_token: str | None) -> User | None:
 
     token_hash = hash_session_token(cleaned)
     session_row = db.scalar(
-        select(AuthSession)
-        .options(selectinload(AuthSession.user))
-        .where(AuthSession.token_hash == token_hash)
+        select(AuthSession).options(selectinload(AuthSession.user)).where(AuthSession.token_hash == token_hash)
     )
     if session_row is None or session_row.revoked_at is not None:
         return None
@@ -442,15 +418,11 @@ class LoginRateLimiter:
 
     def _limits(self) -> tuple[int, int]:
         try:
-            max_attempts = int(
-                os.environ.get("LOGIN_RATE_LIMIT_MAX_ATTEMPTS", str(self.default_max_attempts))
-            )
+            max_attempts = int(os.environ.get("LOGIN_RATE_LIMIT_MAX_ATTEMPTS", str(self.default_max_attempts)))
         except ValueError:
             max_attempts = self.default_max_attempts
         try:
-            window_seconds = int(
-                os.environ.get("LOGIN_RATE_LIMIT_WINDOW_SECONDS", str(self.default_window_seconds))
-            )
+            window_seconds = int(os.environ.get("LOGIN_RATE_LIMIT_WINDOW_SECONDS", str(self.default_window_seconds)))
         except ValueError:
             window_seconds = self.default_window_seconds
         return max(1, max_attempts), max(1, window_seconds)
@@ -570,9 +542,7 @@ def is_allowed_origin(origin_str: str, request: Request) -> bool:
     parsed = urlparse(normalized)
     allowed_schemes = {request.url.scheme.lower()}
     if _is_trusted_proxy(request):
-        forwarded_proto = (
-            (request.headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
-        )
+        forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
         if forwarded_proto in {"http", "https"}:
             allowed_schemes.add(forwarded_proto)
 
@@ -582,13 +552,9 @@ def is_allowed_origin(origin_str: str, request: Request) -> bool:
     netloc = parsed.netloc.lower()
     if netloc == host_header:
         return True
-    if parsed.scheme == "http" and (
-        netloc == f"{host_header}:80" or host_header == f"{netloc}:80"
-    ):
+    if parsed.scheme == "http" and (netloc == f"{host_header}:80" or host_header == f"{netloc}:80"):
         return True
-    if parsed.scheme == "https" and (
-        netloc == f"{host_header}:443" or host_header == f"{netloc}:443"
-    ):
+    if parsed.scheme == "https" and (netloc == f"{host_header}:443" or host_header == f"{netloc}:443"):
         return True
     return False
 

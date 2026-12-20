@@ -76,6 +76,7 @@ export function OosAlternativesGrid({
             const v = slide.item;
             const qty = v.recommendedQty;
             return (
+              /* eslint-disable-next-line no-restricted-syntax -- Interactive multi-line tile card; Flowbite Button inner span breaks stacked badge/description grid */
               <button
                 key={slide.key}
                 type="button"
@@ -118,10 +119,10 @@ export function OosAlternativesGrid({
           const { parentItem, match } = slide;
           const parentState = computeItemOrderState(parentItem, altQtyOverrides);
           const qty = parentState.getEffectiveAltQty(match);
-          const diff =
-            match.price !== null && ourCost > 0 ? match.price - ourCost : null;
+          const diff = match.price !== null && ourCost > 0 ? match.price - ourCost : null;
 
           return (
+            /* eslint-disable-next-line no-restricted-syntax -- Interactive multi-line tile card; Flowbite Button inner span breaks stacked badge/description grid */
             <button
               key={slide.key}
               type="button"
@@ -145,11 +146,7 @@ export function OosAlternativesGrid({
               </div>
               <div className="mt-1.5 flex items-center justify-between gap-1">
                 {match.stockQty === null ? (
-                  <Badge
-                    color="gray"
-                    size="xs"
-                    className="inline-flex px-1 py-0 text-[10px]"
-                  >
+                  <Badge color="gray" size="xs" className="inline-flex px-1 py-0 text-[10px]">
                     N/A
                   </Badge>
                 ) : (

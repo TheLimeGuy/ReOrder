@@ -36,9 +36,7 @@ export function ConfirmDatasetResetModal({
 
   const isConfirmed = confirmText === "RESET";
   const showCaseHint =
-    confirmText.length > 0 &&
-    !isConfirmed &&
-    confirmText.trim().toUpperCase() === "RESET";
+    confirmText.length > 0 && !isConfirmed && confirmText.trim().toUpperCase() === "RESET";
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -55,8 +53,7 @@ export function ConfirmDatasetResetModal({
             <p className="font-semibold">{actionDetail}</p>
             <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-red-800 dark:text-red-300">
               <li>
-                All connected devices will be{" "}
-                <strong>reset back to the top item</strong>.
+                All connected devices will be <strong>reset back to the top item</strong>.
               </li>
               <li>
                 All manually edited Recommended Quantities will be{" "}
@@ -100,19 +97,10 @@ export function ConfirmDatasetResetModal({
           </div>
         </Modal.Body>
         <Modal.Footer className="justify-end">
-          <Button
-            color="light"
-            type="button"
-            onClick={onClose}
-            disabled={busy}
-          >
+          <Button color="light" type="button" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button
-            color="failure"
-            type="submit"
-            disabled={!isConfirmed || busy}
-          >
+          <Button color="failure" type="submit" disabled={!isConfirmed || busy}>
             {busy ? "Applying..." : confirmButtonLabel}
           </Button>
         </Modal.Footer>

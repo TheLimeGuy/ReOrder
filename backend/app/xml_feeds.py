@@ -4,7 +4,6 @@ import csv
 import hashlib
 import io
 import logging
-import math
 import os
 import re
 import tempfile
@@ -17,7 +16,7 @@ from urllib.parse import urlparse
 import defusedxml.ElementTree as SafeET
 from defusedxml import DefusedXmlException
 
-from app.csv_feeds import parse_csv_feed
+from app.csv_feeds import _parse_float, _parse_image_url, _parse_int, parse_csv_feed
 from app.security import _parse_http_url, fetch_public_url_bytes, resolve_contained_path
 
 if TYPE_CHECKING:
@@ -52,16 +51,6 @@ def _text(elem: XmlElement, *names: str) -> str:
     return ""
 
 
-def _parse_image_url(raw: str) -> str | None:
-    cleaned = _parse_http_url(raw)
-    if not cleaned:
-        return None
-    lower = cleaned.lower()
-    if "no_selection" in lower or "placeholder" in lower:
-        return None
-    return cleaned
-
-
 def _first_nested_text(elem: XmlElement, parent_name: str, child_name: str) -> str:
     want_parent = parent_name.lower()
     want_child = child_name.lower()
@@ -73,32 +62,6 @@ def _first_nested_text(elem: XmlElement, parent_name: str, child_name: str) -> s
                     if val:
                         return val
     return ""
-
-
-def _parse_float(raw: str) -> float | None:
-    if not raw:
-        return None
-    cleaned = raw.replace(",", "").strip()
-    try:
-        val = float(cleaned)
-    except ValueError:
-        return None
-    if not math.isfinite(val) or val < 0:
-        return None
-    return val
-
-
-def _parse_int(raw: str) -> int | None:
-    if not raw:
-        return None
-    cleaned = raw.replace(",", "").strip().rstrip("+").strip()
-    try:
-        val = float(cleaned)
-    except ValueError:
-        return None
-    if not math.isfinite(val):
-        return None
-    return int(val)
 
 
 def _detect_supplier_from_root(root_tag: str, filename: str) -> tuple[str, str]:
@@ -205,10 +168,7 @@ def _parse_asbis_product(elem: XmlElement, supplier_name: str) -> dict[str, Any]
     desc = _text(elem, "ProductDescription")
     if not sku and not desc:
         return None
-    image_url = (
-        _parse_image_url(_first_nested_text(elem, "Images", "Image"))
-        or _parse_image_url(_text(elem, "Image"))
-    )
+    image_url = _parse_image_url(_first_nested_text(elem, "Images", "Image")) or _parse_image_url(_text(elem, "Image"))
     price = _parse_float(_text(elem, "MY_PRICE", "Price", "RETAIL_PRICE", "Cost"))
     stock_qty = _parse_int(_text(elem, "AVAIL", "Stock", "StockQty", "Qty", "Available"))
     return {
@@ -288,7 +248,8 @@ def _parse_generic_product(elem: XmlElement, supplier_name: str) -> dict[str, An
         "eta": _text(elem, "eta", "nextshipmenteta") or None,
         "url": _parse_http_url(_text(elem, "url", "prodexternalurl", "productcard")),
         "imageUrl": image_url,
-        "category": _text(elem, "category", "categories", "categorytree", "topcat", "category_tree", "producttype") or None,
+        "category": _text(elem, "category", "categories", "categorytree", "topcat", "category_tree", "producttype")
+        or None,
         "weight": _parse_float(_text(elem, "weight")),
         "boxWidth": _parse_float(_text(elem, "width", "boxwidth")),
         "boxLength": _parse_float(_text(elem, "length", "boxlength")),
@@ -360,13 +321,8 @@ def parse_xml_feed(
             continue
         depth = max(0, depth - 1)
 
-        is_record = (
-            (record_tag is not None and tag == record_tag)
-            or (
-                record_tag is None
-                and tag.lower() in {"product", "productdto", "item"}
-                and len(elem) > 0
-            )
+        is_record = (record_tag is not None and tag == record_tag) or (
+            record_tag is None and tag.lower() in {"product", "productdto", "item"} and len(elem) > 0
         )
         if is_record:
             record_count += 1
@@ -487,11 +443,6 @@ def _sanitize_feed_filename(
     return f"{stem}{ext}"
 
 
-def _sanitize_xml_filename(filename: str | None, fallback: str = "supplier.xml") -> str:
-    """Sanitize a user-supplied or URL-derived filename to a safe basename ending in .xml."""
-    return _sanitize_feed_filename(filename, feed_format="xml", fallback=fallback)
-
-
 def _atomic_write_bytes(target_path: Path, raw: bytes) -> None:
     """Atomically write bytes to target_path using a temp file in the same directory."""
     target_path.parent.mkdir(parents=True, exist_ok=True)
@@ -551,11 +502,7 @@ class XmlFeedRegistry:
                     continue
                 feed_id = f"local:{path.name}"
                 existing = self._feeds.get(feed_id)
-                if (
-                    existing is not None
-                    and existing.mtime_ns == stat.st_mtime_ns
-                    and existing.size == stat.st_size
-                ):
+                if existing is not None and existing.mtime_ns == stat.st_mtime_ns and existing.size == stat.st_size:
                     active_local_ids.add(feed_id)
                     continue
                 if path.suffix.lower() in {".csv", ".tsv"}:
@@ -627,27 +574,6 @@ class XmlFeedRegistry:
             self._feeds[feed_id] = feed
             return feed.to_summary()
 
-    async def add_url(self, url: str, supplier_override: str | None = None) -> dict[str, Any]:
-        fetched = await fetch_public_url_bytes(url)
-        raw = fetched.data
-        content_type = fetched.content_type
-        if not raw:
-            raise ValueError("Fetched supplier feed is empty")
-        parsed_path = urlparse(fetched.final_url).path.rstrip("/")
-        raw_name = Path(parsed_path).name
-        feed_format = detect_feed_format(raw, filename=raw_name, content_type=content_type)
-        fallback = "remote-feed.csv" if feed_format == "csv" else "remote-feed.xml"
-        filename = _sanitize_feed_filename(
-            raw_name or fallback, feed_format=feed_format, fallback=fallback
-        )
-        return self.add_bytes(
-            raw,
-            filename=filename,
-            source="url",
-            supplier_override=supplier_override,
-            content_type=content_type,
-        )
-
     def _resolve_local_target_filename(
         self,
         directory: Path,
@@ -662,24 +588,17 @@ class XmlFeedRegistry:
 
         want_name = sanitized_filename.lower()
         want_supplier = supplier_name.strip().lower()
-        local_feeds = [
-            feed for fid, feed in self._feeds.items() if fid.startswith("local:")
-        ]
+        local_feeds = [feed for fid, feed in self._feeds.items() if fid.startswith("local:")]
         for feed in local_feeds:
             if feed.name.lower() == want_name:
                 return feed.name
         if allow_supplier_match and want_supplier:
             for feed in local_feeds:
-                if (
-                    feed.feed_format == feed_format
-                    and feed.supplier_name.strip().lower() == want_supplier
-                ):
+                if feed.feed_format == feed_format and feed.supplier_name.strip().lower() == want_supplier:
                     return feed.name
         return sanitized_filename
 
-    def _remove_stale_nonlocal_feeds(
-        self, target_filename: str, sanitized_filename: str, supplier_name: str
-    ) -> None:
+    def _remove_stale_nonlocal_feeds(self, target_filename: str, sanitized_filename: str, supplier_name: str) -> None:
         """Remove any in-memory upload:/url: feeds superseded by a saved local feed file."""
         want_names = {target_filename.lower(), sanitized_filename.lower()}
         want_supplier = supplier_name.strip().lower()
@@ -710,9 +629,7 @@ class XmlFeedRegistry:
             content_type=content_type,
         )
         if not items:
-            raise ValueError(
-                f"Supplier feed '{filename or sanitized_filename}' contains no valid product items"
-            )
+            raise ValueError(f"Supplier feed '{filename or sanitized_filename}' contains no valid product items")
         return raw, sanitized_filename, supplier_name, feed_format
 
     def save_local_batch(
@@ -804,9 +721,7 @@ class XmlFeedRegistry:
         raw_filename = Path(parsed_path).name
         feed_format = detect_feed_format(raw, filename=raw_filename, content_type=content_type)
         fallback = "remote-feed.csv" if feed_format == "csv" else "remote-feed.xml"
-        filename = _sanitize_feed_filename(
-            raw_filename or fallback, feed_format=feed_format, fallback=fallback
-        )
+        filename = _sanitize_feed_filename(raw_filename or fallback, feed_format=feed_format, fallback=fallback)
         return self.save_local_bytes(
             raw,
             filename=filename,
@@ -855,10 +770,7 @@ class XmlFeedRegistry:
         """Return a hashable version signature across all currently loaded feeds."""
         with self._lock:
             return tuple(
-                sorted(
-                    (feed.feed_id, feed.mtime_ns, feed.size, len(feed.items))
-                    for feed in self._feeds.values()
-                )
+                sorted((feed.feed_id, feed.mtime_ns, feed.size, len(feed.items)) for feed in self._feeds.values())
             )
 
 

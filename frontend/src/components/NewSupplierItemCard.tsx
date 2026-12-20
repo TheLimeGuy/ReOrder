@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Badge, Button } from "flowbite-react";
+import { Badge, Button, Card } from "flowbite-react";
 import { safeHttpUrl } from "../lib/safeHttpUrl";
 import {
   buildCartItemFromNewSupplierItem,
@@ -43,8 +43,8 @@ export function NewSupplierItemCard({
   const safeItemUrl = safeHttpUrl(item.url);
 
   return (
-    <div
-      className={`relative flex flex-col rounded-xl border border-emerald-300 bg-white shadow-sm transition-shadow hover:shadow-md dark:border-emerald-800/80 dark:bg-neutral-950 ${
+    <Card
+      className={`relative border-emerald-300 transition-shadow hover:shadow-md dark:border-emerald-800/80 [&>div]:flex [&>div]:flex-1 [&>div]:flex-col [&>div]:gap-0 [&>div]:p-0 ${
         compactForFeed ? "max-h-full" : "h-full min-h-[596px] min-w-0"
       }`}
     >
@@ -63,9 +63,7 @@ export function NewSupplierItemCard({
       </div>
 
       <div
-        className={`flex flex-1 flex-col overflow-hidden ${
-          compactForFeed ? "rounded-b-xl" : ""
-        }`}
+        className={`flex flex-1 flex-col overflow-hidden ${compactForFeed ? "rounded-b-xl" : ""}`}
       >
         <ProductImage
           src={safeImageUrl}
@@ -100,11 +98,7 @@ export function NewSupplierItemCard({
                     N/A
                   </Badge>
                 ) : (
-                  <Badge
-                    color={getStockBadgeColor(item.stockQty)}
-                    size="xs"
-                    className="shadow-sm"
-                  >
+                  <Badge color={getStockBadgeColor(item.stockQty)} size="xs" className="shadow-sm">
                     Sup Stk: {item.stockQty}
                   </Badge>
                 )}
@@ -113,11 +107,7 @@ export function NewSupplierItemCard({
           }
         />
 
-        <div
-          className={`flex flex-1 flex-col ${
-            compactForFeed ? "gap-1.5 p-2.5" : "gap-2.5 p-3"
-          }`}
-        >
+        <div className={`flex flex-1 flex-col ${compactForFeed ? "gap-1.5 p-2.5" : "gap-2.5 p-3"}`}>
           {!hasHeroBand && (
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex flex-wrap items-center gap-1">
@@ -264,9 +254,7 @@ export function NewSupplierItemCard({
                     ? `Add ${qty} unit(s) of ${item.sku} to cart`
                     : "Set quantity above 0 to add to cart"
                 }
-                onClick={() =>
-                  onAddToCart([buildCartItemFromNewSupplierItem(item, qty)])
-                }
+                onClick={() => onAddToCart([buildCartItemFromNewSupplierItem(item, qty)])}
               >
                 {cartBusy ? "Adding..." : "Add to Cart"}
               </Button>
@@ -280,6 +268,6 @@ export function NewSupplierItemCard({
           New item · Not in local stock file
         </div>
       )}
-    </div>
+    </Card>
   );
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button, Spinner, TextInput } from "flowbite-react";
+import { Alert, Badge, Button, Spinner, Table, TextInput } from "flowbite-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { CancelTicketModal } from "../components/CancelTicketModal";
 import { DeleteTicketModal } from "../components/DeleteTicketModal";
@@ -115,8 +115,12 @@ function formatDiscrepancyDetail(d: TicketDiscrepancy): string {
   if (d.discrepancyType === "price_increase" || d.discrepancyType === "price_decrease") {
     const exp = d.expectedUnitPrice !== null ? d.expectedUnitPrice.toFixed(2) : "—";
     const act = d.actualUnitPrice !== null ? d.actualUnitPrice.toFixed(2) : "—";
-    const diff = d.priceDiff !== null ? `${d.priceDiff > 0 ? "+" : ""}${d.priceDiff.toFixed(2)}` : "";
-    const pct = d.priceDiffPct !== null ? ` (${d.priceDiffPct > 0 ? "+" : ""}${d.priceDiffPct.toFixed(1)}%)` : "";
+    const diff =
+      d.priceDiff !== null ? `${d.priceDiff > 0 ? "+" : ""}${d.priceDiff.toFixed(2)}` : "";
+    const pct =
+      d.priceDiffPct !== null
+        ? ` (${d.priceDiffPct > 0 ? "+" : ""}${d.priceDiffPct.toFixed(1)}%)`
+        : "";
     return `PO ${exp} → Doc ${act} [${diff}${pct}]`;
   }
   if (d.discrepancyType === "unexpected_item") {
@@ -159,9 +163,7 @@ export function OrderDetailPage({
   }>();
 
   const [ticket, setTicket] = useState<OrderTicket | null>(null);
-  const [aggregate, setAggregate] = useState<AggregateOrderDetailResponse | null>(
-    null
-  );
+  const [aggregate, setAggregate] = useState<AggregateOrderDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -192,10 +194,7 @@ export function OrderDetailPage({
             signal: controller.signal,
           });
           if (!res.ok) {
-            throw await extractApiError(
-              res,
-              `Failed to load ticket (${res.status})`
-            );
+            throw await extractApiError(res, `Failed to load ticket (${res.status})`);
           }
           const json: OrderTicket = await res.json();
           if (controller.signal.aborted) return;
@@ -218,10 +217,7 @@ export function OrderDetailPage({
             { signal: controller.signal }
           );
           if (!res.ok) {
-            throw await extractApiError(
-              res,
-              "Failed to load supplier on-order items"
-            );
+            throw await extractApiError(res, "Failed to load supplier on-order items");
           }
           const json: AggregateOrderDetailResponse = await res.json();
           if (controller.signal.aborted) return;
@@ -292,32 +288,20 @@ export function OrderDetailPage({
             <h1 className="mt-1 text-lg font-bold text-gray-900 dark:text-neutral-100">
               {aggregate.scope === "all"
                 ? "All Items On Order"
-                : `All Items On Order — ${
-                    aggregate.supplierDisplay || aggregate.supplierKey
-                  }`}
+                : `All Items On Order — ${aggregate.supplierDisplay || aggregate.supplierKey}`}
             </h1>
             <p className="text-xs text-gray-500 dark:text-neutral-400">
               {aggregate.ticketCount} active ticket(s) · {aggregate.items.length} line(s) ·{" "}
               {aggregate.totalUnits} unit(s) ·{" "}
-              <span className="font-mono font-semibold">
-                {aggregate.totalCost.toFixed(2)}
-              </span>
+              <span className="font-mono font-semibold">{aggregate.totalCost.toFixed(2)}</span>
             </p>
           </div>
         </div>
 
         {viewMode === "cards" ? (
-          <OrderItemsCardGrid
-            items={aggregate.items}
-            periodLabels={periodLabels}
-            showTicketBadge
-          />
+          <OrderItemsCardGrid items={aggregate.items} periodLabels={periodLabels} showTicketBadge />
         ) : (
-          <OrderItemsTable
-            items={aggregate.items}
-            periodLabels={periodLabels}
-            showTicketColumn
-          />
+          <OrderItemsTable items={aggregate.items} periodLabels={periodLabels} showTicketColumn />
         )}
       </div>
     );
@@ -333,12 +317,12 @@ export function OrderDetailPage({
     ticket.status === "pending_po"
       ? "po"
       : ticket.status === "po_created"
-      ? "quote"
-      : ticket.status === "quote_received"
-      ? "sales_order"
-      : ticket.status === "dispatched"
-      ? "grv"
-      : "po";
+        ? "quote"
+        : ticket.status === "quote_received"
+          ? "sales_order"
+          : ticket.status === "dispatched"
+            ? "grv"
+            : "po";
 
   const openUploadModal = (docType: TicketDocType, revision: boolean) => {
     setUploadDocType(docType);
@@ -366,10 +350,10 @@ export function OrderDetailPage({
                   isActionRequired
                     ? "failure"
                     : ticket.status === "booked_in"
-                    ? "success"
-                    : isCancelled
-                    ? "failure"
-                    : "info"
+                      ? "success"
+                      : isCancelled
+                        ? "failure"
+                        : "info"
                 }
               >
                 {isActionRequired
@@ -381,18 +365,12 @@ export function OrderDetailPage({
               {ticket.hasDuplicateSkus && (
                 <Badge color="failure">Duplicate SKUs Across Orders</Badge>
               )}
-              {ticket.hasLoweredQty && (
-                <Badge color="pink">Quote Lowered Qty</Badge>
-              )}
+              {ticket.hasLoweredQty && <Badge color="pink">Quote Lowered Qty</Badge>}
               {(ticket.newItemCount ?? 0) > 0 && (
-                <Badge color="warning">
-                  {ticket.newItemCount} New SKU(s) — Stock Import
-                </Badge>
+                <Badge color="warning">{ticket.newItemCount} New SKU(s) — Stock Import</Badge>
               )}
               {(ticket.supplierLinkCount ?? 0) > 0 && (
-                <Badge color="info">
-                  {ticket.supplierLinkCount} Link Supplier SKU(s)
-                </Badge>
+                <Badge color="info">{ticket.supplierLinkCount} Link Supplier SKU(s)</Badge>
               )}
               {(ticket.unacknowledgedDiscrepancyCount ?? 0) > 0 ? (
                 <Badge color="failure">
@@ -432,7 +410,7 @@ export function OrderDetailPage({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-        {isStandard && (ticket.newItemCount ?? 0) > 0 && (
+            {isStandard && (ticket.newItemCount ?? 0) > 0 && (
               <Button
                 size="xs"
                 color="warning"
@@ -442,9 +420,7 @@ export function OrderDetailPage({
                     `StockImport-${ticket.supplierDisplay}-${ticket.ticketNumber}.csv`
                   ).catch((err) =>
                     setActionError(
-                      err instanceof Error
-                        ? err.message
-                        : "Failed to download Stock Import CSV"
+                      err instanceof Error ? err.message : "Failed to download Stock Import CSV"
                     )
                   )
                 }
@@ -470,11 +446,7 @@ export function OrderDetailPage({
             {isStandard && !isCancelled && ticket.status !== "booked_in" && (
               <>
                 {ticket.status === "pending_po" && (
-                  <Button
-                    size="xs"
-                    color="blue"
-                    onClick={() => openUploadModal("po", false)}
-                  >
+                  <Button size="xs" color="blue" onClick={() => openUploadModal("po", false)}>
                     Upload PO PDF &amp; Set PO #
                   </Button>
                 )}
@@ -530,11 +502,7 @@ export function OrderDetailPage({
                     >
                       + Add Quote
                     </Button>
-                    <Button
-                      size="xs"
-                      color="success"
-                      onClick={() => openUploadModal("grv", false)}
-                    >
+                    <Button size="xs" color="success" onClick={() => openUploadModal("grv", false)}>
                       Upload GRV (Book In)
                     </Button>
                   </>
@@ -565,9 +533,7 @@ export function OrderDetailPage({
                       .then(() => loadDetail(true))
                       .catch((err) =>
                         setActionError(
-                          err instanceof Error
-                            ? err.message
-                            : "Failed to re-add shortfall to cart"
+                          err instanceof Error ? err.message : "Failed to re-add shortfall to cart"
                         )
                       )
                       .finally(() => setBusy(false));
@@ -586,9 +552,7 @@ export function OrderDetailPage({
                       .then(() => loadDetail(true))
                       .catch((err) =>
                         setActionError(
-                          err instanceof Error
-                            ? err.message
-                            : "Failed to resolve ticket"
+                          err instanceof Error ? err.message : "Failed to resolve ticket"
                         )
                       )
                       .finally(() => setBusy(false));
@@ -611,11 +575,7 @@ export function OrderDetailPage({
             )}
 
             {isCancelled && (
-              <Button
-                size="xs"
-                color="failure"
-                onClick={() => setDeleteModalOpen(true)}
-              >
+              <Button size="xs" color="failure" onClick={() => setDeleteModalOpen(true)}>
                 Delete Permanently
               </Button>
             )}
@@ -623,11 +583,7 @@ export function OrderDetailPage({
         </div>
 
         {actionError && (
-          <Alert
-            color="failure"
-            className="mt-3"
-            onDismiss={() => setActionError(null)}
-          >
+          <Alert color="failure" className="mt-3" onDismiss={() => setActionError(null)}>
             {actionError}
           </Alert>
         )}
@@ -636,9 +592,9 @@ export function OrderDetailPage({
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-2.5 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
             <div>
               <strong>Action before importing PO CSV:</strong> This order contains{" "}
-              <strong>{ticket.newItemCount} new SKU(s)</strong> not yet in Fincon.
-              1) Import the <strong>Stock Import CSV</strong> first, 2) Import the{" "}
-              <strong>PO CSV</strong>, 3) Upload the generated PO PDF.
+              <strong>{ticket.newItemCount} new SKU(s)</strong> not yet in Fincon. 1) Import the{" "}
+              <strong>Stock Import CSV</strong> first, 2) Import the <strong>PO CSV</strong>, 3)
+              Upload the generated PO PDF.
             </div>
             {onOpenImportDefaults && (
               <Button size="xs" color="light" onClick={onOpenImportDefaults}>
@@ -651,10 +607,9 @@ export function OrderDetailPage({
         {isStandard && (ticket.supplierLinkCount ?? 0) > 0 && (
           <div className="mt-3 space-y-1.5 rounded-lg border border-blue-200 bg-blue-50/80 p-2.5 text-xs text-blue-950 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-200">
             <div>
-              <strong>Link Supplier Item Number(s) in Fincon:</strong> The PO
-              CSV already uses the existing Fincon <code>STOCKNO</code> for
-              these same-brand items (excluded from Stock Import CSV). Add each
-              supplier SKU under{" "}
+              <strong>Link Supplier Item Number(s) in Fincon:</strong> The PO CSV already uses the
+              existing Fincon <code>STOCKNO</code> for these same-brand items (excluded from Stock
+              Import CSV). Add each supplier SKU under{" "}
               <strong>Inventory → Stock Maintenance → Item Numbers</strong>:
             </div>
             <div className="flex flex-wrap gap-2 font-mono text-[11px]">
@@ -665,8 +620,7 @@ export function OrderDetailPage({
                     key={it.id}
                     className="rounded border border-blue-200 bg-white/70 px-2 py-0.5 dark:border-blue-800 dark:bg-neutral-900"
                   >
-                    {it.exportItemNo || it.sourceItemNo} ←{" "}
-                    {ticket.supplierDisplay} · {it.sku}
+                    {it.exportItemNo || it.sourceItemNo} ← {ticket.supplierDisplay} · {it.sku}
                   </span>
                 ))}
             </div>
@@ -675,7 +629,8 @@ export function OrderDetailPage({
 
         {isStandard && ticket.status === "pending_po" && (
           <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50/70 p-2.5 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-200">
-            Import the downloaded CSV into your inventory management software, then upload the generated PO PDF here to fill in the PO number and advance this ticket.
+            Import the downloaded CSV into your inventory management software, then upload the
+            generated PO PDF here to fill in the PO number and advance this ticket.
           </div>
         )}
 
@@ -702,7 +657,8 @@ export function OrderDetailPage({
               )}
               {ticket.deliverySummary.onSoNotBookedInCount > 0 && (
                 <Badge color="indigo" size="xs">
-                  {ticket.deliverySummary.onSoNotBookedInCount} On Sales Order — Not Booked into GRV Yet
+                  {ticket.deliverySummary.onSoNotBookedInCount} On Sales Order — Not Booked into GRV
+                  Yet
                 </Badge>
               )}
               {ticket.deliverySummary.dispatchedAwaitingCount > 0 && (
@@ -788,7 +744,9 @@ export function OrderDetailPage({
                         })
                           .then((updated) => setTicket(updated))
                           .catch((err) =>
-                            setActionError(err instanceof Error ? err.message : "Failed to acknowledge")
+                            setActionError(
+                              err instanceof Error ? err.message : "Failed to acknowledge"
+                            )
                           )
                           .finally(() => setBusy(false));
                       }}
@@ -809,7 +767,9 @@ export function OrderDetailPage({
                         })
                           .then((updated) => setTicket(updated))
                           .catch((err) =>
-                            setActionError(err instanceof Error ? err.message : "Failed to escalate")
+                            setActionError(
+                              err instanceof Error ? err.message : "Failed to escalate"
+                            )
                           )
                           .finally(() => setBusy(false));
                       }}
@@ -832,10 +792,7 @@ export function OrderDetailPage({
                   }`}
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge
-                      color={d.docType === "quote" ? "purple" : "indigo"}
-                      size="xs"
-                    >
+                    <Badge color={d.docType === "quote" ? "purple" : "indigo"} size="xs">
                       {d.docType === "quote" ? "Quote" : "Sales Order"}
                     </Badge>
                     <Badge
@@ -843,8 +800,8 @@ export function OrderDetailPage({
                         d.discrepancyType === "price_decrease"
                           ? "success"
                           : d.discrepancyType === "qty_overage"
-                          ? "purple"
-                          : "failure"
+                            ? "purple"
+                            : "failure"
                       }
                       size="xs"
                     >
@@ -900,79 +857,97 @@ export function OrderDetailPage({
         )}
 
         {/* Uploaded Documents Bar */}
-        {ticket.documents.length > 0 && (() => {
-          const quoteCount = ticket.documents.filter(
-            (d) => d.docType === "quote" && !d.isRevision
-          ).length;
-          const salesOrderCount = ticket.documents.filter(
-            (d) => d.docType === "sales_order" && !d.isRevision
-          ).length;
-          return (
-            <div className="mt-4 border-t border-gray-100 pt-3 dark:border-neutral-800">
-              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase text-gray-500 dark:text-neutral-400">
-                  Supplier &amp; Order Documents ({ticket.documents.length})
-                  {quoteCount > 1 && ` · ${quoteCount} Quotes`}
-                  {salesOrderCount > 1 && ` · ${salesOrderCount} Sales Orders`}
-                </span>
-                {isStandard &&
-                  onRescanDocuments &&
-                  ticket.documents.some(
-                    (d) =>
-                      d.docType === "quote" ||
-                      d.docType === "sales_order" ||
-                      d.docType === "grv"
-                  ) && (
-                    <Button
-                      size="xs"
-                      color="light"
-                      disabled={busy}
-                      onClick={() => {
-                        setBusy(true);
-                        void onRescanDocuments(ticket.id)
-                          .then((updated) => setTicket(updated))
-                          .catch((err) =>
-                            setActionError(
-                              err instanceof Error
-                                ? err.message
-                                : "Failed to re-scan documents"
+        {ticket.documents.length > 0 &&
+          (() => {
+            const quoteCount = ticket.documents.filter(
+              (d) => d.docType === "quote" && !d.isRevision
+            ).length;
+            const salesOrderCount = ticket.documents.filter(
+              (d) => d.docType === "sales_order" && !d.isRevision
+            ).length;
+            return (
+              <div className="mt-4 border-t border-gray-100 pt-3 dark:border-neutral-800">
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase text-gray-500 dark:text-neutral-400">
+                    Supplier &amp; Order Documents ({ticket.documents.length})
+                    {quoteCount > 1 && ` · ${quoteCount} Quotes`}
+                    {salesOrderCount > 1 && ` · ${salesOrderCount} Sales Orders`}
+                  </span>
+                  {isStandard &&
+                    onRescanDocuments &&
+                    ticket.documents.some(
+                      (d) =>
+                        d.docType === "quote" || d.docType === "sales_order" || d.docType === "grv"
+                    ) && (
+                      <Button
+                        size="xs"
+                        color="light"
+                        disabled={busy}
+                        onClick={() => {
+                          setBusy(true);
+                          void onRescanDocuments(ticket.id)
+                            .then((updated) => setTicket(updated))
+                            .catch((err) =>
+                              setActionError(
+                                err instanceof Error ? err.message : "Failed to re-scan documents"
+                              )
                             )
-                          )
-                          .finally(() => setBusy(false));
-                      }}
-                    >
-                      {busy ? "Scanning..." : "Re-scan Docs"}
-                    </Button>
-                  )}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {ticket.documents.map((doc) => {
-                  const badgeColor = doc.isRevision
-                    ? "warning"
-                    : doc.docType === "quote"
-                    ? "purple"
-                    : doc.docType === "sales_order"
-                    ? "indigo"
-                    : doc.docType === "grv"
-                    ? "success"
-                    : "info";
-                  const badgeText = doc.isRevision
-                    ? `${DOC_SHORT_LABELS[doc.docType]} v${doc.version} (Rev)`
-                    : doc.docType === "quote" || doc.docType === "sales_order"
-                    ? `${DOC_SHORT_LABELS[doc.docType]} #${doc.sequenceNumber ?? doc.version}`
-                    : `${DOC_SHORT_LABELS[doc.docType]} v${doc.version}`;
-                  const titleParts = [
-                    doc.label ? `[${doc.label}]` : null,
-                    doc.originalFilename,
-                    doc.notes ? `— ${doc.notes}` : null,
-                  ].filter(Boolean);
-                  const safeDownloadHref = safeDocumentUrl(doc.downloadUrl);
-                  if (!safeDownloadHref) {
+                            .finally(() => setBusy(false));
+                        }}
+                      >
+                        {busy ? "Scanning..." : "Re-scan Docs"}
+                      </Button>
+                    )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {ticket.documents.map((doc) => {
+                    const badgeColor = doc.isRevision
+                      ? "warning"
+                      : doc.docType === "quote"
+                        ? "purple"
+                        : doc.docType === "sales_order"
+                          ? "indigo"
+                          : doc.docType === "grv"
+                            ? "success"
+                            : "info";
+                    const badgeText = doc.isRevision
+                      ? `${DOC_SHORT_LABELS[doc.docType]} v${doc.version} (Rev)`
+                      : doc.docType === "quote" || doc.docType === "sales_order"
+                        ? `${DOC_SHORT_LABELS[doc.docType]} #${doc.sequenceNumber ?? doc.version}`
+                        : `${DOC_SHORT_LABELS[doc.docType]} v${doc.version}`;
+                    const titleParts = [
+                      doc.label ? `[${doc.label}]` : null,
+                      doc.originalFilename,
+                      doc.notes ? `— ${doc.notes}` : null,
+                    ].filter(Boolean);
+                    const safeDownloadHref = safeDocumentUrl(doc.downloadUrl);
+                    if (!safeDownloadHref) {
+                      return (
+                        <span
+                          key={doc.id}
+                          title={titleParts.join(" ")}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-800 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
+                        >
+                          <Badge color={badgeColor} size="xs">
+                            {badgeText}
+                          </Badge>
+                          {doc.label && (
+                            <span className="rounded bg-gray-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-gray-700 dark:bg-neutral-800 dark:text-neutral-300">
+                              {doc.label}
+                            </span>
+                          )}
+                          <span className="max-w-[180px] truncate">{doc.originalFilename}</span>
+                        </span>
+                      );
+                    }
                     return (
-                      <span
+                      <a
                         key={doc.id}
+                        href={safeDownloadHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         title={titleParts.join(" ")}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-800 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-100 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
                       >
                         <Badge color={badgeColor} size="xs">
                           {badgeText}
@@ -982,52 +957,21 @@ export function OrderDetailPage({
                             {doc.label}
                           </span>
                         )}
-                        <span className="max-w-[180px] truncate">
-                          {doc.originalFilename}
-                        </span>
-                      </span>
+                        <span className="max-w-[180px] truncate">{doc.originalFilename}</span>
+                        <span>↗</span>
+                      </a>
                     );
-                  }
-                  return (
-                    <a
-                      key={doc.id}
-                      href={safeDownloadHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={titleParts.join(" ")}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-100 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
-                    >
-                      <Badge color={badgeColor} size="xs">
-                        {badgeText}
-                      </Badge>
-                      {doc.label && (
-                        <span className="rounded bg-gray-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-gray-700 dark:bg-neutral-800 dark:text-neutral-300">
-                          {doc.label}
-                        </span>
-                      )}
-                      <span className="max-w-[180px] truncate">
-                        {doc.originalFilename}
-                      </span>
-                      <span>↗</span>
-                    </a>
-                  );
-                })}
+                  })}
+                </div>
               </div>
-            </div>
-          );
-        })()}
+            );
+          })()}
       </div>
 
       {viewMode === "cards" ? (
-        <OrderItemsCardGrid
-          items={ticket.items ?? []}
-          periodLabels={periodLabels}
-        />
+        <OrderItemsCardGrid items={ticket.items ?? []} periodLabels={periodLabels} />
       ) : (
-        <OrderItemsTable
-          items={ticket.items ?? []}
-          periodLabels={periodLabels}
-        />
+        <OrderItemsTable items={ticket.items ?? []} periodLabels={periodLabels} />
       )}
 
       {/* Unexpected / Extra Document Lines */}
@@ -1037,42 +981,40 @@ export function OrderDetailPage({
             Unexpected / Extra Document Lines ({ticket.unexpectedLines?.length ?? 0})
           </h2>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-gray-200 text-[11px] uppercase text-gray-500 dark:border-neutral-800 dark:text-neutral-400">
-                <tr>
-                  <th className="px-2 py-1.5">Doc</th>
-                  <th className="px-2 py-1.5">SKU</th>
-                  <th className="px-2 py-1.5">Description</th>
-                  <th className="px-2 py-1.5 text-right">Qty</th>
-                  <th className="px-2 py-1.5 text-right">Unit Price</th>
-                  <th className="px-2 py-1.5 text-right">Line Total</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-neutral-900">
+            <Table className="text-xs">
+              <Table.Head className="text-[11px]">
+                <Table.HeadCell className="px-2 py-1.5">Doc</Table.HeadCell>
+                <Table.HeadCell className="px-2 py-1.5">SKU</Table.HeadCell>
+                <Table.HeadCell className="px-2 py-1.5">Description</Table.HeadCell>
+                <Table.HeadCell className="px-2 py-1.5 text-right">Qty</Table.HeadCell>
+                <Table.HeadCell className="px-2 py-1.5 text-right">Unit Price</Table.HeadCell>
+                <Table.HeadCell className="px-2 py-1.5 text-right">Line Total</Table.HeadCell>
+              </Table.Head>
+              <Table.Body className="divide-y divide-gray-100 dark:divide-neutral-900">
                 {(ticket.unexpectedLines ?? []).map((ul) => (
-                  <tr key={ul.id}>
-                    <td className="px-2 py-1.5">
+                  <Table.Row key={ul.id}>
+                    <Table.Cell className="px-2 py-1.5">
                       <Badge color={ul.docType === "quote" ? "purple" : "indigo"} size="xs">
                         {ul.docType === "quote" ? "Quote" : "Sales Order"}
                       </Badge>
-                    </td>
-                    <td className="whitespace-nowrap px-2 py-1.5 font-mono font-semibold">
+                    </Table.Cell>
+                    <Table.Cell className="whitespace-nowrap px-2 py-1.5 font-mono font-semibold">
                       {ul.rawSku}
-                    </td>
-                    <td className="px-2 py-1.5">{ul.description}</td>
-                    <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
+                    </Table.Cell>
+                    <Table.Cell className="px-2 py-1.5">{ul.description}</Table.Cell>
+                    <Table.Cell className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
                       {ul.qty}
-                    </td>
-                    <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
+                    </Table.Cell>
+                    <Table.Cell className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
                       {ul.unitPrice !== null ? ul.unitPrice.toFixed(2) : "—"}
-                    </td>
-                    <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
+                    </Table.Cell>
+                    <Table.Cell className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
                       {ul.lineTotal !== null ? ul.lineTotal.toFixed(2) : "—"}
-                    </td>
-                  </tr>
+                    </Table.Cell>
+                  </Table.Row>
                 ))}
-              </tbody>
-            </table>
+              </Table.Body>
+            </Table>
           </div>
         </div>
       )}
@@ -1127,9 +1069,7 @@ export function OrderDetailPage({
             })
             .catch((err) => {
               setCancelModalOpen(false);
-              setActionError(
-                err instanceof Error ? err.message : "Failed to cancel ticket"
-              );
+              setActionError(err instanceof Error ? err.message : "Failed to cancel ticket");
             })
             .finally(() => setBusy(false));
         }}
@@ -1149,9 +1089,7 @@ export function OrderDetailPage({
             .catch((err) => {
               setDeleteModalOpen(false);
               setActionError(
-                err instanceof Error
-                  ? err.message
-                  : "Failed to delete cancelled ticket"
+                err instanceof Error ? err.message : "Failed to delete cancelled ticket"
               );
             })
             .finally(() => setBusy(false));

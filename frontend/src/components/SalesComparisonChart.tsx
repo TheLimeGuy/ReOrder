@@ -20,9 +20,7 @@ export function SalesComparisonChart({
   }
 
   const safeOutliers = outlierIndices ?? [];
-  const labels = monthlySales.map(
-    (_, idx) => periodLabels?.[idx] ?? `P${idx + 1}`
-  );
+  const labels = monthlySales.map((_, idx) => periodLabels?.[idx] ?? `P${idx + 1}`);
   const width = Math.max(144, monthlySales.length * 16);
   const height = 44;
   const paddingX = 6;
@@ -54,8 +52,7 @@ export function SalesComparisonChart({
       </div>
       {safeOutliers.length > 0 && (
         <div className="text-[11px] text-amber-300">
-          Skipped unusual months:{" "}
-          {safeOutliers.map((i) => labels[i] ?? `P${i + 1}`).join(", ")}
+          Skipped unusual months: {safeOutliers.map((i) => labels[i] ?? `P${i + 1}`).join(", ")}
         </div>
       )}
     </div>
@@ -83,10 +80,7 @@ export function SalesComparisonChart({
 
         {/* Monthly bars */}
         {monthlySales.map((val, idx) => {
-          const barHeight = Math.max(
-            val > 0 ? 2 : 1,
-            (val / maxVal) * plotHeight
-          );
+          const barHeight = Math.max(val > 0 ? 2 : 1, (val / maxVal) * plotHeight);
           const x = paddingX + idx * slotWidth + (slotWidth - barWidth) / 2;
           const y = paddingTop + plotHeight - barHeight;
           const isOutlier = outlierSet.has(idx);

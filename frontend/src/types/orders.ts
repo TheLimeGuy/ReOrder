@@ -1,10 +1,5 @@
 export type TicketStatus =
-  | "pending_po"
-  | "po_created"
-  | "quote_received"
-  | "dispatched"
-  | "booked_in"
-  | "cancelled";
+  "pending_po" | "po_created" | "quote_received" | "dispatched" | "booked_in" | "cancelled";
 
 export type TicketKind = "standard" | "action_required";
 

@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
 import io
 import socket
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 
 import app.main as main_module
 from app.csv_feeds import parse_csv_feed
@@ -20,7 +19,6 @@ from app.description_matcher import (
     search_unmatched_supplier_items,
 )
 from app.description_templates import extract_normalized_brand
-from app.main import app
 from app.session_store import session_store
 from app.xml_feeds import XmlFeedRegistry, xml_registry
 from tests.auth_helpers import make_authenticated_client
@@ -53,7 +51,7 @@ def test_parse_mustek_format_csv() -> None:
     raw = (
         "ItemId,Description,QtyAvailable,Price,SupplierItemId,ProductLine,Status,UPCBarcode,Primary Image,Thumbnail\n"
         "5E1200UI,Eaton 5E 1200 USB IEC G2 1200VA UPS,14,1855.00,5E1200UI,Eaton,Active,3553340704277,https://api.mustek.co.za/customer/PartImage.ashx?partnum=5E1200UI,https://api.mustek.co.za/customer/PartImage.ashx?partnum=5E1200UI&thumb=true\n"
-        "300e 81MB0069SN,Lenovo 300e Gen2 11.6\" Celeron 8GB 64GB,0,5550.00,81MB0069SN,Lenovo,Active,195891795828,,https://api.mustek.co.za/customer/PartImage.ashx?partnum=300e&thumb=true\n"
+        '300e 81MB0069SN,Lenovo 300e Gen2 11.6" Celeron 8GB 64GB,0,5550.00,81MB0069SN,Lenovo,Active,195891795828,,https://api.mustek.co.za/customer/PartImage.ashx?partnum=300e&thumb=true\n'
     ).encode("utf-8")
 
     supplier, items, detected = parse_csv_feed(io.BytesIO(raw), filename="MustekStock.csv")
@@ -117,8 +115,8 @@ def test_parse_different_wording_and_prefers_dealer_excl_price() -> None:
 def test_parse_cryptic_headers_via_content_profiling() -> None:
     raw = (
         "Col1,Col2,Col3,Col4,Col5,Col6\n"
-        "SKU-001,Kingston 512GB NVMe M.2 2280 Internal SSD,12,\"R 1,299.50\",0740617324561,https://cdn.example.com/images/ssd1.png\n"
-        "SKU-002,Kingston 1TB NVMe M.2 2280 Internal SSD,4,\"R 2,199.00\",0740617324578,https://cdn.example.com/images/ssd2.png\n"
+        'SKU-001,Kingston 512GB NVMe M.2 2280 Internal SSD,12,"R 1,299.50",0740617324561,https://cdn.example.com/images/ssd1.png\n'
+        'SKU-002,Kingston 1TB NVMe M.2 2280 Internal SSD,4,"R 2,199.00",0740617324578,https://cdn.example.com/images/ssd2.png\n'
         "SKU-003,SanDisk 128GB USB 3.2 Flash Drive Black,30,R 199.00,0619659187651,https://cdn.example.com/images/usb.png\n"
     ).encode("utf-8")
 
@@ -134,10 +132,7 @@ def test_parse_cryptic_headers_via_content_profiling() -> None:
 
 
 def test_parse_multi_warehouse_stock_columns() -> None:
-    raw = (
-        "Code,Title,Excl,CPT,JHB,DBN\n"
-        "WH-1,Logitech MX Master 3S Wireless Mouse,1899.00,5,12,0\n"
-    ).encode("utf-8")
+    raw = ("Code,Title,Excl,CPT,JHB,DBN\nWH-1,Logitech MX Master 3S Wireless Mouse,1899.00,5,12,0\n").encode("utf-8")
 
     supplier, items, detected = parse_csv_feed(io.BytesIO(raw), filename="Distro.csv")
     assert supplier == "Distro"
@@ -149,7 +144,7 @@ def test_parse_multi_warehouse_stock_columns() -> None:
 def test_parse_messy_csv_edge_cases() -> None:
     # Semicolon + European decimal + UTF-8 BOM + preamble banner + text stock + Discontinued status
     bom_semicolon = (
-        "\ufeff\"Distributor Stocklist - Generated 2026-12-11\"\n"
+        '\ufeff"Distributor Stocklist - Generated 2026-12-11"\n'
         "\n"
         "Stock Code;Item Description;Stock;Price;Status;Image\n"
         "MOD-1;Samsung 27-inch QHD IPS Monitor;10+;1.299,50;Active;https://api.mustek.co.za/img/1.jpg\n"
@@ -189,9 +184,7 @@ def test_parse_messy_csv_edge_cases() -> None:
         parse_csv_feed(io.BytesIO(b"OnlyOneColumn\nValue1\n"), filename="bad.csv")
 
 
-def test_csv_upload_url_persistence_and_local_sync(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_csv_upload_url_persistence_and_local_sync(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     csv_v1 = (
         "ItemId,Description,QtyAvailable,Price,SupplierItemId,ProductLine\n"
         "MUS-1,Mustek UPS 1000VA,3,1500.00,MUS-1,Mecer\n"
@@ -255,9 +248,7 @@ def test_csv_upload_url_persistence_and_local_sync(
     monkeypatch.setattr(
         socket,
         "getaddrinfo",
-        lambda host, port, *args, **kwargs: [
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))
-        ],
+        lambda host, port, *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))],
     )
     monkeypatch.setattr(httpx.AsyncClient, "stream", _mock_stream)
 
@@ -295,9 +286,7 @@ def test_csv_matching_and_search(tmp_path: Path) -> None:
             "cost": 1900.0,
         }
     ]
-    matched_catalog = match_catalog_to_supplier_items(
-        catalog, xml_registry.all_items(), load_dictionary()
-    )
+    matched_catalog = match_catalog_to_supplier_items(catalog, xml_registry.all_items(), load_dictionary())
     matches = matched_catalog[0]["supplierMatches"]
     exact = [m for m in matches if m["matchType"] == "exact"]
     assert len(exact) == 1
@@ -320,10 +309,7 @@ def test_mecer_brand_dictionary_and_guardrails() -> None:
     for expected in ("mecer", "mustek", "honor", "dynabook", "zebra", "sunsynk"):
         assert expected in brands
 
-    assert (
-        extract_normalized_brand("MECER 23.8'' FULL HD 1920X1080 LED MONITOR", config=cfg)
-        == "MECER"
-    )
+    assert extract_normalized_brand("MECER 23.8'' FULL HD 1920X1080 LED MONITOR", config=cfg) == "MECER"
     assert "online" in normalize_for_search("MECER WINNER PRO 10000VA ON-LINE RACKMOUNT UPS", cfg).split()
     assert "fhd" in normalize_for_search("MECER 23.8'' FULL HD 1920X1080 LED MONITOR", cfg).split()
     assert "vga" in normalize_for_search("MECER 21.5'' D-SUB + HDMI MONITOR", cfg).split()

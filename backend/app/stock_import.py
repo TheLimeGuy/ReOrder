@@ -30,15 +30,60 @@ from app.session_store import _atomic_write_bytes, session_store
 from app.xml_feeds import xml_registry
 
 STOCK_IMPORT_COLUMNS: tuple[str, ...] = (
-    "STOCKNO", "DESCRIP", "COST", "UNIT", "GROUP", "CATEGORY", "TAXCODE",
-    "PSTRUC", "SERIALNO", "SALACC", "CSTACC", "WARANT", "ITEMTYPE",
-    "SUPSTOCKNO", "STOCKBAR", "NEGATIVE", "BINLOC", "SUBTYPE", "DISC",
-    "LINECOMMS", "NOTES", "INTREF", "PRICELIST", "SECLEVEL", "MINMARGIN",
-    "SUPPCODE", "URL", "WEIGHT", "BOXWIDTH", "BOXLENGTH", "BOXHEIGHT",
-    "BOXQTY", "VOLWEIGHT", "COMMENT", "SIZEFAC", "BRAND", "PARENT",
-    "WEBLIST", "CLASS", "SORDERQTY", "MULTIPLES", "IMPDUTY", "DUTYREF",
-    "PORDERQTY", "POMULTIPLE", "LEVY", "LEVYTYPE", "LEVYREF",
-    "RETAILA", "RETAILB", "RETAILC", "RETAILD", "RETAILE", "RETAILF",
+    "STOCKNO",
+    "DESCRIP",
+    "COST",
+    "UNIT",
+    "GROUP",
+    "CATEGORY",
+    "TAXCODE",
+    "PSTRUC",
+    "SERIALNO",
+    "SALACC",
+    "CSTACC",
+    "WARANT",
+    "ITEMTYPE",
+    "SUPSTOCKNO",
+    "STOCKBAR",
+    "NEGATIVE",
+    "BINLOC",
+    "SUBTYPE",
+    "DISC",
+    "LINECOMMS",
+    "NOTES",
+    "INTREF",
+    "PRICELIST",
+    "SECLEVEL",
+    "MINMARGIN",
+    "SUPPCODE",
+    "URL",
+    "WEIGHT",
+    "BOXWIDTH",
+    "BOXLENGTH",
+    "BOXHEIGHT",
+    "BOXQTY",
+    "VOLWEIGHT",
+    "COMMENT",
+    "SIZEFAC",
+    "BRAND",
+    "PARENT",
+    "WEBLIST",
+    "CLASS",
+    "SORDERQTY",
+    "MULTIPLES",
+    "IMPDUTY",
+    "DUTYREF",
+    "PORDERQTY",
+    "POMULTIPLE",
+    "LEVY",
+    "LEVYTYPE",
+    "LEVYREF",
+    "RETAILA",
+    "RETAILB",
+    "RETAILC",
+    "RETAILD",
+    "RETAILE",
+    "RETAILF",
 )
 
 DEFAULT_STOCK_IMPORT_SETTINGS: dict[str, Any] = {
@@ -115,36 +160,27 @@ def get_active_catalog_index() -> CatalogIndex:
     else:
         df = load_stock_dataframe(stock_bytes)
         items_by_sku: dict[str, dict[str, str]] = {}
-        for row in df.to_dict(orient="records"):
+        cat_set: set[str] = set()
+        sup_set: set[str] = set()
+        for row in df.rows:
             item_no = str(row.get("ITEMNO") or "").strip()
-            if not item_no:
-                continue
-            key = item_no.lower()
-            if key not in items_by_sku:
-                items_by_sku[key] = {
-                    "itemNo": item_no,
-                    "description": str(row.get("DESCRIPTION") or "").strip(),
-                    "cat": str(row.get("CAT") or "").strip(),
-                }
+            if item_no:
+                key = item_no.lower()
+                if key not in items_by_sku:
+                    items_by_sku[key] = {
+                        "itemNo": item_no,
+                        "description": str(row.get("DESCRIPTION") or "").strip(),
+                        "cat": str(row.get("CAT") or "").strip(),
+                    }
+            cat_val = str(row.get("CAT") or "").strip()
+            if cat_val and cat_val != "—":
+                cat_set.add(cat_val.upper())
+            sup_val = str(row.get("SUPPLIER") or "").strip()
+            if sup_val and sup_val != "—":
+                sup_set.add(sup_val)
         skus = frozenset(items_by_sku.keys())
-        cats = tuple(
-            sorted(
-                {
-                    str(c).strip().upper()
-                    for c in df["CAT"].tolist()
-                    if str(c).strip() and str(c).strip() != "—"
-                }
-            )
-        )
-        sups = tuple(
-            sorted(
-                {
-                    str(s).strip()
-                    for s in df["SUPPLIER"].tolist()
-                    if str(s).strip() and str(s).strip() != "—"
-                }
-            )
-        )
+        cats = tuple(sorted(cat_set))
+        sups = tuple(sorted(sup_set))
         idx = CatalogIndex(skus, cats, sups, items_by_sku)
 
     with _catalog_idx_lock:
@@ -377,11 +413,7 @@ def _lookup_xml_meta(
     if not xml_index:
         return {}
     sku_l = sku.strip().lower()
-    return (
-        xml_index.get("by_pair", {}).get(f"{supplier_key}::{sku_l}")
-        or xml_index.get("by_sku", {}).get(sku_l)
-        or {}
-    )
+    return xml_index.get("by_pair", {}).get(f"{supplier_key}::{sku_l}") or xml_index.get("by_sku", {}).get(sku_l) or {}
 
 
 def preview_item_fincon_fields(
@@ -453,9 +485,7 @@ def _disambiguate_stockno(
     seen_stocknos: set[str],
 ) -> str:
     """Return a deterministic <=25-char STOCKNO avoiding collisions with seen_stocknos."""
-    digest = hashlib.sha256(
-        clean_full.upper().encode("ascii", errors="ignore")
-    ).hexdigest()[:5].upper()
+    digest = hashlib.sha256(clean_full.upper().encode("ascii", errors="ignore")).hexdigest()[:5].upper()
     stem = base[:19].rstrip(" -") or base[:19].strip() or "SKU"
     cand = f"{stem[:19]}-{digest}"[:25].strip()
     if cand and cand.lower() not in seen_stocknos:

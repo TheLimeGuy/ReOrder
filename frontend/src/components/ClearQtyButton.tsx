@@ -1,3 +1,5 @@
+import { Button } from "flowbite-react";
+
 interface ClearQtyButtonProps {
   qty: number;
   onClear: () => void;
@@ -20,15 +22,17 @@ export function ClearQtyButton({
   const sizeClass = size === "sm" ? "h-6 w-6 text-xs" : "h-7 w-7 text-sm";
 
   return (
-    <button
+    <Button
       type="button"
+      size="xs"
+      color="light"
       onClick={onClear}
       disabled={qty <= 0}
       aria-label={ariaLabel}
       title="Clear recommended quantity to 0"
-      className={`${sizeClass} inline-flex shrink-0 items-center justify-center rounded-md border border-gray-300 bg-white font-semibold leading-none text-gray-500 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:border-gray-300 disabled:hover:bg-white disabled:hover:text-gray-500 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:border-red-800 dark:hover:bg-red-950/50 dark:hover:text-red-400 dark:disabled:hover:border-neutral-800 dark:disabled:hover:bg-neutral-900 dark:disabled:hover:text-neutral-400 ${className}`}
+      className={`${sizeClass} shrink-0 [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:font-semibold [&>span]:leading-none text-gray-500 hover:border-red-300 hover:bg-red-50 hover:text-red-600 disabled:opacity-30 dark:text-neutral-400 dark:hover:border-red-800 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${className}`}
     >
       ×
-    </button>
+    </Button>
   );
 }

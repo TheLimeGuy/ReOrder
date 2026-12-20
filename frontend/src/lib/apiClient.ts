@@ -42,10 +42,7 @@ function toHeaderRecord(headers?: HeadersInit): Record<string, string> {
   return out;
 }
 
-function hasHeaderCaseInsensitive(
-  headers: Record<string, string>,
-  targetName: string
-): boolean {
+function hasHeaderCaseInsensitive(headers: Record<string, string>, targetName: string): boolean {
   const lower = targetName.toLowerCase();
   return Object.keys(headers).some((k) => k.toLowerCase() === lower);
 }
@@ -66,10 +63,7 @@ export async function apiFetch(
 ): Promise<Response> {
   const method = (init.method ?? "GET").toUpperCase();
   const headers = toHeaderRecord(init.headers);
-  if (
-    MUTATING_METHODS.has(method) &&
-    !hasHeaderCaseInsensitive(headers, CSRF_HEADER_NAME)
-  ) {
+  if (MUTATING_METHODS.has(method) && !hasHeaderCaseInsensitive(headers, CSRF_HEADER_NAME)) {
     headers[CSRF_HEADER_NAME] = CSRF_HEADER_VALUE;
   }
 

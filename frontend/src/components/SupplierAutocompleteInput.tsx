@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Button } from "flowbite-react";
 
 interface SupplierAutocompleteInputProps {
   itemNo: string;
@@ -42,8 +43,7 @@ export function SupplierAutocompleteInput({
     setDraft(value);
   }, [value]);
 
-  const isOverridden =
-    originalSupplier !== undefined && value !== originalSupplier;
+  const isOverridden = originalSupplier !== undefined && value !== originalSupplier;
 
   const suggestions = useMemo(() => {
     const query = draft.trim().toLowerCase();
@@ -81,10 +81,7 @@ export function SupplierAutocompleteInput({
       if (!inputRef.current) return;
       const rect = inputRef.current.getBoundingClientRect();
       const width = fullWidth ? rect.width : 208;
-      const left = Math.min(
-        Math.max(8, rect.left),
-        Math.max(8, window.innerWidth - width - 8)
-      );
+      const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8));
       const spaceBelow = window.innerHeight - rect.bottom;
       const spaceAbove = rect.top;
       const flipAbove = spaceBelow < 204 && spaceAbove > spaceBelow;
@@ -119,6 +116,7 @@ export function SupplierAutocompleteInput({
 
   return (
     <div className="relative flex items-center gap-1">
+      {/* eslint-disable-next-line no-restricted-syntax -- Custom ARIA combobox requiring direct ref/aria-activedescendant wiring without TextInput wrapper chrome */}
       <input
         ref={inputRef}
         type="text"
@@ -133,9 +131,7 @@ export function SupplierAutocompleteInput({
         }
         aria-label={`Supplier for ${itemNo}`}
         placeholder="Type supplier..."
-        title={
-          isOverridden ? `Overridden from "${originalSupplier}"` : value
-        }
+        title={isOverridden ? `Overridden from "${originalSupplier}"` : value}
         value={draft}
         onFocus={(e) => {
           skipNextBlurCommitRef.current = false;
@@ -160,15 +156,11 @@ export function SupplierAutocompleteInput({
             setActiveIndex((prev) => (prev + 1) % suggestions.length);
           } else if (e.key === "ArrowUp" && showSuggestions) {
             e.preventDefault();
-            setActiveIndex(
-              (prev) => (prev - 1 + suggestions.length) % suggestions.length
-            );
+            setActiveIndex((prev) => (prev - 1 + suggestions.length) % suggestions.length);
           } else if (e.key === "Enter") {
             e.preventDefault();
             const chosen =
-              showSuggestions && suggestions[activeIndex]
-                ? suggestions[activeIndex]
-                : draft;
+              showSuggestions && suggestions[activeIndex] ? suggestions[activeIndex] : draft;
             skipNextBlurCommitRef.current = true;
             commit(chosen);
             setIsFocused(false);
@@ -190,15 +182,17 @@ export function SupplierAutocompleteInput({
         }`}
       />
       {isOverridden && (
-        <button
+        <Button
           type="button"
+          size="xs"
+          color="light"
           onClick={() => onChange?.(itemNo, null)}
-          className="rounded px-1.5 py-0.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:text-blue-300 dark:hover:bg-blue-950/70"
+          className="border-0 bg-transparent text-blue-700 hover:bg-blue-100 dark:bg-transparent dark:text-blue-300 dark:hover:bg-blue-950/70 [&>span]:px-1.5 [&>span]:py-0.5 [&>span]:font-semibold"
           title={`Reset supplier to "${originalSupplier}"`}
           aria-label={`Reset supplier for ${itemNo}`}
         >
           ↺
-        </button>
+        </Button>
       )}
       {showSuggestions &&
         dropdownStyle &&
@@ -217,6 +211,7 @@ export function SupplierAutocompleteInput({
                 role="option"
                 aria-selected={idx === activeIndex}
               >
+                {/* eslint-disable-next-line no-restricted-syntax -- Full-width listbox option button requiring zero Flowbite Button chrome/focus ring conflicts */}
                 <button
                   type="button"
                   onMouseDown={(e) => {

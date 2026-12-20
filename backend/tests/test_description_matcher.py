@@ -312,9 +312,9 @@ def test_ryzen_tier_normalization_and_grouping_isolation() -> None:
         {"itemNo": "CPU-R9-A", "description": "AMD R9 9950X 16C/32T AM5"},
         {"itemNo": "CPU-R9-B", "description": "AMD RYZEN 9 9950X 16C/32T AM5"},
         # Same specs except Ryzen tier (and even cross-brand) must never merge across tiers
-        {"itemNo": "TIER-R5", "description": "HP 255 R5 16GB 512GB 15.6\" W11H"},
-        {"itemNo": "TIER-R7", "description": "HP 255 RYZEN 7 16GB 512GB 15.6\" W11H"},
-        {"itemNo": "TIER-R3-XB", "description": "ASUS 255 RYZEN 3 16GB 512GB 15.6\" W11H"},
+        {"itemNo": "TIER-R5", "description": 'HP 255 R5 16GB 512GB 15.6" W11H'},
+        {"itemNo": "TIER-R7", "description": 'HP 255 RYZEN 7 16GB 512GB 15.6" W11H'},
+        {"itemNo": "TIER-R3-XB", "description": 'ASUS 255 RYZEN 3 16GB 512GB 15.6" W11H'},
     ]
     grouped = assign_similarity_groups(items, cfg)
     by_id = {it["itemNo"]: it for it in grouped}
@@ -374,13 +374,55 @@ def test_cross_brand_cpu_tier_supplier_xml_search() -> None:
     cfg = load_dictionary()
     ctx = CatalogMatchContext([], cfg)
     supplier_items = [
-        {"sku": "SUP-I5", "brand": "LENOVO", "description": "V15 I5-1335U 16GB 512GB", "supplierName": "DistA", "stockQty": 5},
-        {"sku": "SUP-U5", "brand": "ASUS", "description": "ZENBOOK ULTRA 5-125U 16GB 512GB", "supplierName": "DistA", "stockQty": 3},
-        {"sku": "SUP-C5", "brand": "DELL", "description": "INSPIRON CORE 5 120U 16GB 512GB", "supplierName": "DistA", "stockQty": 4},
-        {"sku": "SUP-R5", "brand": "HP", "description": "255 G10 RYZEN 5 7520U 8GB 512GB", "supplierName": "DistA", "stockQty": 6},
-        {"sku": "SUP-I7", "brand": "LENOVO", "description": "V15 I7-1355U 16GB 512GB", "supplierName": "DistA", "stockQty": 5},
-        {"sku": "SUP-R3", "brand": "HP", "description": "255 G10 R3-7320U 8GB 256GB", "supplierName": "DistA", "stockQty": 2},
-        {"sku": "SUP-U9", "brand": "ASUS", "description": "ROG CORE ULTRA 9 185H 32GB 1TB", "supplierName": "DistA", "stockQty": 1},
+        {
+            "sku": "SUP-I5",
+            "brand": "LENOVO",
+            "description": "V15 I5-1335U 16GB 512GB",
+            "supplierName": "DistA",
+            "stockQty": 5,
+        },
+        {
+            "sku": "SUP-U5",
+            "brand": "ASUS",
+            "description": "ZENBOOK ULTRA 5-125U 16GB 512GB",
+            "supplierName": "DistA",
+            "stockQty": 3,
+        },
+        {
+            "sku": "SUP-C5",
+            "brand": "DELL",
+            "description": "INSPIRON CORE 5 120U 16GB 512GB",
+            "supplierName": "DistA",
+            "stockQty": 4,
+        },
+        {
+            "sku": "SUP-R5",
+            "brand": "HP",
+            "description": "255 G10 RYZEN 5 7520U 8GB 512GB",
+            "supplierName": "DistA",
+            "stockQty": 6,
+        },
+        {
+            "sku": "SUP-I7",
+            "brand": "LENOVO",
+            "description": "V15 I7-1355U 16GB 512GB",
+            "supplierName": "DistA",
+            "stockQty": 5,
+        },
+        {
+            "sku": "SUP-R3",
+            "brand": "HP",
+            "description": "255 G10 R3-7320U 8GB 256GB",
+            "supplierName": "DistA",
+            "stockQty": 2,
+        },
+        {
+            "sku": "SUP-U9",
+            "brand": "ASUS",
+            "description": "ROG CORE ULTRA 9 185H 32GB 1TB",
+            "supplierName": "DistA",
+            "stockQty": 1,
+        },
     ]
 
     # Searching "Ryzen 5", "R5", "i5", or "Ultra 5" returns all Tier 5 laptops and excludes Tier 3/7/9

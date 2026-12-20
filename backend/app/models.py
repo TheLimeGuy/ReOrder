@@ -24,9 +24,7 @@ def _utcnow() -> datetime:
 
 class CartItem(Base):
     __tablename__ = "cart_items"
-    __table_args__ = (
-        UniqueConstraint("supplier_key", "sku", "is_alternative", name="uq_cart_supplier_sku_alt"),
-    )
+    __table_args__ = (UniqueConstraint("supplier_key", "sku", "is_alternative", name="uq_cart_supplier_sku_alt"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     item_no: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
@@ -282,9 +280,7 @@ class User(Base):
         DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
     )
 
-    sessions: Mapped[list["AuthSession"]] = relationship(
-        back_populates="user", cascade="all, delete-orphan"
-    )
+    sessions: Mapped[list["AuthSession"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
 class AuthSession(Base):

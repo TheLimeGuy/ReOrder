@@ -87,25 +87,20 @@ describe("Form validation, Cancel Ticket confirmation, and mutation error feedba
         );
       }
       if (url === "/api/stock-import/defaults" && init?.method === "PUT") {
-        return new Response(
-          JSON.stringify({ defaults: JSON.parse(String(init.body)) }),
-          { status: 200 }
-        );
+        return new Response(JSON.stringify({ defaults: JSON.parse(String(init.body)) }), {
+          status: 200,
+        });
       }
       return new Response("{}", { status: 200 });
     });
 
     render(<StockImportDefaultsModal open={true} onClose={vi.fn()} />);
 
-    const markupInput = (await screen.findByLabelText(
-      /Retail Markup %/i
-    )) as HTMLInputElement;
+    const markupInput = (await screen.findByLabelText(/Retail Markup %/i)) as HTMLInputElement;
     fireEvent.change(markupInput, { target: { value: "-20" } });
     expect(markupInput.value).toBe("35");
 
-    await user.click(
-      screen.getByRole("button", { name: "Show Advanced Template Flags" })
-    );
+    await user.click(screen.getByRole("button", { name: "Show Advanced Template Flags" }));
     const taxInput = screen.getByLabelText("TAXCODE (0-24)") as HTMLInputElement;
     await user.clear(taxInput);
     await user.type(taxInput, "99");
@@ -145,9 +140,7 @@ describe("Form validation, Cancel Ticket confirmation, and mutation error feedba
     expect(fetchBtn).not.toBeDisabled();
     await user.click(fetchBtn);
 
-    expect(
-      await screen.findByText("Feed URL must use http:// or https://")
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Feed URL must use http:// or https://")).toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -194,9 +187,7 @@ describe("Form validation, Cancel Ticket confirmation, and mutation error feedba
 
     const reasonInput = screen.getByLabelText("Reason (optional)");
     await user.type(reasonInput, "Duplicate PO");
-    await user.click(
-      screen.getByRole("button", { name: "Confirm Cancel Ticket" })
-    );
+    await user.click(screen.getByRole("button", { name: "Confirm Cancel Ticket" }));
 
     await waitFor(() => {
       expect(onCancelTicket).toHaveBeenCalledWith(42, "Duplicate PO");
@@ -205,9 +196,7 @@ describe("Form validation, Cancel Ticket confirmation, and mutation error feedba
     // Rejecting cancel closes the modal and renders exactly one error alert
     onCancelTicket.mockRejectedValueOnce(new Error("Ticket locked"));
     await user.click(await screen.findByRole("button", { name: "Cancel Ticket" }));
-    await user.click(
-      screen.getByRole("button", { name: "Confirm Cancel Ticket" })
-    );
+    await user.click(screen.getByRole("button", { name: "Confirm Cancel Ticket" }));
     await waitFor(() => {
       expect(screen.queryByText("Cancel Order Ticket")).not.toBeInTheDocument();
       expect(screen.getAllByText("Ticket locked")).toHaveLength(1);
@@ -226,9 +215,7 @@ describe("Form validation, Cancel Ticket confirmation, and mutation error feedba
         }),
       ],
     };
-    const onDeleteTicket = vi
-      .fn()
-      .mockRejectedValue(new Error("Delete failed on server"));
+    const onDeleteTicket = vi.fn().mockRejectedValue(new Error("Delete failed on server"));
 
     render(
       <MemoryRouter initialEntries={["/orders"]}>
@@ -243,14 +230,10 @@ describe("Form validation, Cancel Ticket confirmation, and mutation error feedba
 
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await user.type(screen.getByPlaceholderText("DELETE"), "DELETE");
-    await user.click(
-      screen.getByRole("button", { name: "Permanently Delete" })
-    );
+    await user.click(screen.getByRole("button", { name: "Permanently Delete" }));
 
     await waitFor(() => {
-      expect(
-        screen.queryByText("Delete Cancelled Ticket")
-      ).not.toBeInTheDocument();
+      expect(screen.queryByText("Delete Cancelled Ticket")).not.toBeInTheDocument();
       expect(screen.getByText("Delete failed on server")).toBeInTheDocument();
     });
   });
@@ -307,9 +290,7 @@ describe("Form validation, Cancel Ticket confirmation, and mutation error feedba
       ],
     };
 
-    const onReaddShortfall = vi
-      .fn()
-      .mockRejectedValue(new Error("Cart service unavailable"));
+    const onReaddShortfall = vi.fn().mockRejectedValue(new Error("Cart service unavailable"));
 
     render(
       <MemoryRouter initialEntries={["/orders"]}>

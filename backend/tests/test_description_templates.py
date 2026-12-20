@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import csv
 from pathlib import Path
 
-import pandas as pd
 import pytest
 
 from app.description_matcher import load_dictionary
@@ -20,8 +20,9 @@ def test_dictionary_covers_all_stocklevelinfo_categories() -> None:
 
     stock_path = Path(__file__).resolve().parents[2] / "STOCKLEVELINFO.TXT"
     if stock_path.exists():
-        df = pd.read_csv(stock_path, encoding="cp1252", dtype=str).fillna("")
-        cats = {c.strip() for c in df["CAT"].tolist() if c.strip()}
+        with stock_path.open("r", encoding="cp1252", newline="") as f:
+            reader = csv.DictReader(f)
+            cats = {str(row.get("CAT") or "").strip() for row in reader if str(row.get("CAT") or "").strip()}
         missing = sorted(c for c in cats if c not in templates)
         assert missing == [], f"Missing descriptionTemplates for categories: {missing}"
 
@@ -29,14 +30,44 @@ def test_dictionary_covers_all_stocklevelinfo_categories() -> None:
 @pytest.mark.parametrize(
     ("cat", "raw_desc", "brand", "expected_tokens"),
     [
-        ("MEM", "ADATA Premier 16GB DDR5 5600MHz SODIMM Notebook Memory", "ADATA", ["NB", "DDR5", "16GB", "5600MHZ", "ADATA"]),
-        ("SSD", "Crucial P3 Plus 1TB M.2 NVMe PCIe Gen4 Internal SSD", "Crucial", ["M.2", "NVME", "1TB", "CRUCIAL", "SSD"]),
-        ("HDD", "Seagate SkyHawk 6TB 3.5 inch Surveillance Internal Hard Drive", "Seagate", ['3.5"', "6TB", "SEAGATE", "SKYHAWK", "HDD"]),
-        ("EXT", "Toshiba Canvio Basics 2TB 2.5 inch External USB3 Hard Drive", "Toshiba", ["2TB", '2.5"', "TOSHIBA", "EXT"]),
+        (
+            "MEM",
+            "ADATA Premier 16GB DDR5 5600MHz SODIMM Notebook Memory",
+            "ADATA",
+            ["NB", "DDR5", "16GB", "5600MHZ", "ADATA"],
+        ),
+        (
+            "SSD",
+            "Crucial P3 Plus 1TB M.2 NVMe PCIe Gen4 Internal SSD",
+            "Crucial",
+            ["M.2", "NVME", "1TB", "CRUCIAL", "SSD"],
+        ),
+        (
+            "HDD",
+            "Seagate SkyHawk 6TB 3.5 inch Surveillance Internal Hard Drive",
+            "Seagate",
+            ['3.5"', "6TB", "SEAGATE", "SKYHAWK", "HDD"],
+        ),
+        (
+            "EXT",
+            "Toshiba Canvio Basics 2TB 2.5 inch External USB3 Hard Drive",
+            "Toshiba",
+            ["2TB", '2.5"', "TOSHIBA", "EXT"],
+        ),
         ("FD", "SanDisk Ultra Flair 128GB USB 3.0 Flash Drive", "SanDisk", ["128GB", "USB3", "SANDISK"]),
         ("SD", "Hiksemi Neo 64GB Micro SDXC V30 Memory Card", "Hiksemi", ["64GB", "MICRO", "HIKSEMI"]),
-        ("MON", 'Samsung Odyssey G5 32" QHD 165Hz Curved Gaming Monitor', "Samsung", ['32"', "QHD", "165HZ", "CURVED", "SAMSUNG", "MON"]),
-        ("LAP", 'Lenovo ThinkPad E16 Intel Core i7-1355U 16GB 512GB 16" Win 11 Pro', "Lenovo", ["LENOVO", "16GB", "512GB", '16"', "11PRO"]),
+        (
+            "MON",
+            'Samsung Odyssey G5 32" QHD 165Hz Curved Gaming Monitor',
+            "Samsung",
+            ['32"', "QHD", "165HZ", "CURVED", "SAMSUNG", "MON"],
+        ),
+        (
+            "LAP",
+            'Lenovo ThinkPad E16 Intel Core i7-1355U 16GB 512GB 16" Win 11 Pro',
+            "Lenovo",
+            ["LENOVO", "16GB", "512GB", '16"', "11PRO"],
+        ),
         ("BAG", 'Port Designs Courchevel Black 15.6" Laptop Backpack', "Port", ['15.6"', "BACKPACK", "PORT"]),
         ("PSL", "Lenovo 65W Type-C Original Laptop Power Adapter Charger", "Lenovo", ["65W", "LENOVO", "TYPE-C"]),
         ("PSU", "Antec 750W 80+ Gold Fully Modular Power Supply", "Antec", ["750W", "ANTEC", "GOLD", "PSU"]),

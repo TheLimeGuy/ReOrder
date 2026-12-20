@@ -20,13 +20,15 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
 
       - name: Install backend dependencies and run pytest
         working-directory: backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements.txt -r requirements-dev.txt
           pytest -v
 
       - uses: actions/setup-node@v4
@@ -57,7 +59,10 @@ jobs:
         run: python -m pip install --upgrade pip pip-audit bandit
 
       - name: Backend dependency audit (pip-audit)
-        run: pip-audit -r backend/requirements.txt
+        run: |
+          pip-audit -r backend/requirements.txt
+          pip-audit -r backend/requirements-postgres.txt
+          pip-audit -r backend/requirements-dev.txt
 
       - name: Python SAST (bandit)
         run: bandit -r backend/app -ll
@@ -157,6 +162,7 @@ jobs:
           find "${STAGE_DIR}/backend/app" -type d -name "__pycache__" -prune -exec rm -rf {} +
           find "${STAGE_DIR}/backend/app" -type f -name "*.pyc" -delete
           cp backend/requirements.txt "${STAGE_DIR}/backend/requirements.txt"
+          cp backend/requirements-postgres.txt "${STAGE_DIR}/backend/requirements-postgres.txt"
           if [ -d backend/scripts ]; then
             cp -R backend/scripts "${STAGE_DIR}/backend/scripts"
           fi

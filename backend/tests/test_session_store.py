@@ -3,10 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 import app.main as main_module
-from app.main import app
 from app.session_store import DEVICE_COOKIE_NAME, session_store
 from app.xml_feeds import xml_registry
 from tests.auth_helpers import make_authenticated_client

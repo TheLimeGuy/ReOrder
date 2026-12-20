@@ -69,9 +69,7 @@ class DeviceSessionStore:
         self.devices: dict[str, dict[str, Any]] = {}
         self.active_stock_bytes: bytes | None = None
         self.active_stock_filename: str | None = None
-        self._subscribers: dict[
-            asyncio.Queue[dict[str, Any] | None], asyncio.AbstractEventLoop | None
-        ] = {}
+        self._subscribers: dict[asyncio.Queue[dict[str, Any] | None], asyncio.AbstractEventLoop | None] = {}
         self._load()
 
     @property
@@ -175,9 +173,7 @@ class DeviceSessionStore:
             self.devices[device_id] = self.devices.pop(device_id)
             return dict(entry)
 
-    def set_device_position(
-        self, device_id: str, entry_key: str, item_no: str, epoch: int
-    ) -> bool:
+    def set_device_position(self, device_id: str, entry_key: str, item_no: str, epoch: int) -> bool:
         saved, _ = self.set_device_position_with_epoch(device_id, entry_key, item_no, epoch)
         return saved
 

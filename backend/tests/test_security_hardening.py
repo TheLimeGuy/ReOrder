@@ -17,7 +17,7 @@ import app.main as main_module
 import app.xml_feeds as xml_feeds_module
 from app import order_service, stock_import
 from app.doc_parser import _read_xlsx_stdlib, parse_document_lines
-from app.main import app, read_upload_limited
+from app.main import read_upload_limited
 from app.models import OrderTicket, TicketDocument
 from app.reorder import export_reorder_csv, export_reorder_zip
 from app.security import DocumentSecurityError, fetch_public_url_bytes, sanitize_csv_cell
@@ -66,7 +66,7 @@ def _build_valid_xlsx_bytes(rows: list[list[str]]) -> bytes:
     sheet_xml = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        f'<sheetData>{"".join(row_xml)}</sheetData></worksheet>'
+        f"<sheetData>{''.join(row_xml)}</sheetData></worksheet>"
     )
     return _build_xlsx_with_cells(sheet_xml)
 
@@ -214,9 +214,7 @@ def test_ssrf_aborts_responses_exceeding_byte_cap(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(
         socket,
         "getaddrinfo",
-        lambda host, port, *args, **kwargs: [
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))
-        ],
+        lambda host, port, *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))],
     )
     monkeypatch.setattr(
         "app.security.DEFAULT_REMOTE_FETCH_MAX_BYTES",
@@ -244,9 +242,7 @@ async def test_reusable_fetch_helper_supports_mock_transport(
     monkeypatch.setattr(
         socket,
         "getaddrinfo",
-        lambda host, port, *args, **kwargs: [
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))
-        ],
+        lambda host, port, *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))],
     )
 
     def handler(req: httpx.Request) -> httpx.Response:
@@ -628,9 +624,7 @@ def test_xml_rejects_doctype_entity_and_excessive_nesting() -> None:
     assert res_entity.status_code == 400
 
     depth = 80
-    nested_payload = (
-        b"<syntechstock>" + (b"<a>" * depth) + b"<sku>X</sku>" + (b"</a>" * depth) + b"</syntechstock>"
-    )
+    nested_payload = b"<syntechstock>" + (b"<a>" * depth) + b"<sku>X</sku>" + (b"</a>" * depth) + b"</syntechstock>"
     res_depth = client.post(
         "/api/xml/upload",
         files={"files": ("deep.xml", nested_payload, "application/xml")},
@@ -847,9 +841,7 @@ def test_path_containment_and_symlinks(tmp_path: Path, monkeypatch: pytest.Monke
 # ---------------------------------------------------------------------------
 
 
-def test_security_headers_httponly_cookie_and_cors(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_security_headers_httponly_cookie_and_cors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     dist_dir = tmp_path / "dist"
     (dist_dir / "assets").mkdir(parents=True)
     (dist_dir / "index.html").write_text("<html><body>App</body></html>", encoding="utf-8")

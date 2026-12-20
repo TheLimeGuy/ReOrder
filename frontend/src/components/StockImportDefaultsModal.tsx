@@ -11,10 +11,7 @@ import {
 } from "flowbite-react";
 import { apiFetch } from "../lib/apiClient";
 import { extractApiError } from "../lib/apiError";
-import {
-  StockImportDefaults,
-  StockImportDefaultsResponse,
-} from "../types/orders";
+import { StockImportDefaults, StockImportDefaultsResponse } from "../types/orders";
 
 interface StockImportDefaultsModalProps {
   open: boolean;
@@ -72,12 +69,8 @@ export function StockImportDefaultsModal({
 
   const syncNumericDrafts = (defaults: StockImportDefaults) => {
     setWarantDraft(defaults.warant !== null ? String(defaults.warant) : "");
-    setMinmarginDraft(
-      defaults.minmargin !== null ? String(defaults.minmargin) : ""
-    );
-    setMarkupDraft(
-      defaults.retailMarkupPct !== null ? String(defaults.retailMarkupPct) : ""
-    );
+    setMinmarginDraft(defaults.minmargin !== null ? String(defaults.minmargin) : "");
+    setMarkupDraft(defaults.retailMarkupPct !== null ? String(defaults.retailMarkupPct) : "");
     setTaxcodeDraft(String(defaults.taxcode));
     setPstrucDraft(String(defaults.pstruc));
   };
@@ -93,10 +86,7 @@ export function StockImportDefaultsModal({
     })
       .then(async (res) => {
         if (!res.ok) {
-          throw await extractApiError(
-            res,
-            `Failed to load defaults (${res.status})`
-          );
+          throw await extractApiError(res, `Failed to load defaults (${res.status})`);
         }
         return (await res.json()) as StockImportDefaultsResponse;
       })
@@ -183,10 +173,7 @@ export function StockImportDefaultsModal({
         body: JSON.stringify(sanitizedForm),
       });
       if (!res.ok) {
-        throw await extractApiError(
-          res,
-          `Failed to save defaults (${res.status})`
-        );
+        throw await extractApiError(res, `Failed to save defaults (${res.status})`);
       }
       const data: { defaults: StockImportDefaults } = await res.json();
       setForm(data.defaults);
@@ -200,11 +187,7 @@ export function StockImportDefaultsModal({
     }
   };
 
-  const setSupplierCode = (
-    supplierKey: string,
-    supplierDisplay: string,
-    suppCode: string
-  ) => {
+  const setSupplierCode = (supplierKey: string, supplierDisplay: string, suppCode: string) => {
     const cleaned = suppCode.toUpperCase().slice(0, 6);
     setForm((prev) => {
       const nextCodes = { ...prev.supplierCodes };
@@ -274,17 +257,14 @@ export function StockImportDefaultsModal({
             <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-200">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <strong>Fincon Accounting CSV Format:</strong> Windows-1252
-                  (ANSI), CRLF, 54 columns matching{" "}
-                  <code>StockImportTemplate.xlsx</code>. Fincon expects{" "}
+                  <strong>Fincon Accounting CSV Format:</strong> Windows-1252 (ANSI), CRLF, 54
+                  columns matching <code>StockImportTemplate.xlsx</code>. Fincon expects{" "}
                   <strong>no header row</strong> by default.
                 </div>
                 <ToggleSwitch
                   checked={form.includeHeaderRow}
                   label="Include header row"
-                  onChange={(v) =>
-                    setForm((prev) => ({ ...prev, includeHeaderRow: v }))
-                  }
+                  onChange={(v) => setForm((prev) => ({ ...prev, includeHeaderRow: v }))}
                 />
               </div>
             </div>
@@ -326,10 +306,7 @@ export function StockImportDefaultsModal({
                   />
                 </div>
                 <div>
-                  <Label
-                    htmlFor="si-cat"
-                    value="Default CATEGORY (max 3)"
-                  />
+                  <Label htmlFor="si-cat" value="Default CATEGORY (max 3)" />
                   <TextInput
                     id="si-cat"
                     sizing="sm"
@@ -340,9 +317,7 @@ export function StockImportDefaultsModal({
                     onChange={(e) =>
                       setForm((p) => ({
                         ...p,
-                        defaultCategory: e.target.value
-                          .toUpperCase()
-                          .slice(0, 3),
+                        defaultCategory: e.target.value.toUpperCase().slice(0, 3),
                       }))
                     }
                   />
@@ -415,10 +390,7 @@ export function StockImportDefaultsModal({
                       setWarantDraft(raw);
                       setForm((p) => ({
                         ...p,
-                        warant:
-                          raw.trim() === ""
-                            ? null
-                            : Math.max(0, Math.round(Number(raw))),
+                        warant: raw.trim() === "" ? null : Math.max(0, Math.round(Number(raw))),
                       }));
                     }}
                     onBlur={() => {
@@ -450,8 +422,7 @@ export function StockImportDefaultsModal({
                       setMinmarginDraft(raw);
                       setForm((p) => ({
                         ...p,
-                        minmargin:
-                          raw.trim() === "" ? null : Math.max(0, Number(raw)),
+                        minmargin: raw.trim() === "" ? null : Math.max(0, Number(raw)),
                       }));
                     }}
                     onBlur={() => {
@@ -466,10 +437,7 @@ export function StockImportDefaultsModal({
                   />
                 </div>
                 <div>
-                  <Label
-                    htmlFor="si-markup"
-                    value="Retail Markup % (RETAILA-F)"
-                  />
+                  <Label htmlFor="si-markup" value="Retail Markup % (RETAILA-F)" />
                   <TextInput
                     id="si-markup"
                     sizing="sm"
@@ -486,8 +454,7 @@ export function StockImportDefaultsModal({
                       setMarkupDraft(raw);
                       setForm((p) => ({
                         ...p,
-                        retailMarkupPct:
-                          raw.trim() === "" ? null : Math.max(0, Number(raw)),
+                        retailMarkupPct: raw.trim() === "" ? null : Math.max(0, Number(raw)),
                       }));
                     }}
                     onBlur={() => {
@@ -527,15 +494,9 @@ export function StockImportDefaultsModal({
                       maxLength={6}
                       placeholder="CODE"
                       aria-label={`Supplier code for ${sup.supplierDisplay}`}
-                      value={
-                        form.supplierCodes[sup.supplierKey]?.suppCode ?? ""
-                      }
+                      value={form.supplierCodes[sup.supplierKey]?.suppCode ?? ""}
                       onChange={(e) =>
-                        setSupplierCode(
-                          sup.supplierKey,
-                          sup.supplierDisplay,
-                          e.target.value
-                        )
+                        setSupplierCode(sup.supplierKey, sup.supplierDisplay, e.target.value)
                       }
                     />
                   </div>
@@ -557,30 +518,23 @@ export function StockImportDefaultsModal({
                   placeholder="CODE"
                   aria-label="New supplier code"
                   value={customSuppCode}
-                  onChange={(e) =>
-                    setCustomSuppCode(e.target.value.toUpperCase().slice(0, 6))
-                  }
+                  onChange={(e) => setCustomSuppCode(e.target.value.toUpperCase().slice(0, 6))}
                 />
-                <Button
-                  size="xs"
-                  color="light"
-                  onClick={handleAddCustomSupplier}
-                >
+                <Button size="xs" color="light" onClick={handleAddCustomSupplier}>
                   Add
                 </Button>
               </div>
             </div>
 
             <div className="border-t border-gray-200 pt-3 dark:border-neutral-800">
-              <button
+              <Button
                 type="button"
+                size="xs"
+                color="light"
                 onClick={() => setShowAdvanced((v) => !v)}
-                className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
               >
-                {showAdvanced
-                  ? "Hide Advanced Template Flags"
-                  : "Show Advanced Template Flags"}
-              </button>
+                {showAdvanced ? "Hide Advanced Template Flags" : "Show Advanced Template Flags"}
+              </Button>
 
               {showAdvanced && (
                 <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -741,17 +695,13 @@ export function StockImportDefaultsModal({
                       id="si-seclevel"
                       sizing="sm"
                       value={form.seclevel}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, seclevel: e.target.value }))
-                      }
+                      onChange={(e) => setForm((p) => ({ ...p, seclevel: e.target.value }))}
                     >
-                      {["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"].map(
-                        (v) => (
-                          <option key={v} value={v}>
-                            {v}
-                          </option>
-                        )
-                      )}
+                      {["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"].map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
                     </Select>
                   </div>
                   <div>

@@ -6,6 +6,7 @@ export function safeHttpUrl(raw?: string | null): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
+  // eslint-disable-next-line no-control-regex -- Intentionally rejecting ASCII control characters in URLs
   if (/[\u0000-\u001F\u007F]/.test(trimmed)) return null;
   try {
     const parsed = new URL(trimmed);
@@ -27,6 +28,7 @@ export function safeHttpUrl(raw?: string | null): string | null {
 export function safeDocumentUrl(raw?: string | null): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
+  // eslint-disable-next-line no-control-regex -- Intentionally rejecting ASCII control characters in URLs
   if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) return null;
   if (trimmed.startsWith("/api/") && !trimmed.startsWith("//")) {
     return trimmed;

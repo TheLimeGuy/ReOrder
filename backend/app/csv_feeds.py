@@ -29,9 +29,7 @@ _INACTIVE_STATUSES = frozenset(
     }
 )
 
-_EMPTY_STOCK_TOKENS = frozenset(
-    {"", "n/a", "na", "-", "--", "call", "poa", "tba", "enquire", "null", "none/na"}
-)
+_EMPTY_STOCK_TOKENS = frozenset({"", "n/a", "na", "-", "--", "call", "poa", "tba", "enquire", "null", "none/na"})
 
 _OOS_TEXT_TOKENS = frozenset(
     {
@@ -307,11 +305,7 @@ def _is_header_like_row(row: list[str]) -> bool:
     if len(non_empty) < 2:
         return False
     url_like = sum(1 for c in non_empty if c.lower().startswith(("http://", "https://")))
-    num_like = sum(
-        1
-        for c in non_empty
-        if _parse_csv_price(c) is not None or _BARCODE_RE.match(c) is not None
-    )
+    num_like = sum(1 for c in non_empty if _parse_csv_price(c) is not None or _BARCODE_RE.match(c) is not None)
     if url_like > 0 or num_like > len(non_empty) / 2:
         return False
     return True
@@ -361,11 +355,7 @@ def _profile_columns(headers: list[str], data_rows: list[list[str]]) -> list[dic
     profiles: list[dict[str, Any]] = []
 
     for col_idx in range(n_cols):
-        vals = [
-            row[col_idx].strip()
-            for row in sample_rows
-            if col_idx < len(row) and row[col_idx].strip()
-        ]
+        vals = [row[col_idx].strip() for row in sample_rows if col_idx < len(row) and row[col_idx].strip()]
         n = len(vals)
         if n == 0:
             profiles.append(
@@ -391,9 +381,7 @@ def _profile_columns(headers: list[str], data_rows: list[list[str]]) -> list[dic
         barcodes = sum(1 for v in vals if _BARCODE_RE.match(v))
         prices = sum(1 for v in vals if _parse_csv_price(v) is not None)
         dec_or_curr = sum(
-            1
-            for v in vals
-            if _parse_csv_price(v) is not None and ("." in v or "," in v or _CURRENCY_RE.search(v))
+            1 for v in vals if _parse_csv_price(v) is not None and ("." in v or "," in v or _CURRENCY_RE.search(v))
         )
         qtys = sum(1 for v in vals if _parse_csv_stock_qty(v) is not None)
         skus = sum(
@@ -444,9 +432,7 @@ def _is_warehouse_header(tokens: list[str], compact: str) -> bool:
     return False
 
 
-def _score_header_for_field(
-    field: str, tokens: list[str], compact: str, prof: dict[str, Any]
-) -> float:
+def _score_header_for_field(field: str, tokens: list[str], compact: str, prof: dict[str, Any]) -> float:
     tset = set(tokens)
     n_non_empty = prof["non_empty"]
 
@@ -481,9 +467,7 @@ def _score_header_for_field(
                 "id" in tset or "code" in tset or "no" in tset or "num" in tset or "number" in tset
             ):
                 score = 72.0
-        if score > 0 and (
-            tset & {"supplier", "vendor", "mfr", "mfg", "manufacturer", "oem", "mpn"}
-        ):
+        if score > 0 and (tset & {"supplier", "vendor", "mfr", "mfg", "manufacturer", "oem", "mpn"}):
             score -= 55.0
         return score
 
@@ -507,8 +491,10 @@ def _score_header_for_field(
             "altcode": 75,
         }
         score = float(exact.get(compact, 0))
-        if score == 0 and (tset & {"supplier", "vendor", "mfr", "mfg", "manufacturer", "oem"}) and (
-            tset & {"id", "code", "sku", "part", "no", "number"}
+        if (
+            score == 0
+            and (tset & {"supplier", "vendor", "mfr", "mfg", "manufacturer", "oem"})
+            and (tset & {"id", "code", "sku", "part", "no", "number"})
         ):
             score = 82.0
         return score
@@ -760,9 +746,7 @@ def _infer_column_mapping(
     # Identify warehouse stock columns first
     warehouse_cols: list[tuple[int, str]] = []
     for idx, ((tokens, compact), prof) in enumerate(zip(tokenized, profiles)):
-        if _is_warehouse_header(tokens, compact) and (
-            prof["non_empty"] == 0 or prof["int_qty_ratio"] >= 0.4
-        ):
+        if _is_warehouse_header(tokens, compact) and (prof["non_empty"] == 0 or prof["int_qty_ratio"] >= 0.4):
             label = headers[idx].strip() or f"WH{idx + 1}"
             warehouse_cols.append((idx, label))
 
@@ -829,11 +813,13 @@ def _infer_column_mapping(
     )
     _pick_best(
         "description",
-        lambda p: p["url_ratio"] < 0.3
-        and p["numeric_ratio"] < 0.3
-        and p["barcode_ratio"] < 0.3
-        and p["avg_len"] >= 15
-        and p["avg_words"] >= 2.0,
+        lambda p: (
+            p["url_ratio"] < 0.3
+            and p["numeric_ratio"] < 0.3
+            and p["barcode_ratio"] < 0.3
+            and p["avg_len"] >= 15
+            and p["avg_words"] >= 2.0
+        ),
         lambda p: p["avg_len"] * p["avg_words"],
     )
     _pick_best(
@@ -856,12 +842,23 @@ def _infer_column_mapping(
     if "sku" not in mapping and "description" not in mapping:
         raise ValueError("Could not identify SKU or Description columns in CSV")
 
-    productline_is_brand = (
-        "brand" in mapping and tokenized[mapping["brand"]][1] == "productline"
-    )
+    productline_is_brand = "brand" in mapping and tokenized[mapping["brand"]][1] == "productline"
 
     detected_columns: dict[str, str] = {}
-    for key in ("sku", "vendorCode", "description", "price", "stockQty", "brand", "category", "barcode", "imageUrl", "url", "eta", "status"):
+    for key in (
+        "sku",
+        "vendorCode",
+        "description",
+        "price",
+        "stockQty",
+        "brand",
+        "category",
+        "barcode",
+        "imageUrl",
+        "url",
+        "eta",
+        "status",
+    ):
         if key in mapping:
             detected_columns[key] = headers[mapping[key]].strip()
     if warehouse_cols:
@@ -882,11 +879,7 @@ def _detect_csv_supplier_name(
     # Check constant supplier column if present
     sup_col = mapping.get("supplierCol")
     if sup_col is not None:
-        vals = {
-            row[sup_col].strip()
-            for row in data_rows[:50]
-            if sup_col < len(row) and row[sup_col].strip()
-        }
+        vals = {row[sup_col].strip() for row in data_rows[:50] if sup_col < len(row) and row[sup_col].strip()}
         if len(vals) == 1:
             return next(iter(vals))
 
@@ -895,15 +888,9 @@ def _detect_csv_supplier_name(
     s = _CAMEL_RE_2.sub(r"\1 \2", stem)
     s = _CAMEL_RE_1.sub(r"\1 \2", s)
     raw_tokens = [t for t in re.split(r"[^A-Za-z0-9]+", s) if t]
-    meaningful = [
-        t
-        for t in raw_tokens
-        if t.lower() not in _SUPPLIER_NOISE_WORDS and not _DATE_OR_VERSION_RE.match(t)
-    ]
+    meaningful = [t for t in raw_tokens if t.lower() not in _SUPPLIER_NOISE_WORDS and not _DATE_OR_VERSION_RE.match(t)]
     if meaningful:
-        return " ".join(
-            t.capitalize() if t.islower() else t for t in meaningful
-        )
+        return " ".join(t.capitalize() if t.islower() else t for t in meaningful)
 
     # Fallback: infer from imageUrl / url hostnames (e.g. api.mustek.co.za -> Mustek)
     for url_field in ("imageUrl", "url"):
@@ -959,18 +946,12 @@ def parse_csv_feed(
         raise ValueError("Malformed CSV feed") from exc
     header_idx = _find_header_row(all_rows)
     headers = [h.strip() for h in all_rows[header_idx]]
-    data_rows = [
-        r for r in all_rows[header_idx + 1 :] if any(cell.strip() for cell in r)
-    ]
+    data_rows = [r for r in all_rows[header_idx + 1 :] if any(cell.strip() for cell in r)]
     if not data_rows:
         raise ValueError("CSV file contains no product rows")
 
-    mapping, warehouse_cols, productline_is_brand, detected_columns = _infer_column_mapping(
-        headers, data_rows
-    )
-    supplier_name = _detect_csv_supplier_name(
-        filename, supplier_override, data_rows, mapping
-    )
+    mapping, warehouse_cols, productline_is_brand, detected_columns = _infer_column_mapping(headers, data_rows)
+    supplier_name = _detect_csv_supplier_name(filename, supplier_override, data_rows, mapping)
 
     def _cell(row: list[str], field: str) -> str:
         idx = mapping.get(field)
@@ -1018,9 +999,7 @@ def parse_csv_feed(
         if status_val and _is_inactive_status(status_val):
             stock_qty = 0
 
-        image_url = _parse_image_url(_cell(row, "imageUrl")) or _parse_image_url(
-            _cell(row, "thumbnailUrl")
-        )
+        image_url = _parse_image_url(_cell(row, "imageUrl")) or _parse_image_url(_cell(row, "thumbnailUrl"))
         url = _parse_http_url(_cell(row, "url"))
 
         raw_eta = _cell(row, "eta")

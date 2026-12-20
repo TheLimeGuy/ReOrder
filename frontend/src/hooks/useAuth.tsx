@@ -92,29 +92,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return unsubscribe;
   }, [refreshAuth]);
 
-  const login = useCallback(
-    async (username: string, password: string): Promise<AuthUser> => {
-      const res = await apiFetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
-      });
-      if (!res.ok) {
-        throw await extractApiError(res, `Sign in failed (${res.status})`);
-      }
-      const data: unknown = await res.json();
-      const parsed = parseAuthUser(data);
-      if (!parsed) {
-        throw new Error("Invalid user response from server");
-      }
-      if (mountedRef.current) {
-        setUser(parsed);
-        setLoading(false);
-      }
-      return parsed;
-    },
-    []
-  );
+  const login = useCallback(async (username: string, password: string): Promise<AuthUser> => {
+    const res = await apiFetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    if (!res.ok) {
+      throw await extractApiError(res, `Sign in failed (${res.status})`);
+    }
+    const data: unknown = await res.json();
+    const parsed = parseAuthUser(data);
+    if (!parsed) {
+      throw new Error("Invalid user response from server");
+    }
+    if (mountedRef.current) {
+      setUser(parsed);
+      setLoading(false);
+    }
+    return parsed;
+  }, []);
 
   const logout = useCallback(async (): Promise<void> => {
     setLoggingOut(true);

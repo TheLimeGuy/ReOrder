@@ -42,9 +42,7 @@ export function CancelTicketModal({
             <p className="font-semibold">
               Cancel {ticketNumber} ({supplierDisplay})?
             </p>
-            <p className="mt-1 text-xs">
-              Items on this ticket will no longer count as on-order.
-            </p>
+            <p className="mt-1 text-xs">Items on this ticket will no longer count as on-order.</p>
           </div>
           <div>
             <Label

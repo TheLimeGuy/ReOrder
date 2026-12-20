@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Alert, Badge, Button } from "flowbite-react";
+import { Alert, Badge, Button, Card, Select, Table } from "flowbite-react";
 import { Link } from "react-router-dom";
 import { ClearCartModal } from "../components/ClearCartModal";
 import { PendingOrderBadges } from "../components/PendingOrderBadges";
@@ -51,11 +51,11 @@ export function CheckoutPage({
   const [clearModalOpen, setClearModalOpen] = useState(false);
   const [checkingOutKey, setCheckingOutKey] = useState<string | null>(null);
   const [addingToOrderKey, setAddingToOrderKey] = useState<string | null>(null);
-  const [mutatingItemIds, setMutatingItemIds] = useState<Set<number>>(
-    () => new Set()
-  );
+  const [mutatingItemIds, setMutatingItemIds] = useState<Set<number>>(() => new Set());
   const [clearingCart, setClearingCart] = useState(false);
-  const [selectedTicketBySupplier, setSelectedTicketBySupplier] = useState<Record<string, number>>({});
+  const [selectedTicketBySupplier, setSelectedTicketBySupplier] = useState<Record<string, number>>(
+    {}
+  );
   const [exportingAllZip, setExportingAllZip] = useState(false);
   const [exportingImportKey, setExportingImportKey] = useState<string | null>(null);
   const [recentTicket, setRecentTicket] = useState<OrderTicket | null>(null);
@@ -143,9 +143,7 @@ export function CheckoutPage({
       const res = await onAddToExistingOrder(supplierKey, ticketId);
       setRecentAdd(res);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to add items to existing order"
-      );
+      setError(err instanceof Error ? err.message : "Failed to add items to existing order");
     } finally {
       setAddingToOrderKey(null);
     }
@@ -155,10 +153,7 @@ export function CheckoutPage({
     setExportingAllZip(true);
     setError(null);
     try {
-      await downloadBlobEndpoint(
-        "/api/cart/export-all-po",
-        "cart-all-po-csvs.zip"
-      );
+      await downloadBlobEndpoint("/api/cart/export-all-po", "cart-all-po-csvs.zip");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to export ZIP");
     } finally {
@@ -179,9 +174,7 @@ export function CheckoutPage({
         : "StockImport-All-Cart.csv";
       await downloadBlobEndpoint(url, fallback);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to export Stock Import CSV"
-      );
+      setError(err instanceof Error ? err.message : "Failed to export Stock Import CSV");
     } finally {
       setExportingImportKey(null);
     }
@@ -194,9 +187,7 @@ export function CheckoutPage({
     try {
       await onUpdateQty(itemId, nextQty);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to update cart quantity"
-      );
+      setError(err instanceof Error ? err.message : "Failed to update cart quantity");
     } finally {
       setMutatingItemIds((prev) => {
         const next = new Set(prev);
@@ -213,9 +204,7 @@ export function CheckoutPage({
     try {
       await onRemoveItem(itemId);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to remove item from cart"
-      );
+      setError(err instanceof Error ? err.message : "Failed to remove item from cart");
     } finally {
       setMutatingItemIds((prev) => {
         const next = new Set(prev);
@@ -270,8 +259,9 @@ export function CheckoutPage({
               <strong>{recentTicket.supplierDisplay}</strong> and started PO CSV download.{" "}
               {(recentTicket.newItemCount ?? 0) > 0 ? (
                 <>
-                  <strong>Import the Stock Import CSV into Fincon first</strong>{" "}
-                  ({recentTicket.newItemCount} new SKU(s)), then import the PO CSV and upload the PO PDF on the ticket.
+                  <strong>Import the Stock Import CSV into Fincon first</strong> (
+                  {recentTicket.newItemCount} new SKU(s)), then import the PO CSV and upload the PO
+                  PDF on the ticket.
                 </>
               ) : (
                 "Import the CSV into Fincon, then upload the PO PDF on the ticket."
@@ -287,21 +277,14 @@ export function CheckoutPage({
                       `/api/orders/${recentTicket.id}/export-stock-import`,
                       `StockImport-${recentTicket.supplierDisplay}-${recentTicket.ticketNumber}.csv`
                     ).catch((err) =>
-                      setError(
-                        err instanceof Error
-                          ? err.message
-                          : "Stock Import download failed"
-                      )
+                      setError(err instanceof Error ? err.message : "Stock Import download failed")
                     )
                   }
                 >
                   Download Stock Import CSV
                 </Button>
               )}
-              <Link
-                to={`/orders/${recentTicket.id}`}
-                className="font-semibold underline"
-              >
+              <Link to={`/orders/${recentTicket.id}`} className="font-semibold underline">
                 View Ticket &amp; Upload PO PDF →
               </Link>
             </div>
@@ -328,21 +311,14 @@ export function CheckoutPage({
                       `/api/orders/${recentAdd.ticket.id}/export-stock-import`,
                       `StockImport-${recentAdd.ticket.supplierDisplay}-${recentAdd.ticket.ticketNumber}.csv`
                     ).catch((err) =>
-                      setError(
-                        err instanceof Error
-                          ? err.message
-                          : "Stock Import download failed"
-                      )
+                      setError(err instanceof Error ? err.message : "Stock Import download failed")
                     )
                   }
                 >
                   Download Stock Import CSV
                 </Button>
               )}
-              <Link
-                to={`/orders/${recentAdd.ticket.id}`}
-                className="font-semibold underline"
-              >
+              <Link to={`/orders/${recentAdd.ticket.id}`} className="font-semibold underline">
                 View Ticket &amp; Upload PO PDF →
               </Link>
             </div>
@@ -365,16 +341,10 @@ export function CheckoutPage({
                 disabled={exportingImportKey === "__all__"}
                 onClick={() => void handleDownloadStockImport()}
               >
-                {exportingImportKey === "__all__"
-                  ? "Exporting..."
-                  : "Download All Stock Import"}
+                {exportingImportKey === "__all__" ? "Exporting..." : "Download All Stock Import"}
               </Button>
               {onOpenImportDefaults && (
-                <Button
-                  size="xs"
-                  color="light"
-                  onClick={onOpenImportDefaults}
-                >
+                <Button size="xs" color="light" onClick={onOpenImportDefaults}>
                   Import Defaults
                 </Button>
               )}
@@ -387,11 +357,10 @@ export function CheckoutPage({
         <Alert color="info">
           <div className="space-y-1.5 text-xs">
             <div>
-              <strong>Link Supplier Item Number(s) in Fincon:</strong>{" "}
-              {supplierLinkItems.length} same-brand duplicate item(s) will export
-              using their existing Fincon <code>STOCKNO</code> in the PO CSV (not
-              in the Stock Import CSV). Add each supplier SKU under{" "}
-              <strong>Inventory → Stock Maintenance → Item Numbers</strong>:
+              <strong>Link Supplier Item Number(s) in Fincon:</strong> {supplierLinkItems.length}{" "}
+              same-brand duplicate item(s) will export using their existing Fincon{" "}
+              <code>STOCKNO</code> in the PO CSV (not in the Stock Import CSV). Add each supplier
+              SKU under <strong>Inventory → Stock Maintenance → Item Numbers</strong>:
             </div>
             <div className="flex flex-wrap gap-2 font-mono text-[11px]">
               {supplierLinkItems.map((it) => (
@@ -399,8 +368,7 @@ export function CheckoutPage({
                   key={it.id}
                   className="rounded border border-blue-200 bg-white/70 px-2 py-0.5 dark:border-blue-800 dark:bg-neutral-900"
                 >
-                  {it.exportItemNo || it.sourceItemNo} ← {it.supplierDisplay} ·{" "}
-                  {it.sku}
+                  {it.exportItemNo || it.sourceItemNo} ← {it.supplierDisplay} · {it.sku}
                 </span>
               ))}
             </div>
@@ -414,13 +382,15 @@ export function CheckoutPage({
             Shared Cart &amp; Supplier Checkout
           </h1>
           <p className="text-xs text-gray-500 dark:text-neutral-400">
-            Synced live across all users. Checkout each supplier individually to create an Order Ticket and download its PO CSV.
+            Synced live across all users. Checkout each supplier individually to create an Order
+            Ticket and download its PO CSV.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="text-right text-xs mr-1">
             <div className="text-gray-500 dark:text-neutral-400">
-              {cart.suppliers.length} supplier(s) · {cart.totalItems} line(s) · {cart.totalUnits} units
+              {cart.suppliers.length} supplier(s) · {cart.totalItems} line(s) · {cart.totalUnits}{" "}
+              units
             </div>
             <div className="font-mono text-sm font-bold text-gray-900 dark:text-neutral-100">
               Total: {cart.totalCost.toFixed(2)}
@@ -436,11 +406,7 @@ export function CheckoutPage({
             {exportingAllZip ? "Exporting..." : "Export All CSVs (ZIP)"}
           </Button>
           {onOpenImportDefaults && (
-            <Button
-              size="xs"
-              color="light"
-              onClick={onOpenImportDefaults}
-            >
+            <Button size="xs" color="light" onClick={onOpenImportDefaults}>
               Import Defaults
             </Button>
           )}
@@ -470,13 +436,15 @@ export function CheckoutPage({
             Items needing stock not yet queued or below recommended qty.
           </p>
           {discrepancies.omitted.length > 0 && (
-            <button
+            <Button
               type="button"
+              size="xs"
+              color="light"
               onClick={() => setShowOmittedList((v) => !v)}
-              className="mt-2 text-xs font-semibold text-amber-900 underline dark:text-amber-300"
+              className="mt-2"
             >
               {showOmittedList ? "Hide items" : "Show items"}
-            </button>
+            </Button>
           )}
         </div>
 
@@ -493,7 +461,10 @@ export function CheckoutPage({
             Cart lines exceeding calculated recommended qty.
           </p>
           {discrepancies.overItems.slice(0, 3).map((it) => (
-            <div key={it.id} className="mt-1 truncate text-[11px] font-mono text-orange-900 dark:text-orange-200">
+            <div
+              key={it.id}
+              className="mt-1 truncate text-[11px] font-mono text-orange-900 dark:text-orange-200"
+            >
               {it.sku}: {it.orderedQty} (Rec {it.calculatedRecommendedQty})
               {it.confirmedBy ? ` · ${it.confirmedBy}` : ""}
             </div>
@@ -513,7 +484,10 @@ export function CheckoutPage({
             Cart items that are already on active Order Tickets.
           </p>
           {cart.onOrderConflicts.slice(0, 3).map((it) => (
-            <div key={it.id} className="mt-1 truncate text-[11px] font-mono text-red-900 dark:text-red-200">
+            <div
+              key={it.id}
+              className="mt-1 truncate text-[11px] font-mono text-red-900 dark:text-red-200"
+            >
               {it.sku}: {it.orderedQty} in cart + {it.onOrderQty} on order
             </div>
           ))}
@@ -521,37 +495,39 @@ export function CheckoutPage({
       </div>
 
       {showOmittedList && discrepancies.omitted.length > 0 && (
-        <div className="max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-950">
+        <Card className="max-h-64 overflow-y-auto [&>div]:p-3">
           <div className="mb-2 text-xs font-semibold text-gray-700 dark:text-neutral-300">
             Omitted / Under-Ordered Stock Items ({discrepancies.omitted.length})
           </div>
-          <table className="w-full text-left text-xs">
-            <thead className="border-b text-[11px] uppercase text-gray-500 dark:border-neutral-800">
-              <tr>
-                <th className="py-1 pr-2">ItemNo</th>
-                <th className="py-1 pr-2">Description</th>
-                <th className="py-1 pr-2">Supplier</th>
-                <th className="py-1 pr-2 text-right">Rec</th>
-                <th className="py-1 text-right">Queued</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-neutral-800">
+          <Table className="text-xs">
+            <Table.Head className="text-[11px]">
+              <Table.HeadCell className="py-1 pl-0 pr-2">ItemNo</Table.HeadCell>
+              <Table.HeadCell className="py-1 pl-0 pr-2">Description</Table.HeadCell>
+              <Table.HeadCell className="py-1 pl-0 pr-2">Supplier</Table.HeadCell>
+              <Table.HeadCell className="py-1 pl-0 pr-2 text-right">Rec</Table.HeadCell>
+              <Table.HeadCell className="px-0 py-1 text-right">Queued</Table.HeadCell>
+            </Table.Head>
+            <Table.Body className="divide-y divide-gray-100 dark:divide-neutral-800">
               {discrepancies.omitted.slice(0, 100).map((o) => (
-                <tr key={o.itemNo}>
-                  <td className="py-1 pr-2 font-mono">{o.itemNo}</td>
-                  <td className="max-w-xs truncate py-1 pr-2">{o.description}</td>
-                  <td className="py-1 pr-2">{o.supplier}</td>
-                  <td className="py-1 pr-2 text-right font-mono">{o.recommendedQty}</td>
-                  <td className="py-1 text-right font-mono">{o.inCartQty}</td>
-                </tr>
+                <Table.Row key={o.itemNo}>
+                  <Table.Cell className="py-1 pl-0 pr-2 font-mono">{o.itemNo}</Table.Cell>
+                  <Table.Cell className="max-w-xs truncate py-1 pl-0 pr-2">
+                    {o.description}
+                  </Table.Cell>
+                  <Table.Cell className="py-1 pl-0 pr-2">{o.supplier}</Table.Cell>
+                  <Table.Cell className="py-1 pl-0 pr-2 text-right font-mono">
+                    {o.recommendedQty}
+                  </Table.Cell>
+                  <Table.Cell className="px-0 py-1 text-right font-mono">{o.inCartQty}</Table.Cell>
+                </Table.Row>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </Table.Body>
+          </Table>
+        </Card>
       )}
 
       {cart.suppliers.length === 0 ? (
-        <div className="rounded-xl border border-gray-200 bg-white py-12 text-center shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+        <Card className="text-center [&>div]:py-12">
           <p className="text-sm font-medium text-gray-600 dark:text-neutral-400">
             The shared cart is empty.
           </p>
@@ -561,14 +537,11 @@ export function CheckoutPage({
           >
             ← Back to Reorder List
           </Link>
-        </div>
+        </Card>
       ) : (
         <div className="grid grid-cols-1 gap-4">
           {cart.suppliers.map((group) => (
-            <div
-              key={group.supplierKey}
-              className="rounded-xl border border-gray-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-950"
-            >
+            <Card key={group.supplierKey} className="[&>div]:block [&>div]:p-0">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-neutral-800">
                 <div>
                   <h2 className="text-base font-bold text-gray-900 dark:text-neutral-100">
@@ -619,8 +592,7 @@ export function CheckoutPage({
                     </Button>
                   )}
                   {(() => {
-                    const eligibleTickets =
-                      eligibleTicketsBySupplier.get(group.supplierKey) ?? [];
+                    const eligibleTickets = eligibleTicketsBySupplier.get(group.supplierKey) ?? [];
                     if (eligibleTickets.length === 0) return null;
                     const storedId = selectedTicketBySupplier[group.supplierKey];
                     const selectedId = eligibleTickets.some((t) => t.id === storedId)
@@ -632,7 +604,8 @@ export function CheckoutPage({
                       addingToOrderKey === group.supplierKey;
                     return (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <select
+                        <Select
+                          sizing="sm"
                           aria-label={`Existing pending PO ticket for ${group.supplierDisplay}`}
                           value={selectedId}
                           disabled={supplierBusy}
@@ -642,19 +615,16 @@ export function CheckoutPage({
                               [group.supplierKey]: Number(e.target.value),
                             }))
                           }
-                          className="rounded-lg border border-gray-300 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-900 focus:border-blue-500 focus:ring-blue-500 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
                         >
                           {eligibleTickets.map((t) => (
                             <option key={t.id} value={t.id}>
                               {t.ticketNumber} ({t.itemCount} line
                               {t.itemCount === 1 ? "" : "s"}, {t.totalUnits} u
-                              {t.createdAt
-                                ? `, ${new Date(t.createdAt).toLocaleDateString()}`
-                                : ""}
+                              {t.createdAt ? `, ${new Date(t.createdAt).toLocaleDateString()}` : ""}
                               )
                             </option>
                           ))}
-                        </select>
+                        </Select>
                         <Button
                           size="sm"
                           color="light"
@@ -688,22 +658,20 @@ export function CheckoutPage({
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-gray-50 text-[11px] uppercase text-gray-600 dark:bg-neutral-900 dark:text-neutral-400">
-                    <tr>
-                      <th className="px-4 py-2">SKU</th>
-                      <th className="px-4 py-2">Description</th>
-                      <th className="px-4 py-2 text-right">Rec</th>
-                      <th className="px-4 py-2 text-right">Qty</th>
-                      <th className="px-4 py-2 text-right">Unit Price</th>
-                      <th className="px-4 py-2 text-right">Subtotal</th>
-                      <th className="px-4 py-2 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-neutral-800">
+                <Table hoverable className="text-xs">
+                  <Table.Head className="text-[11px]">
+                    <Table.HeadCell className="px-4 py-2">SKU</Table.HeadCell>
+                    <Table.HeadCell className="px-4 py-2">Description</Table.HeadCell>
+                    <Table.HeadCell className="px-4 py-2 text-right">Rec</Table.HeadCell>
+                    <Table.HeadCell className="px-4 py-2 text-right">Qty</Table.HeadCell>
+                    <Table.HeadCell className="px-4 py-2 text-right">Unit Price</Table.HeadCell>
+                    <Table.HeadCell className="px-4 py-2 text-right">Subtotal</Table.HeadCell>
+                    <Table.HeadCell className="px-4 py-2 text-right">Action</Table.HeadCell>
+                  </Table.Head>
+                  <Table.Body className="divide-y divide-gray-100 dark:divide-neutral-800">
                     {group.items.map((item) => (
-                      <tr key={item.id} className="hover:bg-gray-50/70 dark:hover:bg-neutral-900/40">
-                        <td className="whitespace-nowrap px-4 py-2 font-mono font-semibold text-gray-900 dark:text-neutral-100">
+                      <Table.Row key={item.id}>
+                        <Table.Cell className="whitespace-nowrap px-4 py-2 font-mono font-semibold text-gray-900 dark:text-neutral-100">
                           {item.sku}
                           {(item.needsStockImport || item.isNewItem) && (
                             <div className="mt-0.5 flex flex-wrap items-center gap-1">
@@ -732,8 +700,8 @@ export function CheckoutPage({
                               Alt for {item.sourceItemNo}
                             </div>
                           )}
-                        </td>
-                        <td className="min-w-[220px] px-4 py-2 text-gray-800 dark:text-neutral-200">
+                        </Table.Cell>
+                        <Table.Cell className="min-w-[220px] px-4 py-2 text-gray-800 dark:text-neutral-200">
                           <div>{item.description}</div>
                           {item.isSameBrandDuplicate && (
                             <div className="mt-0.5 text-[11px] font-mono text-blue-800 dark:text-blue-300">
@@ -766,11 +734,11 @@ export function CheckoutPage({
                               compact
                             />
                           </div>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-gray-500">
+                        </Table.Cell>
+                        <Table.Cell className="whitespace-nowrap px-4 py-2 text-right font-mono text-gray-500">
                           {item.isNewItem ? "—" : item.calculatedRecommendedQty}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-2 text-right">
+                        </Table.Cell>
+                        <Table.Cell className="whitespace-nowrap px-4 py-2 text-right">
                           <div className="inline-flex justify-end">
                             <QtyStepper
                               value={item.orderedQty}
@@ -780,14 +748,14 @@ export function CheckoutPage({
                               onChange={(next) => void handleUpdateQty(item.id, next)}
                             />
                           </div>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-2 text-right font-mono">
+                        </Table.Cell>
+                        <Table.Cell className="whitespace-nowrap px-4 py-2 text-right font-mono">
                           {item.unitPrice.toFixed(2)}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-2 text-right font-mono font-semibold">
+                        </Table.Cell>
+                        <Table.Cell className="whitespace-nowrap px-4 py-2 text-right font-mono font-semibold">
                           {(item.orderedQty * item.unitPrice).toFixed(2)}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-2 text-right">
+                        </Table.Cell>
+                        <Table.Cell className="whitespace-nowrap px-4 py-2 text-right">
                           <Button
                             size="xs"
                             color="light"
@@ -796,13 +764,13 @@ export function CheckoutPage({
                           >
                             {mutatingItemIds.has(item.id) ? "Removing..." : "Remove"}
                           </Button>
-                        </td>
-                      </tr>
+                        </Table.Cell>
+                      </Table.Row>
                     ))}
-                  </tbody>
-                </table>
+                  </Table.Body>
+                </Table>
               </div>
-            </div>
+            </Card>
           ))}
         </div>
       )}

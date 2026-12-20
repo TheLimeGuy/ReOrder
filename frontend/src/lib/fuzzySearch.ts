@@ -24,20 +24,13 @@ const CPU_TIER_RE =
 
 type CompiledPhraseRule = { regex: RegExp; replacement: string };
 
-const phraseRulesCache = new WeakMap<
-  Record<string, string>,
-  CompiledPhraseRule[]
->();
+const phraseRulesCache = new WeakMap<Record<string, string>, CompiledPhraseRule[]>();
 
-function getCompiledPhraseRules(
-  phraseReplacements: Record<string, string>
-): CompiledPhraseRule[] {
+function getCompiledPhraseRules(phraseReplacements: Record<string, string>): CompiledPhraseRule[] {
   const cached = phraseRulesCache.get(phraseReplacements);
   if (cached) return cached;
 
-  const phrases = Object.keys(phraseReplacements).sort(
-    (a, b) => b.length - a.length
-  );
+  const phrases = Object.keys(phraseReplacements).sort((a, b) => b.length - a.length);
   const rules = phrases.map((src) => {
     const escaped = src.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return {
@@ -49,10 +42,7 @@ function getCompiledPhraseRules(
   return rules;
 }
 
-export function normalizeQuery(
-  query: string,
-  dictionary?: DictionaryConfig
-): string {
+export function normalizeQuery(query: string, dictionary?: DictionaryConfig): string {
   let text = query.toLowerCase().replace(/[™®]/g, "").trim();
   if (!text) return "";
 
@@ -103,9 +93,7 @@ export function prepareSearchQuery(
   }
   const normQ = normalizeQuery(rawQ, dictionary);
   const queryTokens = normQ ? normQ.split(/\s+/).filter(Boolean) : [];
-  const brandSet = new Set(
-    (dictionary?.brandTokens ?? []).map((b) => b.toLowerCase())
-  );
+  const brandSet = new Set((dictionary?.brandTokens ?? []).map((b) => b.toLowerCase()));
   return { rawQ, normQ, queryTokens, brandSet };
 }
 

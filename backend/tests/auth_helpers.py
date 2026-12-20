@@ -17,9 +17,7 @@ def ensure_test_user(
 ) -> User:
     db_module.init_db()
     with db_module.SessionLocal() as db:
-        existing = db.scalar(
-            select(User).where(func.lower(User.username) == username.strip().lower())
-        )
+        existing = db.scalar(select(User).where(func.lower(User.username) == username.strip().lower()))
         if existing is not None:
             db.expunge(existing)
             return existing
