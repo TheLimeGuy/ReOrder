@@ -706,7 +706,9 @@ export function buildCardDeck(
   };
 }
 
-function resolveDistributorPriceForRow(item: StockRowItem): number {
+export function resolveDistributorPriceForRow(
+  item: Pick<StockItem, "cost" | "supplierMatches">
+): number {
   const matches = item.supplierMatches;
   if (!matches || matches.length === 0) return item.cost;
   const priced = matches.filter(

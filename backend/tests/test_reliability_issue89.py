@@ -33,6 +33,7 @@ from app.session_store import (
 )
 from app.xml_feeds import XmlFeedRegistry, parse_xml_feed, xml_registry
 from tests.auth_helpers import make_authenticated_client
+from tests.pdf_helpers import MINIMAL_PDF_BYTES
 
 
 @pytest.fixture(autouse=True)
@@ -524,7 +525,7 @@ def test_document_upload_commit_failure_cleans_up_orphaned_files(
     po_res = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "po", "is_revision": "false", "po_number": "PO-CLEAN-1"},
-        files={"file": ("po.pdf", b"%PDF-1.4 valid po", "application/pdf")},
+        files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert po_res.status_code == 200
     ticket_dir = db_module.DOCUMENTS_DIR / str(tid)
@@ -544,7 +545,7 @@ def test_document_upload_commit_failure_cleans_up_orphaned_files(
             order_service.upload_ticket_documents(
                 db=db,
                 ticket_id=tid,
-                uploads=[("quote_fail.pdf", "application/pdf", b"%PDF-1.4 quote bytes", None)],
+                uploads=[("quote_fail.pdf", "application/pdf", MINIMAL_PDF_BYTES, None)],
                 doc_type="quote",
             )
         monkeypatch.setattr(db, "commit", orig_commit)
@@ -565,7 +566,7 @@ def test_readd_shortfall_atomic_and_idempotent(monkeypatch: pytest.MonkeyPatch) 
     client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "po", "is_revision": "false", "po_number": "PO-SHORT-1"},
-        files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+        files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     q_res = client.post(
         f"/api/orders/{tid}/documents",
@@ -574,7 +575,7 @@ def test_readd_shortfall_atomic_and_idempotent(monkeypatch: pytest.MonkeyPatch) 
             "is_revision": "false",
             "reconciliation_json": json.dumps([{"itemId": item_id, "quotedQty": 2}]),
         },
-        files={"file": ("quote.pdf", b"%PDF-1.4 q", "application/pdf")},
+        files={"file": ("quote.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert q_res.status_code == 200
     ar_id = q_res.json()["createdActionTicketId"]
@@ -610,7 +611,7 @@ def test_readd_shortfall_atomic_and_idempotent(monkeypatch: pytest.MonkeyPatch) 
     client.post(
         f"/api/orders/{t2_id}/documents",
         data={"doc_type": "po", "is_revision": "false", "po_number": "PO-SHORT-2"},
-        files={"file": ("po.pdf", b"%PDF-1.4 po2", "application/pdf")},
+        files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     q2 = client.post(
         f"/api/orders/{t2_id}/documents",
@@ -619,7 +620,7 @@ def test_readd_shortfall_atomic_and_idempotent(monkeypatch: pytest.MonkeyPatch) 
             "is_revision": "false",
             "reconciliation_json": json.dumps([{"itemId": t2_item_id, "quotedQty": 1}]),
         },
-        files={"file": ("quote.pdf", b"%PDF-1.4 q2", "application/pdf")},
+        files={"file": ("quote.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     ).json()
     ar2_id = q2["createdActionTicketId"]
     client.post(f"/api/orders/{ar2_id}/cancel")
@@ -830,7 +831,7 @@ def test_order_and_cart_malformed_nan_inf_negative_undo_and_nonlist_json() -> No
         client.post(
             f"/api/orders/{tid}/documents",
             data={"doc_type": "po", "is_revision": "false", "po_number": "PO-VAL-1"},
-            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+            files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
         ).status_code
         == 200
     )
@@ -839,14 +840,14 @@ def test_order_and_cart_malformed_nan_inf_negative_undo_and_nonlist_json() -> No
     bad_rec = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "quote", "is_revision": "false", "reconciliation_json": "{}"},
-        files={"file": ("q.pdf", b"%PDF-1.4 q", "application/pdf")},
+        files={"file": ("q.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert bad_rec.status_code == 400
 
     bad_unexp = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "quote", "is_revision": "false", "unexpected_lines_json": "{}"},
-        files={"file": ("q.pdf", b"%PDF-1.4 q", "application/pdf")},
+        files={"file": ("q.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert bad_unexp.status_code == 400
 
@@ -858,7 +859,7 @@ def test_order_and_cart_malformed_nan_inf_negative_undo_and_nonlist_json() -> No
             "is_revision": "false",
             "reconciliation_json": json.dumps([{"itemId": t_item_id, "quotedQty": "inf"}]),
         },
-        files={"file": ("q.pdf", b"%PDF-1.4 q", "application/pdf")},
+        files={"file": ("q.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert bad_rec_inf.status_code == 400
 
@@ -869,7 +870,7 @@ def test_order_and_cart_malformed_nan_inf_negative_undo_and_nonlist_json() -> No
             "is_revision": "false",
             "reconciliation_json": f'[{{"itemId": {t_item_id}, "unitPrice": NaN}}]',
         },
-        files={"file": ("q.pdf", b"%PDF-1.4 q", "application/pdf")},
+        files={"file": ("q.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert bad_rec_nan_lit.status_code == 400
 
@@ -893,7 +894,7 @@ def test_orders_dashboard_and_on_order_detail_bounded_queries_and_no_reloads(
         client.post(
             f"/api/orders/{tid}/documents",
             data={"doc_type": "po", "is_revision": "false", "po_number": f"PO-Q-{idx}"},
-            files={"file": ("po.pdf", b"%PDF-1.4 po", "application/pdf")},
+            files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
         )
         client.post(
             f"/api/orders/{tid}/documents",
@@ -902,7 +903,7 @@ def test_orders_dashboard_and_on_order_detail_bounded_queries_and_no_reloads(
                 "is_revision": "false",
                 "reconciliation_json": json.dumps([{"itemId": first_item_id, "quotedQty": 2, "unitPrice": 110.0}]),
             },
-            files={"file": ("quote.pdf", b"%PDF-1.4 q", "application/pdf")},
+            files={"file": ("quote.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
         )
 
     def _measure_calls() -> tuple[int, int, dict[str, int]]:

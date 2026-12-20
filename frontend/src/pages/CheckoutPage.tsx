@@ -4,14 +4,17 @@ import { Link } from "react-router-dom";
 import { ClearCartModal } from "../components/ClearCartModal";
 import { PendingOrderBadges } from "../components/PendingOrderBadges";
 import { QtyStepper } from "../components/QtyStepper";
+import { SupplierDeliveryPanel } from "../components/SupplierDeliveryPanel";
 import { downloadBlobEndpoint } from "../hooks/useSharedCartAndOrders";
 import {
+  AddToCartItemInput,
   AddToOrderResponse,
   CartItem,
   CartResponse,
   ItemPendingStatus,
   OrdersDashboardResponse,
   OrderTicket,
+  SupplierDeliveryMinimum,
 } from "../types/orders";
 import { StockItem } from "../types/stock";
 
@@ -26,6 +29,14 @@ interface CheckoutPageProps {
   onCheckoutSupplier: (supplierKey: string) => Promise<OrderTicket>;
   onAddToExistingOrder: (supplierKey: string, ticketId: number) => Promise<AddToOrderResponse>;
   onOpenImportDefaults?: () => void;
+  deliveryMinimums?: Record<string, SupplierDeliveryMinimum>;
+  onSaveDeliveryMinimum?: (
+    supplierKey: string,
+    freeDeliveryMin: number | null,
+    supplierDisplay?: string
+  ) => Promise<void>;
+  onAddToCart?: (items: AddToCartItemInput[]) => void;
+  coverMonths?: number;
   busy?: boolean;
   cartLoading?: boolean;
   cartError?: string | null;
@@ -43,6 +54,10 @@ export function CheckoutPage({
   onCheckoutSupplier,
   onAddToExistingOrder,
   onOpenImportDefaults,
+  deliveryMinimums = {},
+  onSaveDeliveryMinimum,
+  onAddToCart,
+  coverMonths = 1,
   busy = false,
   cartLoading = false,
   cartError = null,
@@ -656,6 +671,19 @@ export function CheckoutPage({
                   </Button>
                 </div>
               </div>
+
+              <SupplierDeliveryPanel
+                supplierKey={group.supplierKey}
+                supplierDisplay={group.supplierDisplay}
+                currentTotal={group.totalCost}
+                freeDeliveryMin={deliveryMinimums[group.supplierKey]?.freeDeliveryMin}
+                stockItems={stockItems}
+                getPendingStatus={getPendingStatus}
+                onSaveMinimum={onSaveDeliveryMinimum}
+                onAddToCart={onAddToCart}
+                coverMonths={coverMonths}
+                busy={busy}
+              />
 
               <div className="overflow-x-auto">
                 <Table hoverable className="text-xs">

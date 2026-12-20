@@ -50,6 +50,7 @@ interface UseDeviceSessionOptions {
   ) => void;
   onCartUpdated?: () => void;
   onOrdersUpdated?: () => void;
+  onSupplierSettingsUpdated?: () => void;
 }
 
 /**
@@ -61,6 +62,7 @@ export function useDeviceSession({
   onRemoteDatasetReset,
   onCartUpdated,
   onOrdersUpdated,
+  onSupplierSettingsUpdated,
 }: UseDeviceSessionOptions) {
   const [datasetEpoch, setDatasetEpoch] = useState<number>(1);
   const datasetEpochRef = useRef<number>(1);
@@ -76,6 +78,8 @@ export function useDeviceSession({
   onCartUpdatedRef.current = onCartUpdated;
   const onOrdersUpdatedRef = useRef(onOrdersUpdated);
   onOrdersUpdatedRef.current = onOrdersUpdated;
+  const onSupplierSettingsUpdatedRef = useRef(onSupplierSettingsUpdated);
+  onSupplierSettingsUpdatedRef.current = onSupplierSettingsUpdated;
 
   const saveTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
@@ -251,6 +255,10 @@ export function useDeviceSession({
 
       source.addEventListener("orders_updated", () => {
         onOrdersUpdatedRef.current?.();
+      });
+
+      source.addEventListener("supplier_settings_updated", () => {
+        onSupplierSettingsUpdatedRef.current?.();
       });
 
       source.onerror = () => {

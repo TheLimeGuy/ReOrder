@@ -7,6 +7,7 @@ import re
 import shutil
 import uuid
 import zipfile
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ import defusedxml.ElementTree as ET
 from defusedxml import DefusedXmlException
 from fastapi import HTTPException
 from pypdf import PdfReader
+from pypdf.errors import DependencyError, FileNotDecryptedError, PyPdfError
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, selectinload
@@ -1996,9 +1998,18 @@ def _validate_and_inspect_upload(
     elif ext == ".pdf":
         try:
             reader = PdfReader(io.BytesIO(raw_bytes))
-        except Exception:
-            reader = None
-        if reader is not None and len(reader.pages) > MAX_PDF_PAGES:
+            page_count = len(reader.pages)
+        except (FileNotDecryptedError, DependencyError, NotImplementedError):
+            # Encrypted/DRM PDFs or PDFs requiring optional codecs (e.g., AES-256
+            # without cryptography) cannot be inspected server-side; allow upload
+            # and let parsing fall back to manual entry without crashing.
+            return ext, canonical_mime
+        except (PyPdfError, ValueError, TypeError, KeyError, IndexError, RecursionError, zlib.error) as exc:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid or corrupt PDF content",
+            ) from exc
+        if page_count > MAX_PDF_PAGES:
             raise HTTPException(
                 status_code=400,
                 detail=f"PDF exceeds maximum allowed page count ({MAX_PDF_PAGES})",

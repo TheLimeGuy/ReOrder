@@ -296,3 +296,17 @@ class AuthSession(Base):
     revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped["User"] = relationship(back_populates="sessions")
+
+
+class SupplierSetting(Base):
+    __tablename__ = "supplier_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    supplier_key: Mapped[str] = mapped_column(String(128), nullable=False, unique=True, index=True)
+    supplier_display: Mapped[str] = mapped_column(String(256), nullable=False)
+    free_delivery_min: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )

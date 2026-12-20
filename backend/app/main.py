@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
-from app import order_service, pricing, stock_import
+from app import order_service, pricing, stock_import, supplier_settings
 from app.auth import (
     CSRF_HEADER_NAME,
     SESSION_COOKIE_NAME,
@@ -1076,6 +1076,92 @@ def get_pricing_settings() -> dict[str, Any]:
 def update_pricing_settings(payload: PricingSettingsRequest) -> dict[str, Any]:
     saved = pricing.save_pricing_settings(payload.model_dump())
     return {"settings": saved}
+
+
+def _reject_nonfinite_json_constant(val: str) -> Any:
+    raise ValueError(f"Non-standard JSON constant '{val}' is not allowed")
+
+
+@protected_router.get("/suppliers/delivery-minimums")
+def get_supplier_delivery_minimums(db: Session = Depends(get_db)) -> dict[str, Any]:
+    return {"minimums": supplier_settings.list_free_delivery_minimums(db)}
+
+
+@protected_router.put(
+    "/suppliers/delivery-minimums/{supplier_key}",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "freeDeliveryMin": {"type": ["number", "null"], "minimum": 0},
+                            "supplierDisplay": {"type": ["string", "null"], "maxLength": 256},
+                        },
+                        "additionalProperties": False,
+                    }
+                }
+            },
+        }
+    },
+)
+async def put_supplier_delivery_minimum(
+    supplier_key: str,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    raw_body = await request.body()
+    if not raw_body:
+        raise HTTPException(status_code=400, detail="Request body is required")
+    try:
+        parsed = json.loads(raw_body, parse_constant=_reject_nonfinite_json_constant)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload") from exc
+    if not isinstance(parsed, dict):
+        raise HTTPException(status_code=422, detail="Payload must be a JSON object")
+
+    unknown_keys = set(parsed.keys()) - {"freeDeliveryMin", "supplierDisplay"}
+    if unknown_keys:
+        raise HTTPException(status_code=422, detail=f"Unexpected field(s): {', '.join(sorted(unknown_keys))}")
+    if "freeDeliveryMin" not in parsed:
+        raise HTTPException(status_code=422, detail="freeDeliveryMin is required")
+
+    supplier_display = parsed.get("supplierDisplay")
+    if supplier_display is not None:
+        if not isinstance(supplier_display, str):
+            raise HTTPException(status_code=422, detail="supplierDisplay must be a string or null")
+        if len(supplier_display) > 256:
+            raise HTTPException(status_code=422, detail="supplierDisplay must not exceed 256 characters")
+
+    normalized_key, setting, minimums = supplier_settings.upsert_free_delivery_minimum(
+        db,
+        supplier_key,
+        parsed.get("freeDeliveryMin"),
+        supplier_display=supplier_display,
+    )
+    session_store.broadcast({"type": "supplier_settings_updated"})
+    return {
+        "supplierKey": normalized_key,
+        "setting": setting,
+        "minimums": minimums,
+    }
+
+
+@protected_router.delete("/suppliers/delivery-minimums/{supplier_key}")
+def delete_supplier_delivery_minimum(
+    supplier_key: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    normalized_key, deleted, minimums = supplier_settings.delete_free_delivery_minimum(db, supplier_key)
+    if deleted:
+        session_store.broadcast({"type": "supplier_settings_updated"})
+    return {
+        "deleted": deleted,
+        "supplierKey": normalized_key,
+        "minimums": minimums,
+    }
 
 
 @protected_router.get("/cart/export-all-po")

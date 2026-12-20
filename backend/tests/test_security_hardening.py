@@ -4,6 +4,7 @@ import csv
 import io
 import socket
 import zipfile
+import zlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from app.security import DocumentSecurityError, fetch_public_url_bytes, sanitize
 from app.session_store import DEVICE_COOKIE_NAME, session_store
 from app.xml_feeds import XmlFeedRegistry, parse_xml_feed, xml_registry
 from tests.auth_helpers import make_authenticated_client
+from tests.pdf_helpers import MINIMAL_PDF_BYTES, make_minimal_pdf
 
 
 def _syntech_xml(sku: str, name: str, *, url: str = "", image: str = "") -> bytes:
@@ -95,7 +97,7 @@ def _create_po_ticket(client: TestClient, supplier: str = "Syntech") -> dict:
     po_res = client.post(
         f"/api/orders/{ticket['id']}/documents",
         data={"doc_type": "po", "po_number": f"PO-SEC-{ticket['id']}"},
-        files={"file": ("po.pdf", b"%PDF-1.4 valid po", "application/pdf")},
+        files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert po_res.status_code == 200
     return po_res.json()
@@ -292,7 +294,7 @@ def test_document_upload_rejects_html_svg_and_spoofed_magic_bytes() -> None:
     bad_mime = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "quote", "is_revision": "false"},
-        files={"file": ("quote.pdf", b"%PDF-1.4 quote", "text/html")},
+        files={"file": ("quote.pdf", MINIMAL_PDF_BYTES, "text/html")},
     )
     assert bad_mime.status_code == 400
 
@@ -307,7 +309,7 @@ def test_document_download_headers_safe_types_and_content_disposition_sanitizati
     up_res = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "quote", "is_revision": "false"},
-        files={"file": (unsafe_name, b"%PDF-1.4 valid quote", "application/pdf")},
+        files={"file": (unsafe_name, MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert up_res.status_code == 200
     quote_doc = next(d for d in up_res.json()["documents"] if d["docType"] == "quote")
@@ -787,7 +789,7 @@ def test_path_containment_and_symlinks(tmp_path: Path, monkeypatch: pytest.Monke
     up_trav = client.post(
         f"/api/orders/{tid}/documents",
         data={"doc_type": "quote"},
-        files={"file": ("../../evil.pdf", b"%PDF-1.4 quote", "application/pdf")},
+        files={"file": ("../../evil.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
     )
     assert up_trav.status_code == 400
 
@@ -889,3 +891,264 @@ def test_security_headers_httponly_cookie_and_cors(tmp_path: Path, monkeypatch: 
     assert preflight_ok.headers.get("access-control-allow-origin") == "http://localhost:5173"
     assert "*" not in preflight_ok.headers.get("access-control-allow-methods", "")
     assert "*" not in preflight_ok.headers.get("access-control-allow-headers", "")
+
+
+# ---------------------------------------------------------------------------
+# 8. Corrupt, truncated, and encrypted PDF uploads (Issue #135)
+# ---------------------------------------------------------------------------
+
+
+def _build_pdf_with_raw_objects(
+    objs: dict[int, bytes],
+    root: int = 1,
+    *,
+    header: bytes = b"%PDF-1.4\n",
+    trailer_extra: bytes = b"",
+) -> bytes:
+    buf = bytearray(header)
+    offsets: dict[int, int] = {}
+    for num in sorted(objs):
+        offsets[num] = len(buf)
+        buf.extend(f"{num} 0 obj\n".encode("ascii") + objs[num] + b"\nendobj\n")
+    xref_pos = len(buf)
+    max_num = max(objs)
+    buf.extend(f"xref\n0 {max_num + 1}\n0000000000 65535 f \n".encode("ascii"))
+    for num in range(1, max_num + 1):
+        buf.extend(f"{offsets.get(num, 0):010d} 00000 n \n".encode("ascii"))
+    buf.extend(
+        f"trailer\n<< /Size {max_num + 1} /Root {root} 0 R ".encode("ascii")
+        + trailer_extra
+        + f" >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
+    )
+    return bytes(buf)
+
+
+def test_corrupt_and_truncated_pdf_uploads_return_400_without_orphans() -> None:
+    client = make_authenticated_client()
+
+    # Fresh pending_po ticket (document directory does not exist yet)
+    client.post(
+        "/api/cart/items",
+        json={
+            "items": [
+                {
+                    "itemNo": "PDF-CORRUPT-1",
+                    "sku": "PDF-CORRUPT-1",
+                    "isAlternative": False,
+                    "isNewItem": True,
+                    "description": "Corrupt PDF Test Item",
+                    "supplierRaw": "Syntech",
+                    "cat": "NET",
+                    "unitPrice": 100.0,
+                    "orderedQty": 1,
+                    "calculatedRecommendedQty": 1,
+                }
+            ]
+        },
+    )
+    pending_ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
+    pending_tid = pending_ticket["id"]
+    pending_dir = db_module.DOCUMENTS_DIR / str(pending_tid)
+    assert not pending_dir.exists()
+
+    corrupt_samples = {
+        "truncated_valid.pdf": MINIMAL_PDF_BYTES[: len(MINIMAL_PDF_BYTES) // 2],
+        "garbage_after_header.pdf": b"%PDF-1.4\ngarbage-not-a-real-pdf-trailer",
+        "missing_startxref.pdf": b"%PDF-1.4\n%%EOF",
+        # Passes PdfReader(...) construction, then raises PdfReadError inside len(reader.pages)
+        "missing_root.pdf": _build_pdf_with_raw_objects({1: b"<<>>"}),
+        "cyclic_pages.pdf": _build_pdf_with_raw_objects(
+            {
+                1: b"<< /Type /Catalog /Pages 2 0 R >>",
+                2: b"<< /Type /Pages /Kids [2 0 R] /Count 1 >>",
+            }
+        ),
+    }
+
+    for fname, bad_bytes in corrupt_samples.items():
+        res = client.post(
+            f"/api/orders/{pending_tid}/documents",
+            data={"doc_type": "po", "is_revision": "false", "po_number": "PO-BAD-PDF"},
+            files={"file": (fname, bad_bytes, "application/pdf")},
+        )
+        assert res.status_code == 400, f"{fname} returned {res.status_code}: {res.text}"
+        assert res.json()["detail"] == "Invalid or corrupt PDF content"
+        assert not pending_dir.exists()
+
+    # Now upload a valid PO PDF and verify subsequent corrupt quote uploads & parse-preview
+    # leave zero orphaned files on disk (including mixed valid + corrupt multi-file batches).
+    ticket = _create_po_ticket(client)
+    tid = ticket["id"]
+    ticket_dir = db_module.DOCUMENTS_DIR / str(tid)
+    before_files = {p.name for p in ticket_dir.iterdir()}
+    assert len(before_files) == 1
+
+    for fname, bad_bytes in corrupt_samples.items():
+        res = client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "quote", "is_revision": "false"},
+            files={"file": (fname, bad_bytes, "application/pdf")},
+        )
+        assert res.status_code == 400, f"{fname} returned {res.status_code}: {res.text}"
+        assert res.json()["detail"] == "Invalid or corrupt PDF content"
+        assert {p.name for p in ticket_dir.iterdir()} == before_files
+
+        prev = client.post(
+            f"/api/orders/{tid}/documents/parse-preview",
+            data={"doc_type": "quote", "is_revision": "false"},
+            files={"file": (fname, bad_bytes, "application/pdf")},
+        )
+        assert prev.status_code == 400, f"preview {fname} returned {prev.status_code}: {prev.text}"
+        assert prev.json()["detail"] == "Invalid or corrupt PDF content"
+
+    mixed_batch = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "quote", "is_revision": "false"},
+        files=[
+            ("files", ("good.pdf", MINIMAL_PDF_BYTES, "application/pdf")),
+            ("files", ("bad.pdf", corrupt_samples["missing_root.pdf"], "application/pdf")),
+        ],
+    )
+    assert mixed_batch.status_code == 400
+    assert mixed_batch.json()["detail"] == "Invalid or corrupt PDF content"
+    assert {p.name for p in ticket_dir.iterdir()} == before_files
+
+
+def test_encrypted_pdf_uploads_handled_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = make_authenticated_client()
+    ticket = _create_po_ticket(client)
+    tid = ticket["id"]
+
+    encrypted_pw = make_minimal_pdf(password="secret-pw")
+    prev_res = client.post(
+        f"/api/orders/{tid}/documents/parse-preview",
+        data={"doc_type": "quote", "is_revision": "false"},
+        files={"file": ("encrypted_quote.pdf", encrypted_pw, "application/pdf")},
+    )
+    assert prev_res.status_code == 200
+    assert prev_res.json()["files"][0]["parseStatus"] == "unparseable"
+
+    up_res = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "quote", "is_revision": "false"},
+        files={"file": ("encrypted_quote.pdf", encrypted_pw, "application/pdf")},
+    )
+    assert up_res.status_code == 200
+    assert any(d["originalFilename"] == "encrypted_quote.pdf" for d in up_res.json()["documents"])
+
+    # Empty-password encrypted PDFs still enforce MAX_PDF_PAGES
+    monkeypatch.setattr(order_service, "MAX_PDF_PAGES", 2)
+    encrypted_empty_ok = make_minimal_pdf(page_count=2, password="")
+    ok_res = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "quote", "is_revision": "false"},
+        files={"file": ("enc_ok.pdf", encrypted_empty_ok, "application/pdf")},
+    )
+    assert ok_res.status_code == 200
+
+    ticket_dir = db_module.DOCUMENTS_DIR / str(tid)
+    before_files = {p.name for p in ticket_dir.iterdir()}
+    encrypted_empty_too_many = make_minimal_pdf(page_count=3, password="")
+    too_many_res = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "quote", "is_revision": "false"},
+        files={"file": ("enc_too_many.pdf", encrypted_empty_too_many, "application/pdf")},
+    )
+    assert too_many_res.status_code == 400
+    assert "maximum allowed page count" in too_many_res.json()["detail"].lower()
+    assert {p.name for p in ticket_dir.iterdir()} == before_files
+
+    # AES-256 (V=5, R=6, /AESV3) raises pypdf DependencyError without cryptography,
+    # and unsupported /Encrypt dictionaries raise NotImplementedError. Both must
+    # upload cleanly and fall back to manual entry instead of returning HTTP 500.
+    base_objs = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] >>",
+    }
+    unsupported_encrypted_samples = {
+        "aes256_encrypted.pdf": _build_pdf_with_raw_objects(
+            {
+                **base_objs,
+                4: (
+                    b"<< /Filter /Standard /V 5 /R 6 /Length 256 /P -3904 "
+                    b"/CF << /StdCF << /AuthEvent /DocOpen /CFM /AESV3 /Length 32 >> >> "
+                    b"/StmF /StdCF /StrF /StdCF "
+                    b"/O <" + b"00" * 48 + b"> /U <" + b"00" * 48 + b"> "
+                    b"/OE <" + b"00" * 32 + b"> /UE <" + b"00" * 32 + b"> "
+                    b"/Perms <" + b"00" * 16 + b"> >>"
+                ),
+            },
+            header=b"%PDF-1.7\n",
+            trailer_extra=b"/Encrypt 4 0 R /ID [<" + b"00" * 8 + b"> <" + b"00" * 8 + b">]",
+        ),
+        "custom_drm.pdf": _build_pdf_with_raw_objects(
+            {**base_objs, 4: b"<< /Filter /CustomDRM >>"},
+            header=b"%PDF-1.7\n",
+            trailer_extra=b"/Encrypt 4 0 R",
+        ),
+        "bad_v99_encrypted.pdf": _build_pdf_with_raw_objects(
+            {**base_objs, 4: b"<< /Filter /Standard /V 99 /R 2 >>"},
+            header=b"%PDF-1.7\n",
+            trailer_extra=b"/Encrypt 4 0 R",
+        ),
+        "subfilter_pkcs7.pdf": _build_pdf_with_raw_objects(
+            {**base_objs, 4: b"<< /Filter /Standard /SubFilter /adbe.pkcs7.detached /V 4 /R 4 >>"},
+            header=b"%PDF-1.7\n",
+            trailer_extra=b"/Encrypt 4 0 R",
+        ),
+        "bad_stmf_encrypted.pdf": _build_pdf_with_raw_objects(
+            {
+                **base_objs,
+                4: (
+                    b"<< /Filter /Standard /V 4 /R 4 /Length 128 "
+                    b"/CF << /StdCF << /CFM /BadMethod /Length 16 >> >> "
+                    b"/StmF /StdCF /StrF /StdCF >>"
+                ),
+            },
+            header=b"%PDF-1.7\n",
+            trailer_extra=b"/Encrypt 4 0 R",
+        ),
+    }
+
+    for fname, raw_pdf in unsupported_encrypted_samples.items():
+        prev = client.post(
+            f"/api/orders/{tid}/documents/parse-preview",
+            data={"doc_type": "quote", "is_revision": "false"},
+            files={"file": (fname, raw_pdf, "application/pdf")},
+        )
+        assert prev.status_code == 200, f"preview {fname} returned {prev.status_code}: {prev.text}"
+        assert prev.json()["files"][0]["parseStatus"] == "unparseable"
+
+        up = client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "quote", "is_revision": "false"},
+            files={"file": (fname, raw_pdf, "application/pdf")},
+        )
+        assert up.status_code == 200, f"upload {fname} returned {up.status_code}: {up.text}"
+        assert any(d["originalFilename"] == fname for d in up.json()["documents"])
+
+
+def test_pdf_reader_recursion_and_zlib_errors_return_400_without_orphans(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = make_authenticated_client()
+    ticket = _create_po_ticket(client)
+    tid = ticket["id"]
+    ticket_dir = db_module.DOCUMENTS_DIR / str(tid)
+    before_files = {p.name for p in ticket_dir.iterdir()}
+
+    for exc in (RecursionError("maximum recursion depth exceeded"), zlib.error("Error -3 while decompressing")):
+
+        def _raise_exc(_stream: io.BytesIO, _exc: Exception = exc) -> None:
+            raise _exc
+
+        monkeypatch.setattr(order_service, "PdfReader", _raise_exc)
+        res = client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "quote", "is_revision": "false"},
+            files={"file": ("corrupt.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
+        )
+        assert res.status_code == 400
+        assert res.json()["detail"] == "Invalid or corrupt PDF content"
+        assert {p.name for p in ticket_dir.iterdir()} == before_files
