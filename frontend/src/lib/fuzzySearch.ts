@@ -20,51 +20,130 @@ function levenshtein(a: string, b: string): number {
 }
 
 const CPU_TIER_RE =
-  /(?<![a-z0-9-])(?:(?:core[\s-]+)?ultra[\s-]+|core[\s-]+(?:i)?|ryzen(?:\s+ai)?[\s-]+|[ir])([3579])(?:(-)(?=[a-z0-9])|-(?=$|[^a-z0-9])|(?=$|[^a-z0-9.]))/gi;
+  /(?<![a-z0-9-])(?:(?:core[\s-]+)?ultra[\s-]+|core[\s-]+(?:i)?|ryzen(?:\s+ai)?[\s-]+|ci|[ir])([3579])(?:(-)(?=[a-z0-9])|-(?=$|[^a-z0-9])|(?=$|[^a-z0-9.]))/gi;
+const USB3_RE = /\busb\s+3(?:\.0)?(?!\s*(?:in|port|pack|way|\d))/gi;
+const NET_GIGABIT_RE = /(?<![a-z0-9/])10\/100\/1000(?:\s*mbps)?(?![a-z0-9/])/gi;
+const NET_FAST_RE = /(?<![a-z0-9/])10\/100(?:\s*mbps)?(?![a-z0-9/])/gi;
+const COLOR_SUFFIX_RE = /^([a-z0-9]*(?:[a-z]\d|\d[a-z])[a-z0-9]*)-(?:bk|blk|wh|wht|c|m|y)$/i;
+const MS_NON_MOUSE_PREV = new Set(["mprt", "gtg", "stereo", "mono", "uc"]);
+const MS_NON_MOUSE_NEXT = new Set([
+  "office",
+  "365",
+  "microsoft",
+  "win",
+  "windows",
+  "win11pro",
+  "win11home",
+  "win10pro",
+  "w11p",
+  "w11h",
+  "w10p",
+  "11pro",
+  "11home",
+  "11p",
+  "11h",
+  "teams",
+  "project",
+  "visio",
+  "dos",
+  "sql",
+  "server",
+  "azure",
+  "word",
+  "excel",
+  "outlook",
+]);
 
-type CompiledPhraseRule = { regex: RegExp; replacement: string };
+type CompiledPhraseRule = { regex: RegExp; lookup: Record<string, string> };
 
-const phraseRulesCache = new WeakMap<Record<string, string>, CompiledPhraseRule[]>();
+const phraseRulesCache = new WeakMap<Record<string, string>, CompiledPhraseRule | null>();
 
-function getCompiledPhraseRules(phraseReplacements: Record<string, string>): CompiledPhraseRule[] {
-  const cached = phraseRulesCache.get(phraseReplacements);
-  if (cached) return cached;
+function getCompiledPhraseRule(
+  phraseReplacements: Record<string, string>
+): CompiledPhraseRule | null {
+  if (phraseRulesCache.has(phraseReplacements)) {
+    return phraseRulesCache.get(phraseReplacements) ?? null;
+  }
 
-  const phrases = Object.keys(phraseReplacements).sort((a, b) => b.length - a.length);
-  const rules = phrases.map((src) => {
-    const escaped = src.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return {
-      regex: new RegExp(`\\b${escaped}\\b`, "g"),
-      replacement: phraseReplacements[src].toLowerCase(),
-    };
+  const phrases = Object.keys(phraseReplacements)
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  if (phrases.length === 0) {
+    phraseRulesCache.set(phraseReplacements, null);
+    return null;
+  }
+
+  const lookup: Record<string, string> = {};
+  const escaped = phrases.map((src) => {
+    const low = src.toLowerCase();
+    lookup[low] = phraseReplacements[src].toLowerCase();
+    return low.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   });
-  phraseRulesCache.set(phraseReplacements, rules);
-  return rules;
+  const rule: CompiledPhraseRule = {
+    regex: new RegExp(`(?<![a-z0-9])(?:${escaped.join("|")})(?![a-z0-9])`, "g"),
+    lookup,
+  };
+  phraseRulesCache.set(phraseReplacements, rule);
+  return rule;
 }
 
 export function normalizeQuery(query: string, dictionary?: DictionaryConfig): string {
-  let text = query.toLowerCase().replace(/[™®]/g, "").trim();
-  if (!text) return "";
+  const lowered = query.toLowerCase();
+  if (!lowered.trim()) return "";
+
+  const typos = dictionary?.typos ?? {};
+  const synonyms = dictionary?.synonyms ?? {};
+
+  // Fix single-word typos before phrase replacement so phrases like "usb to lightninng" match
+  const preTokens = lowered.match(/[a-z0-9.\-+"]+|[^a-z0-9.\-+"]+/g) ?? [];
+  let text = preTokens.map((t) => typos[t] ?? t).join("");
+  text = text.replace(/\bug-(\d+)\b/g, "ugreen $1");
+  // Normalize inch variants (e.g. 27'', 27 inch, 15.6 inches, 13-inch) -> 27"
+  text = text.replace(/(\d+(?:\.\d+)?)(?:\s+|-)?(?:''|inch(?:es)?\b)/g, '$1"');
+  // Normalize spaced units (e.g. "2 m" -> "2m", "15 m" -> "15m", "65 w" -> "65w", "1 ms" -> "1ms")
+  text = text.replace(/\b(\d+(?:\.\d+)?)\s+(mb|gb|tb|m|cm|mm|w|v|mah|ms)\b/g, "$1$2");
+  // Normalize stray leading dot on storage sizes (.500gb -> 500gb) and leading zeros (05m -> 5m)
+  text = text.replace(/(?<!\d)\.(\d+(?:mb|gb|tb)\b)/g, "$1");
+  text = text.replace(/(?<![\d.])\b0+(\d+(?:\.\d+)?(?:mb|gb|tb|m|cm|mm|w|v|mah|"))/g, "$1");
+  text = text.replace(/[™®]/g, "").trim();
 
   if (dictionary?.phraseReplacements) {
-    const rules = getCompiledPhraseRules(dictionary.phraseReplacements);
-    for (const rule of rules) {
-      text = text.replace(rule.regex, rule.replacement);
+    const rule = getCompiledPhraseRule(dictionary.phraseReplacements);
+    if (rule) {
+      text = text.replace(rule.regex, (m) => rule.lookup[m] ?? m);
     }
   }
 
+  text = text.replace(NET_GIGABIT_RE, "gigabit");
+  text = text.replace(NET_FAST_RE, "fast-ethernet");
+  text = text.replace(USB3_RE, "usb3");
   text = text.replace(
     CPU_TIER_RE,
     (_m, tier: string, sep?: string) => `cpu-tier-${tier}${sep ? " " : ""}`
   );
 
-  const tokens = text.match(/[a-z0-9.\-+"]+/g) ?? [];
-  return tokens
-    .map((tok) => {
-      const afterTypo = dictionary?.typos?.[tok] ?? tok;
-      return dictionary?.synonyms?.[afterTypo] ?? afterTypo;
-    })
-    .join(" ");
+  const rawTokens = (text.match(/[a-z0-9.\-+"]+/g) ?? []).filter((t) => /[a-z0-9]/.test(t));
+  const normalized: string[] = [];
+  for (let i = 0; i < rawTokens.length; i++) {
+    let tok = typos[rawTokens[i]] ?? rawTokens[i];
+    const cm = COLOR_SUFFIX_RE.exec(tok);
+    if (cm) {
+      tok = typos[cm[1]] ?? cm[1];
+    }
+    if (tok === "ms") {
+      const prev = normalized.length > 0 ? normalized[normalized.length - 1] : "";
+      const next = i + 1 < rawTokens.length ? rawTokens[i + 1] : "";
+      const blockedPrev = Boolean(prev && (/^\d/.test(prev) || MS_NON_MOUSE_PREV.has(prev)));
+      const blockedNext = MS_NON_MOUSE_NEXT.has(next) && prev !== "keyboard" && prev !== "kb";
+      if (!blockedPrev && !blockedNext) {
+        tok = "mouse";
+      }
+    } else {
+      tok = synonyms[tok] ?? tok;
+    }
+    normalized.push(tok);
+  }
+  return normalized.join(" ");
 }
 
 export interface PreparedSearchQuery {
@@ -124,14 +203,22 @@ export function fuzzyMatchScore(
   let totalScore = 0;
   for (const qt of prep.queryTokens) {
     let bestTokenScore = 0;
-    const maxDist = qt.length >= 7 ? 2 : qt.length >= 4 ? 1 : 0;
+    const hasDigit = /\d/.test(qt);
+    const maxDist = hasDigit ? 0 : qt.length >= 7 ? 2 : qt.length >= 4 ? 1 : 0;
 
     for (const dt of descTokens) {
       if (dt === qt) {
         bestTokenScore = 100;
         break;
       }
-      if (dt.includes(qt)) {
+      if (qt.length > 3 && dt.includes(qt)) {
+        bestTokenScore = Math.max(bestTokenScore, 90);
+        continue;
+      }
+      if (
+        qt.length <= 3 &&
+        new RegExp(`(?<![a-z0-9])${qt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`).test(dt)
+      ) {
         bestTokenScore = Math.max(bestTokenScore, 90);
         continue;
       }
