@@ -6,6 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app.db as db_module
+import app.description_matcher as desc_matcher_module
+import app.main as main_module
 from app.auth import login_rate_limiter
 from app.session_store import session_store
 from tests.auth_helpers import make_authenticated_client
@@ -19,6 +21,9 @@ def _isolated_auth_and_db_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("TRUST_PROXY_HEADERS", raising=False)
     monkeypatch.delenv("TRUSTED_PROXIES", raising=False)
     login_rate_limiter.reset()
+    overrides_path = tmp_path / "conftest_dictionary_overrides.json"
+    monkeypatch.setattr(desc_matcher_module, "DICTIONARY_OVERRIDES_PATH", overrides_path)
+    monkeypatch.setattr(main_module, "DICTIONARY_OVERRIDES_PATH", overrides_path)
     db_module.configure_database(
         f"sqlite:///{tmp_path / 'conftest_reorder.db'}",
         documents_dir=tmp_path / "conftest_documents",
@@ -35,7 +40,9 @@ def _isolated_auth_and_db_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     session_store.devices.clear()
     session_store.active_stock_bytes = None
     session_store.active_stock_filename = None
+    main_module._default_analyze_cache.clear()
     yield
+    main_module._default_analyze_cache.clear()
     session_store.state_path = orig_state_path
     session_store.dataset_epoch = orig_epoch
     session_store.last_reset_reason = orig_reason

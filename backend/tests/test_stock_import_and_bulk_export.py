@@ -380,3 +380,54 @@ def test_stock_import_disambiguates_25_char_prefix_collisions() -> None:
     parsed = list(csv.reader(io.StringIO(csv_bytes.decode("cp1252"))))
     assert len(parsed) == 3  # header + 2 items
     assert parsed[1][0] != parsed[2][0]
+
+
+def test_stock_import_missing_supplier_defaults_and_header_toggle() -> None:
+    items = [
+        {"sku": "NOSUP-1", "description": "No Supplier Item", "supplierRaw": "", "cat": "", "unitPrice": 50.0},
+        {"sku": "DASHSUP-2", "description": "Dash Supplier Item", "supplierRaw": "—", "cat": "NET", "unitPrice": 75.0},
+        {
+            "sku": "UNMAPPED-3",
+            "description": "Unmapped Supplier Item",
+            "supplierRaw": "Mystery Corp",
+            "cat": "SSD",
+            "unitPrice": 120.0,
+        },
+    ]
+    with_hdr = stock_import.validate_stock_import_defaults(
+        {
+            "includeHeaderRow": True,
+            "defaultCategory": "GEN",
+            "supplierCodes": {"syntech": {"supplierDisplay": "Syntech", "suppCode": "SYN01"}},
+        }
+    )
+    rows_hdr = list(
+        csv.reader(
+            io.StringIO(stock_import.export_stock_import_csv(items, defaults=with_hdr, xml_index={}).decode("cp1252"))
+        )
+    )
+    assert len(rows_hdr) == 4
+    assert tuple(rows_hdr[0]) == stock_import.STOCK_IMPORT_COLUMNS
+    header = rows_hdr[0]
+    for data_row in rows_hdr[1:]:
+        col = dict(zip(header, data_row))
+        assert col["SUPPCODE"] == ""
+    assert dict(zip(header, rows_hdr[1]))["CATEGORY"] == "GEN"
+
+    no_hdr = stock_import.validate_stock_import_defaults({"includeHeaderRow": False, "defaultCategory": "GEN"})
+    rows_no_hdr = list(
+        csv.reader(
+            io.StringIO(stock_import.export_stock_import_csv(items, defaults=no_hdr, xml_index={}).decode("cp1252"))
+        )
+    )
+    assert len(rows_no_hdr) == 3
+    assert [r[0] for r in rows_no_hdr] == ["NOSUP-1", "DASHSUP-2", "UNMAPPED-3"]
+
+    # Force fallback numeric suffix path inside _disambiguate_stockno
+    base = "SHARED-PREFIX-12345678901"
+    full = f"{base}-EXTRA"
+    primary = stock_import._disambiguate_stockno(full, base, set())
+    fallback = stock_import._disambiguate_stockno(full, base, {primary.lower()})
+    assert fallback != primary
+    assert len(fallback) <= 25
+    assert fallback.endswith("-1")

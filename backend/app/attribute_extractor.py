@@ -176,11 +176,10 @@ def extract_attribute_key(
     if has_type("hdd") or cat == "HDD":
         if (
             has_type("notebook")
-            or has_type("desktop")
             or cat in ("LAP", "DTP", "REF", "PBB", "SER")
             or _has_word(
                 raw_l,
-                r"caddy|carrier|hot-plug|sas|enclosures?|no\s+hdd|laptop|notebook|desktop|optiplex|latitude|thinkpad|thinkcentre|elitebook|probook|ideapad|vivobook|expertbook|expertcenter|pcbuilder|chassis|tower|sff",
+                r"caddy|carrier|hot-plug|sas|enclosures?|no\s+hdd|laptop|notebook|optiplex|latitude|thinkpad|thinkcentre|elitebook|probook|ideapad|vivobook|expertbook|expertcenter|pcbuilder|chassis|tower|sff",
             )
         ):
             return None
@@ -193,6 +192,14 @@ def extract_attribute_key(
             or "external" in sup_cat
             or _has_word(raw_l, r"passport|elements|canvio|one\s+touch|expansion|lacie")
         )
+        is_pc_desc = _has_word(
+            raw_l,
+            r"desktop\s+pc|mini\s*pc|all[-\s]in[-\s]one|aio\s+pc|\bi[3579]\b|ryzen|win\s*1[01]",
+        )
+        if (has_type("desktop") or _has_word(raw_l, r"desktop")) and (
+            is_pc_desc or (cat not in ("HDD", "EXT") and not is_ext)
+        ):
+            return None
         if is_ext:
             ext_ff = "3.5" if (_has_word(raw_l, "desktop|hub") or re.search(r'(?<![\d.])3\.5"', raw_l)) else "2.5"
             return ("hdd", f"external-{ext_ff}", caps[0])

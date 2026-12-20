@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from pypdf import PdfWriter
 
 from app.doc_parser import (
     _read_xlsx_stdlib,
@@ -14,6 +15,8 @@ from app.doc_parser import (
     parse_decimal,
     parse_document_lines,
 )
+from app.order_service import extract_po_number_from_pdf
+from app.security import DocumentSecurityError
 
 
 def test_parse_decimal_formats() -> None:
@@ -384,3 +387,126 @@ def test_apple_za_and_lowercase_tp_link_sku_variants_match() -> None:
     matched, unmatched = match_lines_to_ticket_items(extracted, ticket_items)
     assert unmatched == []
     assert {m["matchedItemId"] for m in matched} == {1, 2, 3, 4}
+
+
+def _build_text_pdf(lines: list[str]) -> bytes:
+    """Build a valid minimal PDF 1.4 with selectable Helvetica text."""
+    ops = []
+    for idx, line in enumerate(lines):
+        escaped = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        ops.append(f"BT /F1 10 Tf 40 {760 - idx * 14} Td ({escaped}) Tj ET")
+    stream = "\n".join(ops).encode("latin-1")
+    objs = [
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+        b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+        (
+            b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n"
+        ),
+        b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+        f"5 0 obj << /Length {len(stream)} >> stream\n".encode("ascii") + stream + b"\nendstream endobj\n",
+    ]
+    buf = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for obj in objs:
+        offsets.append(len(buf))
+        buf.extend(obj)
+    xref = len(buf)
+    buf.extend(f"xref\n0 {len(offsets)}\n".encode("ascii"))
+    buf.extend(b"0000000000 65535 f \n")
+    for off in offsets[1:]:
+        buf.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+    buf.extend(f"trailer << /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode("ascii"))
+    return bytes(buf)
+
+
+def test_corrupt_and_encrypted_pdf_return_unparseable() -> None:
+    corrupt = parse_document_lines(b"%PDF-1.4\ngarbage-not-a-real-pdf-trailer", "corrupt.pdf", "application/pdf")
+    assert corrupt["parseStatus"] == "unparseable"
+    assert corrupt["lines"] == []
+    assert corrupt["warnings"]
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    writer.encrypt("secret-pw")
+    enc_buf = io.BytesIO()
+    writer.write(enc_buf)
+    encrypted = parse_document_lines(enc_buf.getvalue(), "encrypted.pdf", "application/pdf")
+    assert encrypted["parseStatus"] == "unparseable"
+    assert encrypted["lines"] == []
+    assert encrypted["warnings"]
+
+
+def test_pdf_po_text_extraction_and_po_number() -> None:
+    pdf_bytes = _build_text_pdf(
+        [
+            "SYNTECH SALES ORDER",
+            "Order Number: SO-445566",
+            "Item Number   Description   Quantity   Unit Price   Total Excl",
+            "SKU-ALPHA   Widget Alpha 1TB   3   400.00   1200.00",
+            "Total Excluding Tax   1200.00",
+        ]
+    )
+    parsed = parse_document_lines(pdf_bytes, "syntech_po.pdf", "application/pdf")
+    assert parsed["parseStatus"] == "parsed"
+    assert parsed["documentRef"] == "SO-445566"
+    assert len(parsed["lines"]) == 1
+    assert parsed["lines"][0]["rawSku"] == "SKU-ALPHA"
+    assert parsed["lines"][0]["qty"] == 3
+    assert parsed["lines"][0]["unitPrice"] == 400.0
+    assert extract_po_number_from_pdf(pdf_bytes, "syntech_po.pdf") == "SO-445566"
+
+
+def test_stdlib_xlsx_shared_strings_and_security_rejections() -> None:
+    shared_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        "<si><t>SKU</t></si><si><t>Description</t></si><si><t>Qty</t></si>"
+        "<si><t>Unit Price</t></si><si><t>SS-100</t></si><si><t>Shared String SSD</t></si>"
+        "</sst>"
+    )
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+        '<row r="1">'
+        '<c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c>'
+        '<c r="C1" t="s"><v>2</v></c><c r="D1" t="s"><v>3</v></c>'
+        "</row>"
+        '<row r="2">'
+        '<c r="A2" t="s"><v>4</v></c><c r="B2" t="s"><v>5</v></c>'
+        '<c r="C2"><v>5</v></c><c r="D2"><v>249.50</v></c>'
+        "</row>"
+        "</sheetData></worksheet>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("xl/sharedStrings.xml", shared_xml)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+
+    parsed = parse_document_lines(buf.getvalue(), "shared.xlsx")
+    assert parsed["parseStatus"] == "parsed"
+    assert parsed["lines"][0]["rawSku"] == "SS-100"
+    assert parsed["lines"][0]["description"] == "Shared String SSD"
+    assert parsed["lines"][0]["qty"] == 5
+    assert parsed["lines"][0]["unitPrice"] == 249.5
+
+    # Corrupt zip raises DocumentSecurityError
+    with pytest.raises(DocumentSecurityError):
+        _read_xlsx_stdlib(b"not-a-zip-archive")
+
+    # Non-XLSX zip lacking xl/ directory raises DocumentSecurityError
+    non_xlsx = io.BytesIO()
+    with zipfile.ZipFile(non_xlsx, "w") as zf:
+        zf.writestr("hello.txt", "world")
+    with pytest.raises(DocumentSecurityError):
+        _read_xlsx_stdlib(non_xlsx.getvalue())
+
+    # XXE / DOCTYPE inside worksheet XML is rejected by defusedxml
+    xxe_buf = io.BytesIO()
+    with zipfile.ZipFile(xxe_buf, "w") as zf:
+        zf.writestr(
+            "xl/worksheets/sheet1.xml",
+            '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe "bad">]><worksheet><sheetData/></worksheet>',
+        )
+    with pytest.raises(DocumentSecurityError):
+        _read_xlsx_stdlib(xxe_buf.getvalue())
