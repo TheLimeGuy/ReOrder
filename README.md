@@ -1,11 +1,107 @@
 # ReOrder
-A tool that uses the history of sold items to calculate how many items should be ordered to meet demand, group catalog variants, and match against supplier XML feeds and CSV stocklists for stock availability and cross-brand alternatives.
 
-> **Supplier Feed File Policy:** All `.xml` and `.csv` files are gitignored by default except test fixtures inside `backend/tests/`.
+[![CI](https://github.com/TheLimeGuy/ReOrder/actions/workflows/ci.yml/badge.svg)](https://github.com/TheLimeGuy/ReOrder/actions/workflows/ci.yml)
+[![Security](https://github.com/TheLimeGuy/ReOrder/actions/workflows/security.yml/badge.svg)](https://github.com/TheLimeGuy/ReOrder/actions/workflows/security.yml)
+[![Docker](https://github.com/TheLimeGuy/ReOrder/actions/workflows/docker.yml/badge.svg)](https://github.com/TheLimeGuy/ReOrder/actions/workflows/docker.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![React 18 + TypeScript](https://img.shields.io/badge/React_18-TypeScript-3178C6?logo=react&logoColor=white)
+![Flowbite React](https://img.shields.io/badge/UI-Flowbite_React-1C64F2)
+
+A self-hosted purchasing and stock-replenishment workspace that turns historical sales exports into outlier-adjusted reorder recommendations, groups equivalent catalog variants, matches supplier XML feeds and CSV stocklists for stock availability and cheaper cross-brand alternatives, coordinates a shared team cart, exports PO and Fincon Stock Import CSVs, and tracks orders from `PO -> Quote -> SO -> GRV`.
+
+### Core Release Goals
+- **Zero-prerequisite deployment paths:** Hardened Docker Compose stacks (PostgreSQL or lightweight SQLite) with prebuilt GHCR images, standalone single-process release archives (`SERVE_FRONTEND=true`, no Docker/Vite), and a planned zero-prerequisite Windows installer (`#102`, via GitHub Releases).
+- **Standardized, lightweight engineering:** Frontend UI built strictly with official **Flowbite React** components and centralized [`amoledTheme.ts`](frontend/src/theme/amoledTheme.ts); backend built **Python stdlib-first** with just **8 core runtime packages**.
+- **CI-enforced quality & safety:** Automated linting, formatting, typechecking, unit tests, Playwright E2E, dependency allowlist (`test_dependency_policy.py`), doc/env-var parity (`test_docs_parity.py`), security scanning (`pip-audit`, `npm audit`, `bandit`, `gitleaks`), and **Prerequisite Merge Gates** (`check_prerequisites.py`).
+
+> **Supplier Feed File Policy:** All `.xml` and `.csv` files are gitignored by default except test fixtures under `backend/tests/` and the anonymized sample datasets under `examples/`.
 
 ---
 
-## Running Locally
+## Screenshots
+
+All screenshots below were captured from sanitized, synthetic data in both **AMOLED Dark** and **Light** modes:
+
+| View | AMOLED Dark | Light |
+| --- | --- | --- |
+| **Login** | ![Login AMOLED Dark](docs/screenshots/login-dark-desktop.png) | ![Login Light](docs/screenshots/login-light-desktop.png) |
+| **Reorder Table** | ![Reorder Table AMOLED Dark](docs/screenshots/reorder-table-dark-desktop.png) | ![Reorder Table Light](docs/screenshots/reorder-table-light-desktop.png) |
+| **Reorder Card Deck** | ![Reorder Card Deck AMOLED Dark](docs/screenshots/reorder-cards-dark-desktop.png) | ![Reorder Card Deck Light](docs/screenshots/reorder-cards-light-desktop.png) |
+| **Mobile Vertical Feed** | ![Mobile Feed AMOLED Dark](docs/screenshots/reorder-mobile-dark.png) | ![Mobile Feed Light](docs/screenshots/reorder-mobile-light.png) |
+| **Shared Cart & Checkout** | ![Checkout AMOLED Dark](docs/screenshots/checkout-dark-desktop.png) | ![Checkout Light](docs/screenshots/checkout-light-desktop.png) |
+| **Orders List** | ![Orders AMOLED Dark](docs/screenshots/orders-dark-desktop.png) | ![Orders Light](docs/screenshots/orders-light-desktop.png) |
+| **Order Detail & Reconciliation** | ![Order Detail AMOLED Dark](docs/screenshots/order-detail-dark-desktop.png) | ![Order Detail Light](docs/screenshots/order-detail-light-desktop.png) |
+
+---
+
+## Try It Out-of-the-Box (Synthetic Sample Data)
+
+New to ReOrder and don't have a `STOCKLEVELINFO.TXT` export yet? Use the 100% synthetic datasets in `examples/`:
+- [`examples/STOCKLEVELINFO.sample.txt`](examples/STOCKLEVELINFO.sample.txt) — 11 catalog items covering outlier spikes, variant grouping, stocked vs. needs-order items, and OOS supplier fallback.
+- [`examples/supplier-feed.sample.xml`](examples/supplier-feed.sample.xml) — Generic XML feed with exact, OOS (`0`), fuzzy, alternative, and new-product items.
+- [`examples/distributor-stocklist.sample.csv`](examples/distributor-stocklist.sample.csv) — CSV stocklist exercising adaptive column inference, cheaper cross-brand alternatives, and a new monitor SKU.
+
+Follow the step-by-step walkthrough in **[docs/USAGE.md](docs/USAGE.md)** to sign in, upload the sample files, explore variant overrides, build a shared cart, export CSVs, and reconcile an order ticket.
+
+---
+
+## Architecture & Engineering Standards
+
+```mermaid
+flowchart LR
+    Browser["Browser / Mobile (React 18 + Flowbite React)"]
+    Proxy["Reverse Proxy / Nginx (TLS in prod, SSE unbuffered)"]
+    API["FastAPI + Uvicorn (protected_router + public_router #84)"]
+    DB["SQLAlchemy (SQLite WAL or PostgreSQL 16)"]
+    Data["backend/data/ (feeds, active_stock.bin, documents, state)"]
+    Remote["Remote Supplier Feeds (SSRF-guarded httpx)"]
+
+    Browser -->|"HTTPS / HTTP + Cookies + SSE"| Proxy
+    Proxy -->|"/api/* & /api/events"| API
+    API --> DB
+    API --> Data
+    API -->|"defusedxml / adaptive CSV"| Remote
+```
+
+- **Backend (Python 3.12, stdlib-first):** Only 8 core runtime dependencies in [`backend/requirements.txt`](backend/requirements.txt) (`fastapi`, `uvicorn[standard]`, `python-multipart`, `sqlalchemy`, `defusedxml`, `rapidfuzz`, `pypdf`, `httpx`), with optional PostgreSQL driver isolated in [`backend/requirements-postgres.txt`](backend/requirements-postgres.txt) and dev tools in [`backend/requirements-dev.txt`](backend/requirements-dev.txt). Enforced by [`backend/tests/test_dependency_policy.py`](backend/tests/test_dependency_policy.py) (blocks `pandas`, `numpy`, `openpyxl`, `polars`, `requests`, `bcrypt`, etc.).
+- **Frontend (React 18, TypeScript, Vite, Tailwind):** Strictly follows official **Flowbite React** docs with centralized light/dark/AMOLED theme overrides in [`frontend/src/theme/amoledTheme.ts`](frontend/src/theme/amoledTheme.ts). Competing UI kits and raw HTML form/table elements are blocked in CI via [`frontend/eslint.config.js`](frontend/eslint.config.js) (`--max-warnings 0`).
+- **CI/CD & Security Pipelines:**
+  - [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — Ruff lint/format, minimal-dep `pytest` (including dependency policy and doc/env-var parity), ESLint, Prettier, TypeScript typecheck, Vitest, Vite build, Playwright E2E against `SERVE_FRONTEND=true`, and **Prerequisite Merge Gate**.
+  - [`.github/workflows/security.yml`](.github/workflows/security.yml) — `pip-audit`, `npm audit --omit=dev --audit-level=high`, `bandit -r backend/app -ll`, and `gitleaks` on PRs, pushes, and weekly schedule.
+  - [`.github/workflows/docker.yml`](.github/workflows/docker.yml) — Multi-arch (`linux/amd64`, `linux/arm64`) non-root container builds published to GHCR on `main`.
+  - [`.github/workflows/release.yml`](.github/workflows/release.yml) — Tagged (`v*.*.*`) releases producing GHCR images, standalone `.tar.gz`/`.zip` archives, and `SHA256SUMS.txt`.
+- **Interactive OpenAPI Docs:** When the backend is running, inspect and test endpoints at `http://127.0.0.1:8000/docs` (Swagger UI), `/redoc`, or `/openapi.json`.
+
+---
+
+## Features Overview
+
+- **Reorder Calculation (`backend/app/reorder.py`):** Outlier-adjusted monthly sales average (`1.5× IQR`) so one-off spikes or stockouts do not skew demand; flags items where `inStock < averageSales * cover_months`.
+- **Catalog Variant Grouping & Overrides:** Two-tier structured hardware attribute extraction (`attribute_extractor.py`) + dictionary-normalized union-find fuzzy matching (`description_matcher.py`, `dictionary.json`), with UI-driven `Not the same` overrides persisted to `backend/data/dictionary_overrides.json`.
+- **Unified Supplier Feed Matching (XML & CSV):** Streams supplier XML feeds safely via `defusedxml` (`xml_feeds.py`) and infers arbitrary distributor CSV/TSV layouts (`csv_feeds.py`). Supports `exact`, `fuzzy`, and price-sorted cross-brand `alternative` matches with strict safety guards (no conflicting capacities, connector directions, resolutions, or consumables).
+- **Table, Card Deck & Mobile Vertical Feed + AMOLED Dark Mode:** Desktop **Table** and **Card Deck** views plus an automatic **Mobile Vertical Feed**, with true-black `#000000` AMOLED styling via `amoledTheme.ts`.
+- **Real-Time Multi-Device Sync (SSE):** Shared active stock, supplier feeds, dataset epoch resets, cart changes, and device positions broadcast over `/api/events` Server-Sent Events.
+- **Shared Cart & Supplier Checkout (`/checkout`):** Database-backed team cart grouped by supplier with double-order checks, undo toast, adding new supplier products not yet in the catalog, and one-click checkout into persistent Order Tickets.
+- **Order Ticket Lifecycle (`PO -> Quote -> SO -> GRV`) & Reconciliation (`/orders`):** Attach `.pdf`, `.csv`, `.xlsx`, and image documents; extract PO numbers automatically from PDFs; preview parsed line items; detect quantity/price discrepancies (tolerance configurable via `PRICE_VARIANCE_TOLERANCE`); acknowledge, escalate, re-scan, or resolve mismatches.
+- **Fincon 54-Column Stock Import CSV & Defaults (`backend/app/stock_import.py`):** Generate PO CSVs and Fincon-ready 54-column Stock Import CSVs (bulk or per supplier) with configurable accounting/tax/markup defaults and formula-injection neutralization.
+- **Mandatory Authentication & Public Route Seam (`#84`):** All main `/api/*` endpoints sit behind `protected_router` with `require_auth` (`HttpOnly`, `SameSite=Lax` cookie + stdlib `hashlib.scrypt` password hashing + login rate limiting) and `require_csrf` (`X-Requested-With` header + Origin validation). Only `/api/health`, `/api/auth/login`, CSRF-protected `/api/auth/logout`, and the explicit `#84` unauthenticated seam (`/api/public/status` under `public_router`) sit outside `protected_router`. See [SECURITY.md](SECURITY.md) for deployment hardening guidance.
+
+---
+
+## Deployment & Distribution Paths
+
+| Mode | Best For | Prerequisites | Data Location |
+| --- | --- | --- | --- |
+| **Docker Compose (PostgreSQL)** | Multi-user office / LAN production | Docker Engine + Compose | `postgres_data` + `backend_data` (`/app/backend/data`) |
+| **Docker Compose (SQLite)** | Lightweight single-host LAN | Docker Engine + Compose | `backend_data` (`/app/backend/data`) |
+| **Standalone Archive (`SERVE_FRONTEND=true`)** | Single-process install (no Docker/Vite) | Python 3.12+ | `backend/data/` |
+| **Windows Installer (`#102`, planned)** | Zero-prerequisite desktop installs via GitHub Releases | None | OS user-data directory (keeps app assets read-only) |
+| **Local Dev (Uvicorn + Vite)** | Active development & debugging | Python 3.12+ & Node 20+ | `backend/data/` |
+
+---
+
+## Running Locally (Developer Quick-Start)
 
 ### First-time setup
 
@@ -13,7 +109,8 @@ A tool that uses the history of sold items to calculate how many items should be
    ```bash
    cd backend
    python3 -m venv .venv
-   .venv/bin/pip install -r requirements.txt
+   .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+   .venv/bin/python -m app.manage_users create devadmin --admin
    ```
 2. **Frontend:**
    ```bash
@@ -26,7 +123,7 @@ A tool that uses the history of sold items to calculate how many items should be
      - `backend/data/feeds/`: local and UI-uploaded/fetched supplier feeds (`*.xml`, `*.csv`, `*.tsv`) scanned automatically (`FEEDS_DIR`).
      - `backend/data/active_stock.bin` & `backend/data/device_state.json`: UI-uploaded stock file bytes and persisted `activeStockName` / device positions / `datasetEpoch`.
      - `backend/data/documents/`, `backend/data/dictionary_overrides.json`, `backend/data/stock_import_defaults.json`: uploaded order documents, manual grouping overrides, and Fincon stock-import defaults.
-   - Place `STOCKLEVELINFO.TXT` in the repository root (default fallback) and supplier feeds in `backend/data/feeds/`, or upload both through the UI.
+   - Place `STOCKLEVELINFO.TXT` in the repository root (default fallback) and supplier feeds in `backend/data/feeds/`, or upload both through the UI. To test quickly, upload the synthetic files from `examples/`.
 
 > **Upgrading from Older Checkouts (Feed Migration):** Local `*.xml` and `*.csv` files in the repository root are **no longer scanned** and are ignored. Move or copy existing supplier feeds into `backend/data/feeds/` while keeping `STOCKLEVELINFO.TXT` in the repository root:
 > ```bash
@@ -42,7 +139,7 @@ A tool that uses the history of sold items to calculate how many items should be
 >    ```
 > 3. Restart the backend so `GET /api/default` falls back to `STOCKLEVELINFO.TXT` in the repository root (or upload a new stock file via the UI at any time to replace `active_stock.bin`).
 
-> **Data Directory Across Deployment Modes (#93, #102):** Local source checkouts and standalone `SERVE_FRONTEND=true` archives use `backend/data/`, Docker Compose persists that same directory in the `backend_data` volume (`/app/backend/data`), and the planned public-release documentation overhaul (#93) and zero-prerequisite desktop installer (#102) follow this same self-contained data-directory model (relocating writable state to an OS user-data directory for packaged desktop builds while keeping read-only app assets separate).
+> **Data Directory Across Deployment Modes (#93, #102):** Local source checkouts and standalone `SERVE_FRONTEND=true` archives use `backend/data/`, Docker Compose persists that same directory in the `backend_data` volume (`/app/backend/data`), and the planned zero-prerequisite desktop installer (#102) follows this same self-contained data-directory model (relocating writable state to an OS user-data directory for packaged desktop builds while keeping read-only app assets separate).
 
 ### Starting the app
 
@@ -64,19 +161,23 @@ Vite proxies `/api` requests to `http://127.0.0.1:8000`, so the backend and fron
     npm run dev
     ```
 
-Open `http://localhost:5173/` in your browser (the backend API runs at `http://127.0.0.1:8000`). Vite binds to `localhost` (which may resolve to IPv6 `::1`) by default; pass `npm run dev -- --host 127.0.0.1` if you specifically need IPv4 `http://127.0.0.1:5173/`. `--timeout-graceful-shutdown 1` prevents Uvicorn `--reload` from hanging on open `/api/events` SSE connections.
+Open `http://localhost:5173/` in your browser (API at `http://127.0.0.1:8000`, interactive OpenAPI docs at `http://127.0.0.1:8000/docs`). Vite binds to `localhost` (which may resolve to IPv6 `::1`) by default; pass `npm run dev -- --host 127.0.0.1` if you specifically need IPv4 `http://127.0.0.1:5173/`. `--timeout-graceful-shutdown 1` prevents Uvicorn `--reload` from hanging on open `/api/events` SSE connections.
 
-- **Tests & Build:**
+- **Verification Commands (mirroring CI):**
   ```bash
-  cd backend && .venv/bin/pytest -v
-  cd frontend && npm test
-  cd frontend && npm run build
+  backend/.venv/bin/ruff check backend/
+  backend/.venv/bin/ruff format --check backend/
+  backend/.venv/bin/pytest -v
+  cd frontend && npm run lint && npm run format:check && npm run typecheck && npm test && npm run build
   ```
-- **Stopping local servers:** Press `Ctrl+C` in the running terminal(s). Passing `--timeout-graceful-shutdown 1` ensures Uvicorn exits promptly even when browser tabs hold open `/api/events` SSE connections.
+  For Playwright E2E tests (`SERVE_FRONTEND=true`), see [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Stopping local servers:** Press `Ctrl+C` in the running terminal(s).
 
 ### Exposing on LAN
 
-To allow other devices on your local network to access the app, pass `--host` to Vite so it binds to all network interfaces and prints a `Network: http://<LAN-IP>:5173/` URL:
+> **Security Warning:** Do **not** expose `npm run dev -- --host` (the Vite development server) or unencrypted HTTP on untrusted networks or the public internet. Use Docker Compose or standalone `SERVE_FRONTEND=true` behind a TLS-terminating reverse proxy with `COOKIE_SECURE=true` outside a trusted private LAN. See [SECURITY.md](SECURITY.md).
+
+On a trusted private development LAN only, passing `--host` to Vite binds it to all network interfaces and prints a `Network: http://<LAN-IP>:5173/` URL:
 
 - **Single command:**
   ```bash
@@ -96,7 +197,7 @@ The backend can remain bound to `127.0.0.1:8000` because Vite proxies `/api` req
 
 ## Running with Docker Compose (Recommended for Production / LAN)
 
-ReOrder ships with hardened, non-root multi-stage images for the FastAPI backend (`backend/Dockerfile`) and Nginx SPA frontend (`frontend/Dockerfile`), backed by PostgreSQL 16 (`docker-compose.yml`).
+ReOrder ships with hardened, non-root multi-stage images for the FastAPI backend ([`backend/Dockerfile`](backend/Dockerfile)) and Nginx SPA frontend ([`frontend/Dockerfile`](frontend/Dockerfile)), backed by PostgreSQL 16 ([`docker-compose.yml`](docker-compose.yml)).
 
 ### Quick Start (PostgreSQL)
 
@@ -104,7 +205,7 @@ ReOrder ships with hardened, non-root multi-stage images for the FastAPI backend
    ```bash
    cp .env.example .env
    ```
-   Update `POSTGRES_PASSWORD`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `CORS_ORIGINS` (add `http://<LAN-IP>:8080` if accessing from other LAN devices, plus `COOKIE_SECURE=true` if serving behind HTTPS). No default admin account is created if `ADMIN_USERNAME` and `ADMIN_PASSWORD` are left blank; create users later with `docker compose exec backend python -m app.manage_users create <username>`. Set `FRONTEND_PORT` to change the exposed host port (defaults to `8080`). `TRUST_PROXY_HEADERS` defaults to `false` for direct/standalone runs and is enabled by default in `docker-compose.yml` because the bundled Nginx service proxies requests to `backend:8000` (customize trusted proxy CIDRs via `TRUSTED_PROXIES`).
+   Update `POSTGRES_PASSWORD`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `CORS_ORIGINS` (add `http://<LAN-IP>:8080` if accessing from other LAN devices, plus `COOKIE_SECURE=true` if serving behind HTTPS). No default admin account is created if `ADMIN_USERNAME` and `ADMIN_PASSWORD` are left blank; create users later with `docker compose exec backend python -m app.manage_users create <username> --admin`. Set `FRONTEND_PORT` to change the exposed host port (defaults to `8080`). `TRUST_PROXY_HEADERS` defaults to `false` for direct/standalone runs and is enabled by default in `docker-compose.yml` because the bundled Nginx service proxies requests to `backend:8000` (customize trusted proxy CIDRs via `TRUSTED_PROXIES`).
 
 2. Build and start all services:
    ```bash
@@ -130,7 +231,7 @@ docker compose -f docker-compose.yml -f docker-compose.sqlite.yml up -d --build
 Because `.dockerignore` excludes `STOCKLEVELINFO.TXT`, `*.xml`, `*.csv`, and `backend/data/`, a fresh Docker Compose stack starts with no stock file (`GET /api/default` returns HTTP 404) and no supplier feeds. Populate the `backend_data` volume (`/app/backend/data`) using either approach:
 
 - **Option 1 — Upload via the UI (recommended):**
-  Open `http://localhost:8080/` (or `http://<LAN-IP>:8080/`) and upload `STOCKLEVELINFO.TXT` (persisted to `/app/backend/data/active_stock.bin` and `/app/backend/data/device_state.json`) and your `*.xml` / `*.csv` / `*.tsv` supplier feeds (persisted to `/app/backend/data/feeds/`).
+  Open `http://localhost:8080/` (or `http://<LAN-IP>:8080/`) and upload `STOCKLEVELINFO.TXT` (or `examples/STOCKLEVELINFO.sample.txt`, persisted to `/app/backend/data/active_stock.bin` and `/app/backend/data/device_state.json`) and your `*.xml` / `*.csv` / `*.tsv` supplier feeds (persisted to `/app/backend/data/feeds/`).
 
 - **Option 2 — Seed existing local files into `backend_data` via CLI (`docker compose cp`):**
   - **Supplier feeds (`*.xml`, `*.csv`, `*.tsv`):** Copy feeds from `backend/data/feeds/` into `/app/backend/data/feeds/` inside the running `backend` container (automatically detected on the next request; `chown` ensures readability by the non-root `appuser`):
@@ -178,7 +279,7 @@ Because `.dockerignore` excludes `STOCKLEVELINFO.TXT`, `*.xml`, `*.csv`, and `ba
 
 All persistent runtime state is stored in two named Docker volumes:
 - `postgres_data` (`/var/lib/postgresql/data`): PostgreSQL database.
-- `backend_data` (`/app/backend/data`): uploaded `documents/`, `feeds/`, `dictionary_overrides.json` (if present), `device_state.json`, uploaded `STOCKLEVELINFO.TXT` (`active_stock.bin`), and `reorder.db` (in SQLite mode).
+- `backend_data` (`/app/backend/data`): uploaded `documents/`, `feeds/`, `dictionary_overrides.json` (if present), `stock_import_defaults.json`, `device_state.json`, uploaded `STOCKLEVELINFO.TXT` (`active_stock.bin`), and `reorder.db` (in SQLite mode).
 
 - **Backup PostgreSQL:**
   ```bash
@@ -199,9 +300,9 @@ All persistent runtime state is stored in two named Docker volumes:
 
 ---
 
-## Releases & Standalone Packaging
+## Releases, Standalone Archives & Upcoming Installer
 
-Prebuilt release archives (`reorder-vX.Y.Z.tar.gz` / `.zip`), checksums (`SHA256SUMS.txt`), and multi-arch container images (`ghcr.io/thelimeguy/reorder-backend`, `ghcr.io/thelimeguy/reorder-frontend`) are published on version tags (`v*.*.*`), with `main` images updated automatically on merge.
+Prebuilt release archives (`reorder-vX.Y.Z.tar.gz` / `.zip`), checksums (`SHA256SUMS.txt`), and multi-arch container images (`ghcr.io/thelimeguy/reorder-backend`, `ghcr.io/thelimeguy/reorder-frontend`) are published on version tags (`v*.*.*`), with `main` images updated automatically on merge. A zero-prerequisite Windows desktop installer (`#102`) will also be published under [GitHub Releases](https://github.com/TheLimeGuy/ReOrder/releases) following the same self-contained data-directory model (relocating writable runtime state to an OS user-data directory while keeping read-only application assets separate).
 
 ### Running a Standalone Release Archive (No Docker / No Vite)
 
@@ -216,13 +317,14 @@ Prebuilt release archives (`reorder-vX.Y.Z.tar.gz` / `.zip`), checksums (`SHA256
    python3 -m venv backend/.venv
    backend/.venv/bin/pip install -r backend/requirements.txt
    ```
-3. Start the combined backend + prebuilt frontend server on a single port:
+3. Bootstrap an admin user and start the combined backend + prebuilt frontend server on a single port:
    ```bash
    cd backend
-   SERVE_FRONTEND=true .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+   .venv/bin/python -m app.manage_users create admin --admin
+   SERVE_FRONTEND=true .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
    ```
-   Open `http://127.0.0.1:8000/` (or `http://<LAN-IP>:8000/` from another device on the LAN). FastAPI serves `/api/*` first and falls back to `frontend/dist/index.html` for client routes. Set `FRONTEND_DIST_DIR` if `frontend/dist` is located elsewhere, and stop the server with `Ctrl+C` (or `SIGTERM`).
-4. Data paths match local source runs: place supplier feeds in `backend/data/feeds/` and `STOCKLEVELINFO.TXT` in the extracted archive root (or upload both via the UI into `backend/data/active_stock.bin` and `backend/data/feeds/`). For upcoming packaged desktop installer data-directory alignment and expanded docs, see #93 and #102.
+   (Use `--host 0.0.0.0` behind a TLS reverse proxy or on a trusted private LAN.) Open `http://127.0.0.1:8000/`. FastAPI serves `/api/*` first and falls back to `frontend/dist/index.html` for client routes. Set `FRONTEND_DIST_DIR` if `frontend/dist` is located elsewhere, and stop the server with `Ctrl+C` (or `SIGTERM`).
+4. Data paths match local source runs: place supplier feeds in `backend/data/feeds/` and `STOCKLEVELINFO.TXT` in the extracted archive root (or upload both via the UI into `backend/data/active_stock.bin` and `backend/data/feeds/`).
 
 ### Updating Container Deployments
 
@@ -230,6 +332,32 @@ Prebuilt release archives (`reorder-vX.Y.Z.tar.gz` / `.zip`), checksums (`SHA256
 ```bash
 docker compose pull && docker compose up -d
 ```
+
+---
+
+## Environment Variables Reference
+
+Copy [`.env.example`](.env.example) to `.env` for Docker Compose, or export variables directly in your shell for local/standalone runs.
+
+| Variable | Scope | Default | Description |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | Backend | `sqlite:///backend/data/reorder.db` | SQLAlchemy database URL (`postgresql+psycopg://...` in `docker-compose.yml`, `sqlite:////app/backend/data/reorder.db` in `docker-compose.sqlite.yml`). |
+| `ADMIN_USERNAME` | Backend | *(blank)* | Optional bootstrap admin username created on startup when paired with `ADMIN_PASSWORD`. |
+| `ADMIN_PASSWORD` | Backend | *(blank)* | Optional bootstrap admin password created on startup when paired with `ADMIN_USERNAME`. |
+| `COOKIE_SECURE` | Backend | `false` | Marks `reorder_session` cookie `Secure`. Set `true` behind HTTPS/TLS. |
+| `CORS_ORIGINS` | Backend | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080` | Comma-separated allowed browser origins (no wildcards with credentials). |
+| `SESSION_TTL_HOURS` | Backend | `24` | Session cookie lifetime in hours (clamped to `1..8760`). |
+| `TRUST_PROXY_HEADERS` | Backend | `false` *(standalone)* / `true` *(Compose)* | Honors `X-Forwarded-For` from trusted peers for real client IP rate limiting. |
+| `TRUSTED_PROXIES` | Backend | `127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | Comma-separated IP/CIDR list allowed to supply proxy forwarding headers. |
+| `LOGIN_RATE_LIMIT_MAX_ATTEMPTS` | Backend | `5` | Maximum failed login attempts allowed per IP/account within the sliding window. |
+| `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | Backend | `300` | Sliding window duration (seconds) for login brute-force protection. |
+| `PRICE_VARIANCE_TOLERANCE` | Backend | `0.01` | Allowed unit-price delta before order document reconciliation flags a price discrepancy. |
+| `SERVE_FRONTEND` | Backend | `false` | When `true`, FastAPI serves prebuilt `frontend/dist` assets and SPA fallback on one port. |
+| `FRONTEND_DIST_DIR` | Backend | `<repo>/frontend/dist` | Custom directory path for built frontend assets when `SERVE_FRONTEND=true`. |
+| `POSTGRES_DB` | Compose | `reorder` | PostgreSQL database name created by `db` service. |
+| `POSTGRES_USER` | Compose | `reorder` | PostgreSQL username used by `db` and `backend`. |
+| `POSTGRES_PASSWORD` | Compose | `reorder` *(override in `.env`)* | PostgreSQL password—always replace the example value in `.env`. |
+| `FRONTEND_PORT` | Compose | `8080` | Host port mapped to Nginx container port `8080`. |
 
 ---
 
@@ -255,7 +383,7 @@ For well-defined hardware categories, items are normalized into canonical attrib
 For items without structured attribute keys (and as pre-processing for all items), `assign_similarity_groups` normalizes descriptions using `phraseReplacements`, `typos`, `synonyms`, `ignoredForGrouping`, and `brandTokens` from `dictionary.json`, and allows cross-brand alternative grouping across compatible items.
 - **Category fallback (`categoryTypes` & `supplierCategoryTypes`):** Infers canonical types from `STOCKLEVELINFO.TXT` `CAT` codes (e.g. `FD` → `flashdrive`, `SSD`, `HDD`, `MON`, `NCS`) and parsed supplier XML categories when descriptions omit explicit type keywords.
 - **Referenced `itemNo` in description:** If item A's `itemNo` (≥4 chars with a digit) appears in item B's description and their product types are compatible, they group together.
-- **Manual overrides:** `alwaysGroup` and `neverGroup` pairs in `dictionary.json` (updated via the **Not the same** button in the UI).
+- **Manual overrides:** `alwaysGroup` and `neverGroup` pairs in `backend/data/dictionary_overrides.json` (updated via the **Not the same** button in the UI).
 
 ### What Never Gets Grouped
 - **Different sizes, capacities, lengths, or wattages (`sizePattern`):** e.g. `8GB` vs `16GB`, `1M` vs `2M`, `65W` vs `90W`.
@@ -267,10 +395,9 @@ For items without structured attribute keys (and as pre-processing for all items
 
 ---
 
-## Supplier Feed Matching (XML & CSV) & Alternatives (`backend/app/xml_feeds.py`, `backend/app/csv_feeds.py`, `backend/app/description_matcher.py`, `frontend/src/components/StockTable.tsx`)
+## Supplier Feed Matching (XML & CSV) & Alternatives
 
-- **Supported Formats:** Both supplier `.xml` feeds and distributor `.csv` stocklists (with adaptive header/content column inference for arbitrary CSV layouts) are normalized into a unified supplier item schema.
-
+- **Supported Formats:** Both supplier `.xml` feeds ([`backend/app/xml_feeds.py`](backend/app/xml_feeds.py)) and distributor `.csv` / `.tsv` stocklists ([`backend/app/csv_feeds.py`](backend/app/csv_feeds.py), with adaptive header/content column inference for arbitrary CSV layouts) are normalized into a unified supplier item schema.
 - **Match Types:**
   - `exact`: Matches supplier `sku` or `vendorCode`.
   - `fuzzy`: High-confidence description match or catalog `itemNo` found in supplier description.
@@ -280,7 +407,18 @@ For items without structured attribute keys (and as pre-processing for all items
   - Enforces cable/adapter connector-set and conversion-direction parity (e.g., `HDMI` never matches `DisplayPort to HDMI`; `HDMI to VGA` never matches `VGA to HDMI`; `"with ethernet"` on HDMI cables is normalized to `hec` so it isn't treated as an RJ45 port).
   - Enforces display resolution parity when specified (`fhd` vs `qhd` vs `4k`), internal vs external USB drive separation, and same-brand matching for brand-specific laptop barrel adapters.
 - **UI & CSV Behavior:**
-  - No pill is shown when a supplier is in stock; `Out of stock at supplier` appears only when the item's primary/listed supplier has `0` stock, and `Alternatives available (N)` combines all available alternatives sorted lowest-to-highest price.
+  - No pill is shown when a supplier is in stock; `Out of stock at supplier` appears only when the item's primary/listed supplier has `0` stock, and `Supplier alternatives (N)` combines all available alternatives sorted lowest-to-highest price.
   - Each pill expands only its own matching items.
   - When out of stock at the supplier, the main row's `Recommended Qty` box is replaced with `No stock`, the row is outlined in amber, and the lowest-priced in-stock alternative automatically receives the recommended quantity.
   - Only in-stock alternatives allow setting a recommended quantity; any positive alternative quantities are included in the CSV export while out-of-stock main items are exported with `0`.
+
+---
+
+## Community, Documentation & License
+
+- [Usage Guide](docs/USAGE.md) — Step-by-step walkthrough with synthetic sample data
+- [Contributing Guide](CONTRIBUTING.md) — Standards, Prerequisite Merge Gate, and full test commands
+- [Security Policy](SECURITY.md) — Private vulnerability reporting, threat model, and CI security gates
+- [Code of Conduct](CODE_OF_CONDUCT.md) — Contributor Covenant v2.1
+- [Changelog](CHANGELOG.md) — Notable changes per release
+- [MIT License](LICENSE) — Copyright (c) 2026 William Wayne Horne

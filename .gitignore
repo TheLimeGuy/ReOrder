@@ -34,8 +34,10 @@ Products
 STOCKLEVELINFO.TXT
 *.xml
 !backend/tests/**/*.xml
+!examples/**/*.xml
 *.csv
 !backend/tests/**/*.csv
+!examples/**/*.csv
 
 # python
 .venv/

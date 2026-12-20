@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<catalog>
+  <product>
+    <sku>SMP-SSD1TB-A</sku>
+    <name>Crucial 1TB M.2 2280 NVMe SSD</name>
+    <brand>Crucial</brand>
+    <price>1050.00</price>
+    <qty>0</qty>
+    <category>SSD</category>
+    <warranty>36</warranty>
+  </product>
+  <product>
+    <sku>SMP-SSD1TB-ALT</sku>
+    <name>ADATA 1TB M.2 2280 NVMe SSD</name>
+    <brand>ADATA</brand>
+    <price>1015.00</price>
+    <qty>9</qty>
+    <category>SSD</category>
+    <warranty>36</warranty>
+  </product>
+  <product>
+    <sku>SMP-FD64-BK</sku>
+    <name>Kingston 64GB USB Flash Drive</name>
+    <brand>Kingston</brand>
+    <price>84.00</price>
+    <qty>40</qty>
+    <category>Flash Drive</category>
+    <warranty>60</warranty>
+  </product>
+  <product>
+    <sku>SMP-MOU-WL1</sku>
+    <name>Logitech Wireless Mouse Black</name>
+    <brand>Logitech</brand>
+    <price>195.00</price>
+    <qty>18</qty>
+    <category>Mouse</category>
+    <warranty>12</warranty>
+  </product>
+  <product>
+    <sku>SMP-SW8G-2026</sku>
+    <name>TP-Link 8-Port Gigabit Unmanaged Switch Desktop</name>
+    <brand>TP-Link</brand>
+    <price>315.00</price>
+    <qty>12</qty>
+    <category>Networking</category>
+    <warranty>24</warranty>
+  </product>
+  <product>
+    <sku>SMP-HDMI2M</sku>
+    <name>UGreen HDMI 2m 4K Cable Black</name>
+    <brand>UGreen</brand>
+    <price>72.00</price>
+    <qty>25</qty>
+    <category>Cables</category>
+    <warranty>12</warranty>
+  </product>
+  <product>
+    <sku>SMP-KB-MECH87</sku>
+    <name>Keychron Tenkeyless Wireless Mechanical Keyboard RGB</name>
+    <brand>Keychron</brand>
+    <price>899.00</price>
+    <qty>11</qty>
+    <category>Keyboard</category>
+    <warranty>24</warranty>
+  </product>
+</catalog>
