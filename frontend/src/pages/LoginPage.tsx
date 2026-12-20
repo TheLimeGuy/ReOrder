@@ -3,7 +3,7 @@ import { Alert, Button, Card, Label, Spinner, TextInput } from "flowbite-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 
-function getSafeRedirectTarget(state: unknown): string {
+export function getSafeRedirectTarget(state: unknown): string {
   if (!state || typeof state !== "object" || !("from" in state)) {
     return "/";
   }
@@ -12,6 +12,7 @@ function getSafeRedirectTarget(state: unknown): string {
     typeof raw === "string" &&
     raw.startsWith("/") &&
     !raw.startsWith("//") &&
+    !raw.includes("\\") &&
     !raw.startsWith("/login")
   ) {
     return raw;

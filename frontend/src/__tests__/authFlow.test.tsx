@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { useDeviceSession } from "../hooks/useDeviceSession";
+import { getSafeRedirectTarget } from "../pages/LoginPage";
 import {
   EMPTY_CART_RESPONSE,
   EMPTY_ORDERS_RESPONSE,
@@ -299,5 +300,15 @@ describe("Frontend authentication, route protection, CSRF headers, and SSE lifec
 
     rerender({ enabled: false });
     expect(es.closed).toBe(true);
+  });
+
+  it("getSafeRedirectTarget rejects open-redirect vectors including backslashes", () => {
+    expect(getSafeRedirectTarget({ from: "/checkout?tab=1" })).toBe("/checkout?tab=1");
+    expect(getSafeRedirectTarget({ from: "//evil.example" })).toBe("/");
+    expect(getSafeRedirectTarget({ from: "/\\evil.example" })).toBe("/");
+    expect(getSafeRedirectTarget({ from: "/foo\\bar" })).toBe("/");
+    expect(getSafeRedirectTarget({ from: "https://evil.example" })).toBe("/");
+    expect(getSafeRedirectTarget({ from: "/login" })).toBe("/");
+    expect(getSafeRedirectTarget(null)).toBe("/");
   });
 });

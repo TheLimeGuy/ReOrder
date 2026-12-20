@@ -90,15 +90,25 @@ def test_compose_defines_postgres_backend_frontend_and_volumes() -> None:
         "postgres:16-alpine",
         "pg_isready",
         "postgresql+psycopg://",
-        "ADMIN_USERNAME",
-        "ADMIN_PASSWORD",
+        "ADMIN_USERNAME: ${ADMIN_USERNAME:-}",
+        "ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}",
         "COOKIE_SECURE",
         "CORS_ORIGINS",
+        "TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-true}",
+        "TRUSTED_PROXIES",
         "/app/backend/data",
         "postgres_data",
         "backend_data",
     ):
         assert required in compose, f"Missing {required!r} in docker-compose.yml"
+    assert ":-admin" not in compose
+    assert ":-changeme" not in compose
+
+    env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+    for line in env_example.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("ADMIN_USERNAME=") or stripped.startswith("ADMIN_PASSWORD="):
+            assert stripped.split("=", 1)[1] == "", f"Unexpected default in .env.example: {line!r}"
 
 
 def test_device_state_and_uploaded_stock_persist_across_restart(

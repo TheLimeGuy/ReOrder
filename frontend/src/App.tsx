@@ -19,7 +19,7 @@ import { useTheme } from "./hooks/useTheme";
 import { useViewMode } from "./hooks/useViewMode";
 import { apiFetch } from "./lib/apiClient";
 import { ApiError, extractApiError } from "./lib/apiError";
-import { LoginPage } from "./pages/LoginPage";
+import { getSafeRedirectTarget, LoginPage } from "./pages/LoginPage";
 import { parseDate } from "./lib/dateUtils";
 import { fuzzyMatchScore, prepareSearchQuery } from "./lib/fuzzySearch";
 import {
@@ -126,22 +126,6 @@ function loadHidePendingSetting(): boolean {
   } catch {
     return true;
   }
-}
-
-function getSafeLoginRedirect(state: unknown): string {
-  if (!state || typeof state !== "object" || !("from" in state)) {
-    return "/";
-  }
-  const raw = (state as { from?: unknown }).from;
-  if (
-    typeof raw === "string" &&
-    raw.startsWith("/") &&
-    !raw.startsWith("//") &&
-    !raw.startsWith("/login")
-  ) {
-    return raw;
-  }
-  return "/";
 }
 
 function AuthLoadingScreen() {
@@ -1651,7 +1635,7 @@ function AppRoutes() {
           loading ? (
             <AuthLoadingScreen />
           ) : user ? (
-            <Navigate to={getSafeLoginRedirect(location.state)} replace />
+            <Navigate to={getSafeRedirectTarget(location.state)} replace />
           ) : (
             <LoginPage />
           )

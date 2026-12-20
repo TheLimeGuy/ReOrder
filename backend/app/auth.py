@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import logging
 import os
 import secrets
@@ -38,6 +39,7 @@ DEFAULT_SESSION_TTL_HOURS = 24
 DEFAULT_CORS_ORIGINS = (
     "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080"
 )
+DEFAULT_TRUSTED_PROXIES = "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 
 _DUMMY_SALT = secrets.token_bytes(_SCRYPT_SALT_BYTES)
 _DUMMY_DIGEST = hashlib.scrypt(
@@ -63,6 +65,45 @@ def _ensure_utc(dt: datetime) -> datetime:
 
 def is_cookie_secure() -> bool:
     return os.environ.get("COOKIE_SECURE", "false").strip().lower() in ("1", "true", "yes", "on")
+
+
+def trust_proxy_headers() -> bool:
+    return os.environ.get("TRUST_PROXY_HEADERS", "false").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
+def _get_trusted_proxy_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    raw = os.environ.get("TRUSTED_PROXIES")
+    if raw is None:
+        raw = DEFAULT_TRUSTED_PROXIES
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for entry in raw.split(","):
+        candidate = entry.strip()
+        if not candidate:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(candidate, strict=False))
+        except ValueError:
+            logger.warning("Ignoring invalid TRUSTED_PROXIES entry: %r", candidate)
+    return networks
+
+
+def _is_trusted_proxy(request: Request) -> bool:
+    """Return True only when proxy headers are opted in and the socket peer is trusted."""
+    if not trust_proxy_headers():
+        return False
+    direct_host = (request.client.host if request.client else "").strip()
+    if not direct_host:
+        return False
+    try:
+        peer_ip = ipaddress.ip_address(direct_host)
+    except ValueError:
+        return False
+    return any(peer_ip in network for network in _get_trusted_proxy_networks())
 
 
 def get_cors_origins() -> list[str]:
@@ -482,12 +523,18 @@ login_rate_limiter = LoginRateLimiter()
 
 
 def extract_client_ip(request: Request) -> str:
-    """Resolve client IP from socket peer (or X-Real-IP when behind trusted local proxy)."""
-    direct_host = request.client.host if request.client else ""
-    if direct_host in {"127.0.0.1", "::1"} or direct_host.startswith(("172.", "10.", "192.168.")):
-        real_ip = (request.headers.get("x-real-ip") or "").strip()
-        if real_ip:
-            return real_ip[:64]
+    """Resolve client IP from socket peer, or validated X-Real-IP from a trusted proxy."""
+    direct_host = (request.client.host if request.client else "").strip()
+    if _is_trusted_proxy(request):
+        real_ip_raw = (request.headers.get("x-real-ip") or "").strip()
+        if real_ip_raw:
+            try:
+                parsed_ip = ipaddress.ip_address(real_ip_raw)
+                if isinstance(parsed_ip, ipaddress.IPv6Address) and parsed_ip.scope_id is not None:
+                    raise ValueError("Scoped IPv6 address not accepted")
+                return str(parsed_ip)
+            except ValueError:
+                pass
     return (direct_host or "unknown")[:64]
 
 
@@ -522,11 +569,12 @@ def is_allowed_origin(origin_str: str, request: Request) -> bool:
 
     parsed = urlparse(normalized)
     allowed_schemes = {request.url.scheme.lower()}
-    forwarded_proto = (
-        (request.headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
-    )
-    if forwarded_proto in {"http", "https"}:
-        allowed_schemes.add(forwarded_proto)
+    if _is_trusted_proxy(request):
+        forwarded_proto = (
+            (request.headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
+        )
+        if forwarded_proto in {"http", "https"}:
+            allowed_schemes.add(forwarded_proto)
 
     if parsed.scheme.lower() not in allowed_schemes:
         return False

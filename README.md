@@ -104,7 +104,7 @@ ReOrder ships with hardened, non-root multi-stage images for the FastAPI backend
    ```bash
    cp .env.example .env
    ```
-   Update `POSTGRES_PASSWORD`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `CORS_ORIGINS` (add `http://<LAN-IP>:8080` if accessing from other LAN devices, plus `COOKIE_SECURE=true` if serving behind HTTPS). Set `FRONTEND_PORT` to change the exposed host port (defaults to `8080`).
+   Update `POSTGRES_PASSWORD`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `CORS_ORIGINS` (add `http://<LAN-IP>:8080` if accessing from other LAN devices, plus `COOKIE_SECURE=true` if serving behind HTTPS). No default admin account is created if `ADMIN_USERNAME` and `ADMIN_PASSWORD` are left blank; create users later with `docker compose exec backend python -m app.manage_users create <username>`. Set `FRONTEND_PORT` to change the exposed host port (defaults to `8080`). `TRUST_PROXY_HEADERS` defaults to `false` for direct/standalone runs and is enabled by default in `docker-compose.yml` because the bundled Nginx service proxies requests to `backend:8000` (customize trusted proxy CIDRs via `TRUSTED_PROXIES`).
 
 2. Build and start all services:
    ```bash

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from starlette.requests import Request
 
 import app.db as db_module
 import app.main as main_module
@@ -17,7 +18,9 @@ from app.auth import (
     SESSION_COOKIE_NAME,
     create_user,
     ensure_initial_admin,
+    extract_client_ip,
     hash_password,
+    is_allowed_origin,
     login_rate_limiter,
     verify_password,
 )
@@ -351,6 +354,193 @@ def test_login_brute_force_rate_limiting(monkeypatch: pytest.MonkeyPatch) -> Non
         json={"username": "someone_else", "password": "x"},
     )
     assert other_blocked.status_code == 429
+
+
+def _make_request(
+    client_host: str,
+    *,
+    headers: dict[str, str] | None = None,
+    scheme: str = "http",
+    host: str = "reorder.lan",
+) -> Request:
+    raw_headers = [(b"host", host.encode("latin-1"))]
+    if headers:
+        for k, v in headers.items():
+            raw_headers.append((k.lower().encode("latin-1"), v.encode("latin-1")))
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": scheme,
+        "path": "/api/auth/login",
+        "raw_path": b"/api/auth/login",
+        "query_string": b"",
+        "headers": raw_headers,
+        "client": (client_host, 54321),
+        "server": (host, 443 if scheme == "https" else 80),
+    }
+    return Request(scope)
+
+
+def test_untrusted_proxy_headers_cannot_bypass_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGIN_RATE_LIMIT_MAX_ATTEMPTS", "5")
+    monkeypatch.setenv("LOGIN_RATE_LIMIT_WINDOW_SECONDS", "300")
+    login_rate_limiter.reset()
+
+    ensure_test_user("lan_target", "ValidPass!123")
+    lan_client = TestClient(app, client=("192.168.1.50", 54321))
+
+    # By default (TRUST_PROXY_HEADERS unset/false), spoofed X-Real-IP from a LAN peer is ignored
+    for idx in range(5):
+        res = lan_client.post(
+            "/api/auth/login",
+            json={"username": f"spray_user_{idx}", "password": "wrong-password"},
+            headers={"X-Real-IP": f"203.0.113.{idx + 1}"},
+        )
+        assert res.status_code == 401
+
+    blocked = lan_client.post(
+        "/api/auth/login",
+        json={"username": "lan_target", "password": "ValidPass!123"},
+        headers={"X-Real-IP": "203.0.113.99"},
+    )
+    assert blocked.status_code == 429
+
+    # Even when TRUST_PROXY_HEADERS=true, an unlisted peer cannot spoof X-Real-IP
+    login_rate_limiter.reset()
+    monkeypatch.setenv("TRUST_PROXY_HEADERS", "true")
+    monkeypatch.setenv("TRUSTED_PROXIES", "10.0.0.1")
+    for idx in range(5):
+        res = lan_client.post(
+            "/api/auth/login",
+            json={"username": f"spray2_{idx}", "password": "wrong-password"},
+            headers={"X-Real-IP": f"198.51.100.{idx + 1}"},
+        )
+        assert res.status_code == 401
+    blocked_unlisted = lan_client.post(
+        "/api/auth/login",
+        json={"username": "lan_target", "password": "ValidPass!123"},
+        headers={"X-Real-IP": "198.51.100.99"},
+    )
+    assert blocked_unlisted.status_code == 429
+
+
+def test_trusted_proxy_ip_validation_and_rfc1918_boundaries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Default (TRUST_PROXY_HEADERS unset): never trust X-Real-IP from loopback or private peers
+    for peer in ("127.0.0.1", "::1", "10.0.0.5", "172.16.0.1", "192.168.1.10"):
+        req = _make_request(peer, headers={"X-Real-IP": "203.0.113.10"})
+        assert extract_client_ip(req) == peer
+
+    # With TRUST_PROXY_HEADERS=true and default RFC1918+loopback TRUSTED_PROXIES:
+    monkeypatch.setenv("TRUST_PROXY_HEADERS", "true")
+
+    # Public IPv4 addresses outside 172.16.0.0/12 MUST NOT be treated as trusted proxies
+    for public_peer in ("172.15.0.1", "172.32.0.1", "172.217.1.1", "198.51.100.5"):
+        req = _make_request(public_peer, headers={"X-Real-IP": "203.0.113.10"})
+        assert extract_client_ip(req) == public_peer
+
+    # Valid trusted peers honor valid IPv4/IPv6 X-Real-IP (canonicalized)
+    for trusted_peer in ("127.0.0.1", "::1", "10.0.0.2", "172.16.0.1", "172.31.255.254", "192.168.1.2"):
+        req_v4 = _make_request(trusted_peer, headers={"X-Real-IP": "203.0.113.10"})
+        assert extract_client_ip(req_v4) == "203.0.113.10"
+        req_v6 = _make_request(trusted_peer, headers={"X-Real-IP": "2001:0db8::1"})
+        assert extract_client_ip(req_v6) == "2001:db8::1"
+
+    # Malformed or scoped X-Real-IP values fall back to socket peer
+    for bad_ip in ("not-an-ip", "203.0.113.10, 1.2.3.4", "203.0.113.10:8080", "fe80::1%eth0"):
+        req = _make_request("172.18.0.5", headers={"X-Real-IP": bad_ip})
+        assert extract_client_ip(req) == "172.18.0.5"
+
+    # Trusted proxy can forward separate real client IPs for rate limiting
+    monkeypatch.setenv("LOGIN_RATE_LIMIT_MAX_ATTEMPTS", "5")
+    monkeypatch.setenv("LOGIN_RATE_LIMIT_WINDOW_SECONDS", "300")
+    login_rate_limiter.reset()
+    ensure_test_user("proxied_user", "ValidPass!123")
+    proxy_client = TestClient(app, client=("172.18.0.5", 54321))
+    for idx in range(5):
+        res = proxy_client.post(
+            "/api/auth/login",
+            json={"username": f"other_{idx}", "password": "wrong-password"},
+            headers={"X-Real-IP": "203.0.113.50"},
+        )
+        assert res.status_code == 401
+    assert (
+        proxy_client.post(
+            "/api/auth/login",
+            json={"username": "proxied_user", "password": "ValidPass!123"},
+            headers={"X-Real-IP": "203.0.113.50"},
+        ).status_code
+        == 429
+    )
+    assert (
+        proxy_client.post(
+            "/api/auth/login",
+            json={"username": "proxied_user", "password": "ValidPass!123"},
+            headers={"X-Real-IP": "203.0.113.51"},
+        ).status_code
+        == 200
+    )
+
+    # Custom TRUSTED_PROXIES narrows allowlist and skips malformed entries
+    monkeypatch.setenv("TRUSTED_PROXIES", "172.18.0.0/16,not-a-cidr")
+    assert extract_client_ip(_make_request("172.18.0.9", headers={"X-Real-IP": "203.0.113.7"})) == "203.0.113.7"
+    assert extract_client_ip(_make_request("192.168.1.1", headers={"X-Real-IP": "203.0.113.7"})) == "192.168.1.1"
+
+    # Explicitly empty TRUSTED_PROXIES fails closed
+    monkeypatch.setenv("TRUSTED_PROXIES", "")
+    assert extract_client_ip(_make_request("127.0.0.1", headers={"X-Real-IP": "203.0.113.7"})) == "127.0.0.1"
+
+
+def test_x_forwarded_proto_requires_trusted_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Untrusted by default: spoofed X-Forwarded-Proto: https is ignored
+    req_default = _make_request(
+        "192.168.1.50",
+        headers={"X-Forwarded-Proto": "https"},
+        scheme="http",
+        host="reorder.lan",
+    )
+    assert is_allowed_origin("https://reorder.lan", req_default) is False
+    assert is_allowed_origin("http://reorder.lan", req_default) is True
+
+    # End-to-end CSRF rejects spoofed X-Forwarded-Proto when proxy headers are untrusted
+    spoof_client = TestClient(app, base_url="http://reorder.lan:8443", client=("192.168.1.50", 54321))
+    res = spoof_client.post(
+        "/api/auth/login",
+        json={"username": "nobody", "password": "wrong"},
+        headers={"Origin": "https://reorder.lan:8443", "X-Forwarded-Proto": "https"},
+    )
+    assert res.status_code == 403
+
+    # With TRUST_PROXY_HEADERS=true, peers outside 172.16.0.0/12 are still rejected
+    monkeypatch.setenv("TRUST_PROXY_HEADERS", "true")
+    req_public_172 = _make_request(
+        "172.15.0.1",
+        headers={"X-Forwarded-Proto": "https"},
+        scheme="http",
+        host="reorder.lan",
+    )
+    assert is_allowed_origin("https://reorder.lan", req_public_172) is False
+
+    # Trusted proxy honors valid http/https X-Forwarded-Proto and ignores invalid schemes
+    req_trusted = _make_request(
+        "172.18.0.5",
+        headers={"X-Forwarded-Proto": "https"},
+        scheme="http",
+        host="reorder.lan",
+    )
+    assert is_allowed_origin("https://reorder.lan", req_trusted) is True
+
+    req_bad_proto = _make_request(
+        "172.18.0.5",
+        headers={"X-Forwarded-Proto": "javascript"},
+        scheme="http",
+        host="reorder.lan",
+    )
+    assert is_allowed_origin("https://reorder.lan", req_bad_proto) is False
+    assert is_allowed_origin("javascript://reorder.lan", req_bad_proto) is False
 
 
 def test_csrf_protection_and_serve_frontend_same_origin(

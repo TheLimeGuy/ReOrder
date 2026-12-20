@@ -16,6 +16,8 @@ def _isolated_auth_and_db_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("ADMIN_USERNAME", raising=False)
     monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
     monkeypatch.delenv("COOKIE_SECURE", raising=False)
+    monkeypatch.delenv("TRUST_PROXY_HEADERS", raising=False)
+    monkeypatch.delenv("TRUSTED_PROXIES", raising=False)
     login_rate_limiter.reset()
     db_module.configure_database(
         f"sqlite:///{tmp_path / 'conftest_reorder.db'}",
