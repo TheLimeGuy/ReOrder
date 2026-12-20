@@ -4,6 +4,7 @@ import csv
 import io
 import socket
 import zipfile
+import zlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -897,8 +898,14 @@ def test_security_headers_httponly_cookie_and_cors(tmp_path: Path, monkeypatch: 
 # ---------------------------------------------------------------------------
 
 
-def _build_pdf_with_raw_objects(objs: dict[int, bytes], root: int = 1) -> bytes:
-    buf = bytearray(b"%PDF-1.4\n")
+def _build_pdf_with_raw_objects(
+    objs: dict[int, bytes],
+    root: int = 1,
+    *,
+    header: bytes = b"%PDF-1.4\n",
+    trailer_extra: bytes = b"",
+) -> bytes:
+    buf = bytearray(header)
     offsets: dict[int, int] = {}
     for num in sorted(objs):
         offsets[num] = len(buf)
@@ -908,7 +915,11 @@ def _build_pdf_with_raw_objects(objs: dict[int, bytes], root: int = 1) -> bytes:
     buf.extend(f"xref\n0 {max_num + 1}\n0000000000 65535 f \n".encode("ascii"))
     for num in range(1, max_num + 1):
         buf.extend(f"{offsets.get(num, 0):010d} 00000 n \n".encode("ascii"))
-    buf.extend(f"trailer\n<< /Size {max_num + 1} /Root {root} 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii"))
+    buf.extend(
+        f"trailer\n<< /Size {max_num + 1} /Root {root} 0 R ".encode("ascii")
+        + trailer_extra
+        + f" >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
+    )
     return bytes(buf)
 
 
@@ -1046,3 +1057,98 @@ def test_encrypted_pdf_uploads_handled_cleanly(monkeypatch: pytest.MonkeyPatch) 
     assert too_many_res.status_code == 400
     assert "maximum allowed page count" in too_many_res.json()["detail"].lower()
     assert {p.name for p in ticket_dir.iterdir()} == before_files
+
+    # AES-256 (V=5, R=6, /AESV3) raises pypdf DependencyError without cryptography,
+    # and unsupported /Encrypt dictionaries raise NotImplementedError. Both must
+    # upload cleanly and fall back to manual entry instead of returning HTTP 500.
+    base_objs = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] >>",
+    }
+    unsupported_encrypted_samples = {
+        "aes256_encrypted.pdf": _build_pdf_with_raw_objects(
+            {
+                **base_objs,
+                4: (
+                    b"<< /Filter /Standard /V 5 /R 6 /Length 256 /P -3904 "
+                    b"/CF << /StdCF << /AuthEvent /DocOpen /CFM /AESV3 /Length 32 >> >> "
+                    b"/StmF /StdCF /StrF /StdCF "
+                    b"/O <" + b"00" * 48 + b"> /U <" + b"00" * 48 + b"> "
+                    b"/OE <" + b"00" * 32 + b"> /UE <" + b"00" * 32 + b"> "
+                    b"/Perms <" + b"00" * 16 + b"> >>"
+                ),
+            },
+            header=b"%PDF-1.7\n",
+            trailer_extra=b"/Encrypt 4 0 R /ID [<" + b"00" * 8 + b"> <" + b"00" * 8 + b">]",
+        ),
+        "custom_drm.pdf": _build_pdf_with_raw_objects(
+            {**base_objs, 4: b"<< /Filter /CustomDRM >>"},
+            header=b"%PDF-1.7\n",
+            trailer_extra=b"/Encrypt 4 0 R",
+        ),
+        "bad_v99_encrypted.pdf": _build_pdf_with_raw_objects(
+            {**base_objs, 4: b"<< /Filter /Standard /V 99 /R 2 >>"},
+            header=b"%PDF-1.7\n",
+            trailer_extra=b"/Encrypt 4 0 R",
+        ),
+        "subfilter_pkcs7.pdf": _build_pdf_with_raw_objects(
+            {**base_objs, 4: b"<< /Filter /Standard /SubFilter /adbe.pkcs7.detached /V 4 /R 4 >>"},
+            header=b"%PDF-1.7\n",
+            trailer_extra=b"/Encrypt 4 0 R",
+        ),
+        "bad_stmf_encrypted.pdf": _build_pdf_with_raw_objects(
+            {
+                **base_objs,
+                4: (
+                    b"<< /Filter /Standard /V 4 /R 4 /Length 128 "
+                    b"/CF << /StdCF << /CFM /BadMethod /Length 16 >> >> "
+                    b"/StmF /StdCF /StrF /StdCF >>"
+                ),
+            },
+            header=b"%PDF-1.7\n",
+            trailer_extra=b"/Encrypt 4 0 R",
+        ),
+    }
+
+    for fname, raw_pdf in unsupported_encrypted_samples.items():
+        prev = client.post(
+            f"/api/orders/{tid}/documents/parse-preview",
+            data={"doc_type": "quote", "is_revision": "false"},
+            files={"file": (fname, raw_pdf, "application/pdf")},
+        )
+        assert prev.status_code == 200, f"preview {fname} returned {prev.status_code}: {prev.text}"
+        assert prev.json()["files"][0]["parseStatus"] == "unparseable"
+
+        up = client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "quote", "is_revision": "false"},
+            files={"file": (fname, raw_pdf, "application/pdf")},
+        )
+        assert up.status_code == 200, f"upload {fname} returned {up.status_code}: {up.text}"
+        assert any(d["originalFilename"] == fname for d in up.json()["documents"])
+
+
+def test_pdf_reader_recursion_and_zlib_errors_return_400_without_orphans(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = make_authenticated_client()
+    ticket = _create_po_ticket(client)
+    tid = ticket["id"]
+    ticket_dir = db_module.DOCUMENTS_DIR / str(tid)
+    before_files = {p.name for p in ticket_dir.iterdir()}
+
+    for exc in (RecursionError("maximum recursion depth exceeded"), zlib.error("Error -3 while decompressing")):
+
+        def _raise_exc(_stream: io.BytesIO, _exc: Exception = exc) -> None:
+            raise _exc
+
+        monkeypatch.setattr(order_service, "PdfReader", _raise_exc)
+        res = client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "quote", "is_revision": "false"},
+            files={"file": ("corrupt.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
+        )
+        assert res.status_code == 400
+        assert res.json()["detail"] == "Invalid or corrupt PDF content"
+        assert {p.name for p in ticket_dir.iterdir()} == before_files

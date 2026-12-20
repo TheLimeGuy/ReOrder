@@ -7,6 +7,7 @@ import re
 import shutil
 import uuid
 import zipfile
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,7 @@ import defusedxml.ElementTree as ET
 from defusedxml import DefusedXmlException
 from fastapi import HTTPException
 from pypdf import PdfReader
-from pypdf.errors import FileNotDecryptedError, PyPdfError
+from pypdf.errors import DependencyError, FileNotDecryptedError, PyPdfError
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, selectinload
@@ -1998,11 +1999,12 @@ def _validate_and_inspect_upload(
         try:
             reader = PdfReader(io.BytesIO(raw_bytes))
             page_count = len(reader.pages)
-        except FileNotDecryptedError:
-            # Password-protected PDFs cannot be decrypted server-side; allow upload
+        except (FileNotDecryptedError, DependencyError, NotImplementedError):
+            # Encrypted/DRM PDFs or PDFs requiring optional codecs (e.g., AES-256
+            # without cryptography) cannot be inspected server-side; allow upload
             # and let parsing fall back to manual entry without crashing.
             return ext, canonical_mime
-        except (PyPdfError, ValueError, TypeError, KeyError, IndexError) as exc:
+        except (PyPdfError, ValueError, TypeError, KeyError, IndexError, RecursionError, zlib.error) as exc:
             raise HTTPException(
                 status_code=400,
                 detail="Invalid or corrupt PDF content",
