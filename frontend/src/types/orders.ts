@@ -502,3 +502,20 @@ export interface StockImportDefaultsResponse {
   categories: string[];
   knownSuppliers: Array<{ supplierKey: string; supplierDisplay: string }>;
 }
+
+export interface SupplierDeliveryMinimum {
+  supplierKey: string;
+  supplierDisplay: string;
+  freeDeliveryMin: number;
+  updatedAt: string | null;
+}
+
+export interface SupplierDeliveryMinimumsResponse {
+  minimums: Record<string, SupplierDeliveryMinimum>;
+}
+
+export interface SupplierDeliveryMinimumMutationResponse {
+  supplierKey: string;
+  setting: SupplierDeliveryMinimum | null;
+  minimums: Record<string, SupplierDeliveryMinimum>;
+}
