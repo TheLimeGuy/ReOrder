@@ -1,4 +1,4 @@
-import { Navbar, TextInput } from "flowbite-react";
+import { Badge, Button, Navbar, TextInput } from "flowbite-react";
 import { NavLink, useLocation } from "react-router-dom";
 import { SseConnectionStatus } from "../hooks/useDeviceSession";
 import { ViewMode } from "../types/stock";
@@ -24,6 +24,9 @@ interface AppHeaderProps {
   isDark: boolean;
   onToggleTheme: () => void;
   sseStatus?: SseConnectionStatus;
+  username?: string | null;
+  onLogout?: () => void;
+  loggingOut?: boolean;
 }
 
 export function AppHeader({
@@ -47,6 +50,9 @@ export function AppHeader({
   isDark,
   onToggleTheme,
   sseStatus = "connected",
+  username,
+  onLogout,
+  loggingOut = false,
 }: AppHeaderProps) {
   const location = useLocation();
   const path = location.pathname;
@@ -336,6 +342,28 @@ export function AppHeader({
               )}
             </button>
           </div>
+
+          {username && (
+            <div className="flex items-center gap-1.5">
+              <Badge
+                color="gray"
+                className="max-w-[110px] truncate"
+                title={`Signed in as ${username}`}
+              >
+                {username}
+              </Badge>
+              {onLogout && (
+                <Button
+                  size="xs"
+                  color="light"
+                  onClick={onLogout}
+                  disabled={loggingOut}
+                >
+                  {loggingOut ? "Signing out..." : "Log out"}
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </Navbar>
 

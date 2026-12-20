@@ -9,6 +9,7 @@ import {
   TextInput,
   ToggleSwitch,
 } from "flowbite-react";
+import { apiFetch } from "../lib/apiClient";
 import { extractApiError } from "../lib/apiError";
 import {
   StockImportDefaults,
@@ -87,8 +88,7 @@ export function StockImportDefaultsModal({
     setError(null);
     setSavedMsg(null);
     setLoading(true);
-    fetch("/api/stock-import/defaults", {
-      credentials: "same-origin",
+    apiFetch("/api/stock-import/defaults", {
       signal: controller.signal,
     })
       .then(async (res) => {
@@ -177,9 +177,8 @@ export function StockImportDefaultsModal({
     setError(null);
     setSavedMsg(null);
     try {
-      const res = await fetch("/api/stock-import/defaults", {
+      const res = await apiFetch("/api/stock-import/defaults", {
         method: "PUT",
-        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(sanitizedForm),
       });

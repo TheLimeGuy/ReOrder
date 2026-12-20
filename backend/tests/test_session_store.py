@@ -9,6 +9,7 @@ import app.main as main_module
 from app.main import app
 from app.session_store import DEVICE_COOKIE_NAME, session_store
 from app.xml_feeds import xml_registry
+from tests.auth_helpers import make_authenticated_client
 
 
 @pytest.fixture(autouse=True)
@@ -39,8 +40,8 @@ def _isolated_session_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def test_independent_device_cookies_save_and_restore_positions() -> None:
-    client_a = TestClient(app)
-    client_b = TestClient(app)
+    client_a = make_authenticated_client(username="device_a")
+    client_b = make_authenticated_client(username="device_b")
 
     res_a = client_a.get("/api/session")
     res_b = client_b.get("/api/session")
@@ -71,8 +72,8 @@ def test_independent_device_cookies_save_and_restore_positions() -> None:
 
 
 def test_stock_and_xml_upload_bumps_epoch_clears_all_devices_and_shares_stock() -> None:
-    client_a = TestClient(app)
-    client_b = TestClient(app)
+    client_a = make_authenticated_client(username="device_a")
+    client_b = make_authenticated_client(username="device_b")
 
     epoch1 = client_a.get("/api/session").json()["datasetEpoch"]
     client_b.get("/api/session")

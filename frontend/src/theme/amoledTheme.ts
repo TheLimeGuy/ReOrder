@@ -88,6 +88,13 @@ export const amoledTheme: CustomFlowbiteTheme = {
         "border border-gray-300 bg-white text-gray-900 focus:ring-4 focus:ring-cyan-300 enabled:hover:bg-gray-100 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100 dark:focus:ring-neutral-700 dark:enabled:hover:border-neutral-700 dark:enabled:hover:bg-neutral-800",
     },
   },
+  badge: {
+    root: {
+      color: {
+        gray: "bg-gray-100 text-gray-800 group-hover:bg-gray-200 dark:border dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:group-hover:bg-neutral-800",
+      },
+    },
+  },
   pagination: {
     pages: {
       previous: {

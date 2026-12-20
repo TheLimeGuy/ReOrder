@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import db as db_module
-from app.main import app
+from tests.auth_helpers import make_authenticated_client
 
 
 @pytest.fixture(autouse=True)
@@ -49,7 +49,7 @@ def _sample_item(
 
 
 def test_shared_cart_merge_undo_and_manual_clear() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client(username="Alice")
 
     # Reject qty < 1
     bad = client.post("/api/cart/items", json={"items": [_sample_item(qty=0)]})
@@ -94,7 +94,7 @@ def test_shared_cart_merge_undo_and_manual_clear() -> None:
 
 
 def test_per_supplier_checkout_document_gates_revisions_and_shortfalls() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     # Add items for two suppliers
     client.post(
@@ -249,7 +249,7 @@ def test_per_supplier_checkout_document_gates_revisions_and_shortfalls() -> None
 
 
 def test_cancel_and_delete_lifecycle_and_duplicate_detection() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     # Create two tickets with the same SKU
     client.post("/api/cart/items", json={"items": [_sample_item("DUP-1", "Syntech", qty=2)]})
@@ -286,7 +286,7 @@ def test_cancel_and_delete_lifecycle_and_duplicate_detection() -> None:
 def test_cart_survives_dataset_reset_action_readd_and_sse_broadcast() -> None:
     from app.session_store import session_store
 
-    client = TestClient(app)
+    client = make_authenticated_client()
     queue = session_store.subscribe()
     try:
         client.post("/api/cart/items", json={"items": [_sample_item("KEEP-1", "Syntech", qty=4)]})
@@ -335,7 +335,7 @@ def test_cart_survives_dataset_reset_action_readd_and_sse_broadcast() -> None:
 
 
 def test_new_supplier_item_cart_checkout_and_po_export() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     new_item = {
         "itemNo": "NEW-SKU-42",
@@ -386,7 +386,7 @@ def test_new_supplier_item_cart_checkout_and_po_export() -> None:
 
 
 def test_multiple_quotes_and_sales_orders_with_labels_and_mixed_branches() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     client.post(
         "/api/cart/items",
@@ -483,7 +483,7 @@ def test_multiple_quotes_and_sales_orders_with_labels_and_mixed_branches() -> No
 
 
 def test_quote_and_sales_order_parse_preview_discrepancies_and_ack_escalate() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     client.post(
         "/api/cart/items",
@@ -623,7 +623,7 @@ def test_quote_and_sales_order_parse_preview_discrepancies_and_ack_escalate() ->
 
 
 def test_rescan_ticket_documents_on_existing_uploads() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     client.post(
         "/api/cart/items",
@@ -678,7 +678,7 @@ def test_rescan_ticket_documents_on_existing_uploads() -> None:
 
 
 def test_delivery_status_dispatched_backordered_and_partial_grv() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     client.post(
         "/api/cart/items",
@@ -778,7 +778,7 @@ def test_delivery_status_dispatched_backordered_and_partial_grv() -> None:
 
 
 def test_split_quote_reconciliation_accumulate_and_finalize() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     client.post(
         "/api/cart/items",
@@ -883,7 +883,7 @@ def test_split_quote_reconciliation_accumulate_and_finalize() -> None:
 
 
 def test_multi_file_batch_upload_for_quotes_and_sales_orders() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     client.post(
         "/api/cart/items",
@@ -991,7 +991,7 @@ def test_multi_file_batch_upload_for_quotes_and_sales_orders() -> None:
 
 
 def test_quote_and_sales_order_parse_preview_discrepancies_and_ack_escalate() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     client.post(
         "/api/cart/items",
@@ -1131,7 +1131,7 @@ def test_quote_and_sales_order_parse_preview_discrepancies_and_ack_escalate() ->
 
 
 def test_rescan_ticket_documents_on_existing_uploads() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     client.post(
         "/api/cart/items",
@@ -1186,7 +1186,7 @@ def test_rescan_ticket_documents_on_existing_uploads() -> None:
 
 
 def test_delivery_status_dispatched_backordered_and_partial_grv() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     client.post(
         "/api/cart/items",
@@ -1272,7 +1272,7 @@ def test_delivery_status_dispatched_backordered_and_partial_grv() -> None:
 
 
 def test_add_cart_to_pending_po_ticket_merges_and_appends() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client(username="Bob")
 
     client.post(
         "/api/cart/items",
@@ -1340,7 +1340,7 @@ def test_add_cart_to_pending_po_ticket_merges_and_appends() -> None:
 
 
 def test_add_cart_rejected_after_po_upload_and_invalid_targets() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     client.post(
         "/api/cart/items",

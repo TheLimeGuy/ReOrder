@@ -32,6 +32,7 @@ from app.session_store import (
     session_store,
 )
 from app.xml_feeds import XmlFeedRegistry, parse_xml_feed, xml_registry
+from tests.auth_helpers import make_authenticated_client
 
 
 @pytest.fixture(autouse=True)
@@ -128,7 +129,7 @@ def _sample_cart_item(
 
 
 def test_sse_worker_thread_broadcast_wakes_stream_and_cleans_up() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
     received: list[str] = []
     connected_ev = threading.Event()
     err_holder: list[BaseException] = []
@@ -182,7 +183,7 @@ def test_sse_worker_thread_broadcast_wakes_stream_and_cleans_up() -> None:
 
 
 def test_sse_early_disconnect_and_graceful_close_all_subscribers() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     # Early disconnect after reading initial header/connected chunk must not leak subscriber
     with client.stream("GET", "/api/events") as resp:
@@ -259,7 +260,7 @@ def test_sse_dataset_reset_delivered_when_queue_full_and_cap_enforced(tmp_path: 
     session_store.max_subscribers = 1
     q_hold = session_store.subscribe()
     try:
-        client = TestClient(app)
+        client = make_authenticated_client()
         res = client.get("/api/events")
         assert res.status_code == 503
     finally:
@@ -385,7 +386,7 @@ def test_corrupt_local_xml_and_tsv_sync_do_not_500_endpoints(tmp_path: Path) -> 
         ).encode("cp1252")
     )
 
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     status_res = client.get("/api/xml/status")
     assert status_res.status_code == 200
@@ -403,7 +404,7 @@ def test_corrupt_local_xml_and_tsv_sync_do_not_500_endpoints(tmp_path: Path) -> 
 
 def test_zero_item_upload_multifile_rollback_and_delete_across_sync() -> None:
     feeds_dir = main_module.FEEDS_DIR
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     # Seed valid live feed
     ok = client.post(
@@ -512,7 +513,7 @@ def test_concurrent_cart_adds_and_ticket_creation_do_not_500() -> None:
 def test_document_upload_commit_failure_cleans_up_orphaned_files(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
     client.post("/api/cart/items", json={"items": [_sample_cart_item("DOC-1", "Syntech", qty=4)]})
     ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
     tid = ticket["id"]
@@ -555,7 +556,7 @@ def test_document_upload_commit_failure_cleans_up_orphaned_files(
 
 
 def test_readd_shortfall_atomic_and_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
     client.post("/api/cart/items", json={"items": [_sample_cart_item("SHORT-1", "Syntech", qty=5)]})
     ticket = client.post("/api/cart/checkout/syntech").json()["ticket"]
     tid = ticket["id"]
@@ -633,7 +634,7 @@ def test_readd_shortfall_atomic_and_idempotent(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_reorder_nan_inf_whitespace_malformed_and_duplicate_period_cols() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     # Whitespace-only CSV -> 400
     ws_res = client.post(
@@ -759,7 +760,7 @@ def test_xml_csv_doc_parser_and_stock_import_nan_inf_and_edge_cases(
     d1["supplierCodes"]["mutated"] = {"supplierDisplay": "Mutated", "suppCode": "MUT1"}
     assert stock_import.DEFAULT_STOCK_IMPORT_SETTINGS == base_snapshot
 
-    client = TestClient(app)
+    client = make_authenticated_client()
     for bad_field in ("minmargin", "retailMarkupPct"):
         for bad_val in ("inf", "nan"):
             r = client.put("/api/stock-import/defaults", json={bad_field: bad_val})
@@ -788,7 +789,7 @@ def test_xml_csv_doc_parser_and_stock_import_nan_inf_and_edge_cases(
 
 
 def test_order_and_cart_malformed_nan_inf_negative_undo_and_nonlist_json() -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     # Cart NaN / Inf / out-of-bounds quantities and prices -> 400/422
     for bad_payload in (
@@ -881,7 +882,7 @@ def test_order_and_cart_malformed_nan_inf_negative_undo_and_nonlist_json() -> No
 def test_orders_dashboard_and_on_order_detail_bounded_queries_and_no_reloads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client = TestClient(app)
+    client = make_authenticated_client()
 
     def _seed_ticket(idx: int) -> None:
         items = [
