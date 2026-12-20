@@ -11,8 +11,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app.paths import get_device_state_path
+
 DEVICE_COOKIE_NAME = "reorder_device_id"
-DEFAULT_STATE_PATH = Path(__file__).resolve().parents[1] / "data" / "device_state.json"
+DEFAULT_STATE_PATH = get_device_state_path()
 _DEVICE_ID_RE = re.compile(r"^[a-f0-9]{32}$")
 MAX_SSE_SUBSCRIBERS = 64
 MAX_TRACKED_DEVICES = 500

@@ -15,6 +15,8 @@ Choose either bootstrap method before signing in at `/login`:
 - **Option A — Environment variables (before first startup):**
   Set strong values for `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `.env` (Docker Compose) or your shell (local/standalone). On startup, `ensure_initial_admin()` creates the account only if it does not already exist.
 - **Option B — Interactive CLI (recommended for ongoing user management):**
+  - **Windows Desktop Installer:**
+    On first launch, `ReOrder.exe` prompts interactively in the console to create your admin account (or reads `ADMIN_USERNAME` / `ADMIN_PASSWORD` from the environment). For ongoing user management, run `ReOrder.exe --manage-users create <username> --admin`.
   - **Docker Compose:**
     ```bash
     docker compose exec backend python -m app.manage_users create <username> --admin
@@ -26,7 +28,7 @@ Choose either bootstrap method before signing in at `/login`:
     ```
   Other supported subcommands: `rotate <username>` (rotates password and revokes active sessions), `disable <username>`, `enable <username>`, and `list`.
 
-Open the app (`http://localhost:8080/` for Docker Compose, `http://127.0.0.1:8000/` for standalone `SERVE_FRONTEND=true`, or `http://localhost:5173/` in local dev) and sign in on `/login`.
+Open the app (`http://localhost:8080/` for Docker Compose, `http://127.0.0.1:8000/` for standalone `SERVE_FRONTEND=true` or the Windows installer, or `http://localhost:5173/` in local dev) and sign in on `/login`.
 
 ---
 
@@ -57,7 +59,7 @@ cp examples/supplier-feed.sample.xml backend/data/feeds/
 cp examples/distributor-stocklist.sample.csv backend/data/feeds/
 ```
 
-> Remember: if `backend/data/active_stock.bin` already exists from a previous UI upload, it takes precedence over `STOCKLEVELINFO.TXT`. Delete `backend/data/active_stock.bin` and restart the backend to revert to `STOCKLEVELINFO.TXT`.
+> Remember: if `backend/data/active_stock.bin` already exists from a previous UI upload, it takes precedence over `STOCKLEVELINFO.TXT`. Delete `backend/data/active_stock.bin` and restart the backend to revert to `STOCKLEVELINFO.TXT`. On the packaged Windows installer, all writable files (`active_stock.bin`, `feeds/`, `documents/`, `dictionary_overrides.json`, `device_state.json`, `reorder.db`, and `logs/reorder.log`) live under `%LOCALAPPDATA%\ReOrder\data` (overridable via `REORDER_DATA_DIR`), and read-only sample datasets are bundled under `<install_dir>\_internal\examples\`.
 
 ---
 

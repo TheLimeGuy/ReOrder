@@ -1,0 +1,262 @@
+name: Installer
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify-backend:
+    name: Backend gates (ruff & pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Install minimal backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+
+      - name: Verify heavy libraries are not installed
+        run: |
+          python -c "
+          import importlib.util
+          for mod in ('pandas', 'numpy', 'openpyxl', 'psycopg'):
+              assert importlib.util.find_spec(mod) is None, f'{mod} must not be installed'
+          "
+
+      - name: Ruff lint
+        run: ruff check backend/ packaging/
+
+      - name: Ruff format check
+        run: ruff format --check backend/ packaging/
+
+      - name: Backend pytest
+        run: pytest -q
+
+  verify-frontend:
+    name: Frontend gates (ESLint, Prettier, typecheck, Vitest & build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: ESLint (Flowbite React, hooks & a11y)
+        run: npm run lint
+
+      - name: Prettier format check
+        run: npm run format:check
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Vitest unit tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
+  verify-security:
+    name: Security gates (pip-audit, npm audit, bandit & gitleaks)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install security tools
+        run: python -m pip install --upgrade pip pip-audit bandit
+
+      - name: Backend & packaging dependency audit (pip-audit)
+        run: |
+          pip-audit -r backend/requirements.txt
+          pip-audit -r backend/requirements-postgres.txt
+          pip-audit -r backend/requirements-dev.txt
+          pip-audit -r packaging/requirements-installer.txt
+
+      - name: Python SAST (bandit)
+        run: bandit -r backend/app packaging/ -ll
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend dependency audit (npm audit)
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Secret scanning (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-windows-installer:
+    name: Build & smoke-test Windows x64 installer
+    runs-on: windows-latest
+    needs: [verify-backend, verify-frontend, verify-security]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend dist
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            packaging/requirements-installer.txt
+
+      - name: Install minimal runtime + build-time PyInstaller only
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt -r packaging/requirements-installer.txt
+
+      - name: Verify banned packages are not installed
+        run: |
+          python -c "import importlib.util; [(_ for _ in ()).throw(AssertionError(m)) for m in ('pandas','numpy','openpyxl','psycopg','pytest','ruff') if importlib.util.find_spec(m) is not None]"
+
+      - name: Ensure Inno Setup 6 is installed
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "Inno Setup 6 compiler not found at $iscc"
+          }
+          Write-Host "Found Inno Setup 6 at $iscc"
+
+      - name: Build, audit & compile Windows installer
+        run: |
+          python packaging/windows/build_windows.py --version main --output-name ReOrder-Setup-main-win-x64
+
+      - name: Run clean-machine Windows smoke test suite
+        run: |
+          python packaging/windows/smoke_test.py --installer dist/installer/ReOrder-Setup-main-win-x64.exe --checksums dist/installer/SHA256SUMS.txt --bundle-dir dist/ReOrder
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: reorder-windows-installer-main
+          path: |
+            dist/installer/ReOrder-Setup-main-win-x64.exe
+            dist/installer/SHA256SUMS.txt
+          retention-days: 7
+          if-no-files-found: error
+
+  publish-main-release:
+    name: Update rolling main-latest GitHub Pre-Release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [verify-backend, verify-frontend, verify-security, build-windows-installer]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download built installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: reorder-windows-installer-main
+          path: dist/installer
+
+      - name: Verify installer SHA-256 checksum
+        working-directory: dist/installer
+        run: sha256sum -c SHA256SUMS.txt
+
+      - name: Move rolling main-latest tag to current commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f main-latest "${{ github.sha }}"
+          git push origin main-latest --force
+
+      - name: Write rolling pre-release notes
+        run: |
+          BUILD_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          SHA_VALUE="$(awk '{print $1}' dist/installer/SHA256SUMS.txt)"
+          cat > release-notes-main-latest.md <<EOF
+          Rolling Windows x64 installer pre-release built automatically from \`main\`.
+
+          - **Commit:** \`${{ github.sha }}\`
+          - **Built (UTC):** \`${BUILD_UTC}\`
+          - **Asset:** \`ReOrder-Setup-main-win-x64.exe\`
+          - **SHA-256:** \`${SHA_VALUE}\`
+
+          ### Verify Checksum
+          **PowerShell (Windows):**
+          \`\`\`powershell
+          Get-FileHash .\ReOrder-Setup-main-win-x64.exe -Algorithm SHA256
+          \`\`\`
+          **Git Bash / Linux:**
+          \`\`\`bash
+          sha256sum -c SHA256SUMS.txt
+          \`\`\`
+
+          ### Unsigned Installer Notice (Windows SmartScreen)
+          This installer is not Authenticode code-signed yet. Windows Defender SmartScreen may show *"Windows protected your PC"*. After verifying the SHA-256 checksum above, click **More info -> Run anyway** to proceed.
+
+          > Note: \`main-latest\` is a rolling pre-release and does **not** replace the latest stable \`v*.*.*\` release.
+          EOF
+
+      - name: Publish/update main-latest GitHub Pre-Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: main-latest
+          target_commitish: ${{ github.sha }}
+          name: "ReOrder Windows Installer (main-latest)"
+          body_path: release-notes-main-latest.md
+          prerelease: true
+          make_latest: false
+          files: |
+            dist/installer/ReOrder-Setup-main-win-x64.exe
+            dist/installer/SHA256SUMS.txt

@@ -50,6 +50,7 @@ from app.description_matcher import (
     search_unmatched_supplier_items,
 )
 from app.models import User
+from app.paths import get_app_dir
 from app.reorder import (
     _normalize_supplier_for_export,
     analyze_stock,
@@ -211,7 +212,7 @@ protected_router = APIRouter(
     dependencies=[Depends(require_auth), Depends(require_csrf)],
 )
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = get_app_dir()
 FEEDS_DIR = DEFAULT_FEEDS_DIR
 DEFAULT_STOCK_FILE = PROJECT_ROOT / "STOCKLEVELINFO.TXT"
 
@@ -1340,7 +1341,7 @@ def _is_truthy_env(name: str, default: str = "false") -> bool:
 def _get_frontend_dist_dir() -> Path:
     override = os.environ.get("FRONTEND_DIST_DIR", "").strip()
     if override:
-        return Path(override).resolve()
+        return Path(override).expanduser().resolve()
     return (PROJECT_ROOT / "frontend" / "dist").resolve()
 
 
