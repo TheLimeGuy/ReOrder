@@ -47,9 +47,11 @@ def _isolated_auth_and_db_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     session_store.active_stock_filename = None
     connector_manager.reset()
     main_module._default_analyze_cache.clear()
+    desc_matcher_module.invalidate_supplier_index_cache()
     yield
     connector_manager.reset()
     main_module._default_analyze_cache.clear()
+    desc_matcher_module.invalidate_supplier_index_cache()
     session_store.state_path = orig_state_path
     session_store.dataset_epoch = orig_epoch
     session_store.last_reset_reason = orig_reason

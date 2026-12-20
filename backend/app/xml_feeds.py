@@ -34,21 +34,38 @@ def _strip_ns(tag: str) -> str:
     return tag
 
 
-def _text(elem: XmlElement, *names: str) -> str:
+def _extract_child_texts(elem: XmlElement) -> tuple[dict[str, str], dict[str, tuple[int, str]]]:
+    """Extract first non-empty stripped text per child tag in a single pass."""
+    exact: dict[str, str] = {}
+    lower_first: dict[str, tuple[int, str]] = {}
+    for idx, child in enumerate(elem):
+        raw_text = child.text
+        if not raw_text:
+            continue
+        val = raw_text.strip()
+        if not val:
+            continue
+        tag = child.tag
+        if tag not in exact:
+            exact[tag] = val
+        tag_lower = _strip_ns(tag).lower()
+        if tag_lower not in lower_first:
+            lower_first[tag_lower] = (idx, val)
+    return exact, lower_first
+
+
+def _text_from_index(exact: dict[str, str], lower_first: dict[str, tuple[int, str]], *names: str) -> str:
     for name in names:
-        child = elem.find(name)
-        if child is not None and child.text:
-            val = child.text.strip()
-            if val:
-                return val
-    # Case-insensitive / namespace-agnostic fallback
-    want = {n.lower() for n in names}
-    for child in elem:
-        if _strip_ns(child.tag).lower() in want and child.text:
-            val = child.text.strip()
-            if val:
-                return val
-    return ""
+        hit = exact.get(name)
+        if hit:
+            return hit
+    best_idx = -1
+    best_val = ""
+    for name in names:
+        entry = lower_first.get(name.lower())
+        if entry is not None and (best_idx == -1 or entry[0] < best_idx):
+            best_idx, best_val = entry
+    return best_val
 
 
 def _first_nested_text(elem: XmlElement, parent_name: str, child_name: str) -> str:
@@ -82,17 +99,18 @@ def _detect_supplier_from_root(root_tag: str, filename: str) -> tuple[str, str]:
 
 
 def _parse_syntech_product(elem: XmlElement, supplier_name: str) -> dict[str, Any] | None:
-    sku = _text(elem, "sku")
-    desc = _text(elem, "name")
+    exact, lower_first = _extract_child_texts(elem)
+    sku = _text_from_index(exact, lower_first, "sku")
+    desc = _text_from_index(exact, lower_first, "name")
     if not sku and not desc:
         return None
-    cpt = _parse_int(_text(elem, "cptstock")) or 0
-    jhb = _parse_int(_text(elem, "jhbstock")) or 0
-    dbn = _parse_int(_text(elem, "dbnstock")) or 0
-    all_images_raw = _text(elem, "all_images")
+    cpt = _parse_int(_text_from_index(exact, lower_first, "cptstock")) or 0
+    jhb = _parse_int(_text_from_index(exact, lower_first, "jhbstock")) or 0
+    dbn = _parse_int(_text_from_index(exact, lower_first, "dbnstock")) or 0
+    all_images_raw = _text_from_index(exact, lower_first, "all_images")
     first_all_img = all_images_raw.split("|", 1)[0].strip() if all_images_raw else ""
     image_url = (
-        _parse_image_url(_text(elem, "featured_image"))
+        _parse_image_url(_text_from_index(exact, lower_first, "featured_image"))
         or _parse_image_url(first_all_img)
         or _parse_image_url(_first_nested_text(elem, "additional_images", "additional_image"))
     )
@@ -101,129 +119,137 @@ def _parse_syntech_product(elem: XmlElement, supplier_name: str) -> dict[str, An
         "sku": sku,
         "vendorCode": sku or None,
         "brand": None,
-        "barcode": _text(elem, "ean", "upc", "barcode") or None,
+        "barcode": _text_from_index(exact, lower_first, "ean", "upc", "barcode") or None,
         "description": desc or sku,
-        "price": _parse_float(_text(elem, "price")),
+        "price": _parse_float(_text_from_index(exact, lower_first, "price")),
         "stockQty": cpt + jhb + dbn,
         "stockBreakdown": f"CPT: {cpt}, JHB: {jhb}, DBN: {dbn}",
-        "eta": _text(elem, "nextshipmenteta") or None,
-        "url": _parse_http_url(_text(elem, "url")),
+        "eta": _text_from_index(exact, lower_first, "nextshipmenteta") or None,
+        "url": _parse_http_url(_text_from_index(exact, lower_first, "url")),
         "imageUrl": image_url,
-        "category": _text(elem, "categories", "categorytree") or None,
-        "weight": _parse_float(_text(elem, "weight")),
-        "boxWidth": _parse_float(_text(elem, "width")),
-        "boxLength": _parse_float(_text(elem, "length")),
-        "boxHeight": _parse_float(_text(elem, "height")),
-        "warranty": _parse_int(_text(elem, "warranty")),
+        "category": _text_from_index(exact, lower_first, "categories", "categorytree") or None,
+        "weight": _parse_float(_text_from_index(exact, lower_first, "weight")),
+        "boxWidth": _parse_float(_text_from_index(exact, lower_first, "width")),
+        "boxLength": _parse_float(_text_from_index(exact, lower_first, "length")),
+        "boxHeight": _parse_float(_text_from_index(exact, lower_first, "height")),
+        "warranty": _parse_int(_text_from_index(exact, lower_first, "warranty")),
     }
 
 
 def _parse_pinnacle_product(elem: XmlElement, supplier_name: str) -> dict[str, Any] | None:
-    sku = _text(elem, "StockCode")
-    desc = _text(elem, "ProdName")
+    exact, lower_first = _extract_child_texts(elem)
+    sku = _text_from_index(exact, lower_first, "StockCode")
+    desc = _text_from_index(exact, lower_first, "ProdName")
     if not sku and not desc:
         return None
     return {
         "supplierName": supplier_name,
         "sku": sku,
         "vendorCode": sku or None,
-        "brand": _text(elem, "Brand") or None,
-        "barcode": _text(elem, "BarcodeEAN", "BarcodeUPC") or None,
+        "brand": _text_from_index(exact, lower_first, "Brand") or None,
+        "barcode": _text_from_index(exact, lower_first, "BarcodeEAN", "BarcodeUPC") or None,
         "description": desc or sku,
-        "price": _parse_float(_text(elem, "ProdPriceExclVAT")),
-        "stockQty": _parse_int(_text(elem, "ProdQty")),
+        "price": _parse_float(_text_from_index(exact, lower_first, "ProdPriceExclVAT")),
+        "stockQty": _parse_int(_text_from_index(exact, lower_first, "ProdQty")),
         "stockBreakdown": None,
         "eta": None,
-        "url": _parse_http_url(_text(elem, "ProdExternalURL")),
-        "imageUrl": _parse_image_url(_text(elem, "ProdImg")),
-        "category": _text(elem, "TopCat", "category_tree") or None,
+        "url": _parse_http_url(_text_from_index(exact, lower_first, "ProdExternalURL")),
+        "imageUrl": _parse_image_url(_text_from_index(exact, lower_first, "ProdImg")),
+        "category": _text_from_index(exact, lower_first, "TopCat", "category_tree") or None,
     }
 
 
 def _parse_rct_product(elem: XmlElement, supplier_name: str) -> dict[str, Any] | None:
-    sku = _text(elem, "Code")
-    desc = _text(elem, "Title", "Description")
+    exact, lower_first = _extract_child_texts(elem)
+    sku = _text_from_index(exact, lower_first, "Code")
+    desc = _text_from_index(exact, lower_first, "Title", "Description")
     if not sku and not desc:
         return None
-    eta = _text(elem, "Eta")
+    eta = _text_from_index(exact, lower_first, "Eta")
     return {
         "supplierName": supplier_name,
         "sku": sku,
-        "vendorCode": _text(elem, "VendorCode") or sku or None,
-        "brand": _text(elem, "ProductLine") or None,
-        "barcode": _text(elem, "UpcBarcode") or None,
+        "vendorCode": _text_from_index(exact, lower_first, "VendorCode") or sku or None,
+        "brand": _text_from_index(exact, lower_first, "ProductLine") or None,
+        "barcode": _text_from_index(exact, lower_first, "UpcBarcode") or None,
         "description": desc or sku,
-        "price": _parse_float(_text(elem, "SellingPrice")),
-        "stockQty": _parse_int(_text(elem, "OnHand")),
+        "price": _parse_float(_text_from_index(exact, lower_first, "SellingPrice")),
+        "stockQty": _parse_int(_text_from_index(exact, lower_first, "OnHand")),
         "stockBreakdown": None,
         "eta": eta[:10] if eta else None,
         "url": None,
         "imageUrl": None,
-        "category": _text(elem, "ProductLine") or None,
+        "category": _text_from_index(exact, lower_first, "ProductLine") or None,
     }
 
 
 def _parse_asbis_product(elem: XmlElement, supplier_name: str) -> dict[str, Any] | None:
-    sku = _text(elem, "ProductCode")
-    desc = _text(elem, "ProductDescription")
+    exact, lower_first = _extract_child_texts(elem)
+    sku = _text_from_index(exact, lower_first, "ProductCode")
+    desc = _text_from_index(exact, lower_first, "ProductDescription")
     if not sku and not desc:
         return None
-    image_url = _parse_image_url(_first_nested_text(elem, "Images", "Image")) or _parse_image_url(_text(elem, "Image"))
-    price = _parse_float(_text(elem, "MY_PRICE", "Price", "RETAIL_PRICE", "Cost"))
-    stock_qty = _parse_int(_text(elem, "AVAIL", "Stock", "StockQty", "Qty", "Available"))
+    image_url = _parse_image_url(_first_nested_text(elem, "Images", "Image")) or _parse_image_url(
+        _text_from_index(exact, lower_first, "Image")
+    )
+    price = _parse_float(_text_from_index(exact, lower_first, "MY_PRICE", "Price", "RETAIL_PRICE", "Cost"))
+    stock_qty = _parse_int(_text_from_index(exact, lower_first, "AVAIL", "Stock", "StockQty", "Qty", "Available"))
     return {
         "supplierName": supplier_name,
         "sku": sku,
         "vendorCode": sku or None,
-        "brand": _text(elem, "Vendor") or None,
-        "barcode": _text(elem, "EAN", "UPC", "Barcode") or None,
+        "brand": _text_from_index(exact, lower_first, "Vendor") or None,
+        "barcode": _text_from_index(exact, lower_first, "EAN", "UPC", "Barcode") or None,
         "description": desc or sku,
         "price": price,
         "stockQty": stock_qty,
         "stockBreakdown": None,
         "eta": None,
-        "url": _parse_http_url(_text(elem, "ProductCard")),
+        "url": _parse_http_url(_text_from_index(exact, lower_first, "ProductCard")),
         "imageUrl": image_url,
-        "category": _text(elem, "ProductType", "Category") or None,
-        "weight": _parse_float(_text(elem, "Weight")),
+        "category": _text_from_index(exact, lower_first, "ProductType", "Category") or None,
+        "weight": _parse_float(_text_from_index(exact, lower_first, "Weight")),
     }
 
 
 def _parse_asbis_price_product(elem: XmlElement, supplier_name: str) -> dict[str, Any] | None:
-    sku = _text(elem, "WIC")
-    desc = _text(elem, "DESCRIPTION")
+    exact, lower_first = _extract_child_texts(elem)
+    sku = _text_from_index(exact, lower_first, "WIC")
+    desc = _text_from_index(exact, lower_first, "DESCRIPTION")
     if not sku and not desc:
         return None
-    raw_ean = _text(elem, "EAN")
+    raw_ean = _text_from_index(exact, lower_first, "EAN")
     barcode = raw_ean if raw_ean and raw_ean != "0" else None
     return {
         "supplierName": supplier_name,
         "sku": sku,
         "vendorCode": sku or None,
-        "brand": _text(elem, "VENDOR_NAME") or None,
+        "brand": _text_from_index(exact, lower_first, "VENDOR_NAME") or None,
         "barcode": barcode,
         "description": desc or sku,
-        "price": _parse_float(_text(elem, "MY_PRICE", "RETAIL_PRICE")),
-        "stockQty": _parse_int(_text(elem, "AVAIL")),
+        "price": _parse_float(_text_from_index(exact, lower_first, "MY_PRICE", "RETAIL_PRICE")),
+        "stockQty": _parse_int(_text_from_index(exact, lower_first, "AVAIL")),
         "stockBreakdown": None,
         "eta": None,
-        "url": _parse_http_url(_text(elem, "PRODUCT_CARD")),
-        "imageUrl": _parse_image_url(_text(elem, "SMALL_IMAGE")),
-        "category": _text(elem, "GROUP_NAME") or None,
-        "warranty": _parse_int(_text(elem, "WARRANTYTERM")),
+        "url": _parse_http_url(_text_from_index(exact, lower_first, "PRODUCT_CARD")),
+        "imageUrl": _parse_image_url(_text_from_index(exact, lower_first, "SMALL_IMAGE")),
+        "category": _text_from_index(exact, lower_first, "GROUP_NAME") or None,
+        "warranty": _parse_int(_text_from_index(exact, lower_first, "WARRANTYTERM")),
     }
 
 
 def _parse_generic_product(elem: XmlElement, supplier_name: str) -> dict[str, Any] | None:
-    sku = _text(elem, "sku", "code", "stockcode", "productcode", "partnumber", "itemno")
-    desc = _text(elem, "name", "title", "prodname", "productdescription", "description")
+    exact, lower_first = _extract_child_texts(elem)
+    sku = _text_from_index(exact, lower_first, "sku", "code", "stockcode", "productcode", "partnumber", "itemno")
+    desc = _text_from_index(exact, lower_first, "name", "title", "prodname", "productdescription", "description")
     if not sku and not desc:
         return None
-    price = _parse_float(_text(elem, "price", "sellingprice", "prodpriceexclvat", "cost"))
-    qty = _parse_int(_text(elem, "qty", "prodqty", "onhand", "stock", "stockqty"))
+    price = _parse_float(_text_from_index(exact, lower_first, "price", "sellingprice", "prodpriceexclvat", "cost"))
+    qty = _parse_int(_text_from_index(exact, lower_first, "qty", "prodqty", "onhand", "stock", "stockqty"))
     image_url = _parse_image_url(
-        _text(
-            elem,
+        _text_from_index(
+            exact,
+            lower_first,
             "featured_image",
             "prodimg",
             "image",
@@ -238,23 +264,35 @@ def _parse_generic_product(elem: XmlElement, supplier_name: str) -> dict[str, An
     return {
         "supplierName": supplier_name,
         "sku": sku,
-        "vendorCode": _text(elem, "vendorcode") or sku or None,
-        "brand": _text(elem, "brand", "vendor", "productline") or None,
-        "barcode": _text(elem, "barcode", "barcodeean", "barcodeupc", "upcbarcode", "ean", "upc") or None,
+        "vendorCode": _text_from_index(exact, lower_first, "vendorcode") or sku or None,
+        "brand": _text_from_index(exact, lower_first, "brand", "vendor", "productline") or None,
+        "barcode": _text_from_index(
+            exact, lower_first, "barcode", "barcodeean", "barcodeupc", "upcbarcode", "ean", "upc"
+        )
+        or None,
         "description": desc or sku,
         "price": price,
         "stockQty": qty,
         "stockBreakdown": None,
-        "eta": _text(elem, "eta", "nextshipmenteta") or None,
-        "url": _parse_http_url(_text(elem, "url", "prodexternalurl", "productcard")),
+        "eta": _text_from_index(exact, lower_first, "eta", "nextshipmenteta") or None,
+        "url": _parse_http_url(_text_from_index(exact, lower_first, "url", "prodexternalurl", "productcard")),
         "imageUrl": image_url,
-        "category": _text(elem, "category", "categories", "categorytree", "topcat", "category_tree", "producttype")
+        "category": _text_from_index(
+            exact,
+            lower_first,
+            "category",
+            "categories",
+            "categorytree",
+            "topcat",
+            "category_tree",
+            "producttype",
+        )
         or None,
-        "weight": _parse_float(_text(elem, "weight")),
-        "boxWidth": _parse_float(_text(elem, "width", "boxwidth")),
-        "boxLength": _parse_float(_text(elem, "length", "boxlength")),
-        "boxHeight": _parse_float(_text(elem, "height", "boxheight")),
-        "warranty": _parse_int(_text(elem, "warranty", "warant")),
+        "weight": _parse_float(_text_from_index(exact, lower_first, "weight")),
+        "boxWidth": _parse_float(_text_from_index(exact, lower_first, "width", "boxwidth")),
+        "boxLength": _parse_float(_text_from_index(exact, lower_first, "length", "boxlength")),
+        "boxHeight": _parse_float(_text_from_index(exact, lower_first, "height", "boxheight")),
+        "warranty": _parse_int(_text_from_index(exact, lower_first, "warranty", "warant")),
     }
 
 
@@ -487,6 +525,15 @@ class XmlFeedRegistry:
     def _next_revision(self) -> int:
         self._revision += 1
         return self._revision
+
+    def sync_local_directory_with_version(
+        self,
+        directory: Path,
+    ) -> tuple[list[dict[str, Any]], tuple[tuple[str, int, int | None, int | None, int], ...]]:
+        """Sync local supplier feeds and atomically return (summaries, version_key)."""
+        with self._lock:
+            summaries = self.sync_local_directory(directory)
+            return summaries, self._version_key_unlocked()
 
     def sync_local_directory(self, directory: Path) -> list[dict[str, Any]]:
         """Load or refresh *.xml, *.csv, and *.tsv supplier feeds in the configured feeds directory (``FEEDS_DIR``), caching by mtime & size."""

@@ -2,15 +2,27 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import math
 import re
+import time
 import zipfile
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from app.description_matcher import assign_similarity_groups, load_dictionary, match_catalog_to_supplier_items
+from app.description_matcher import (
+    SupplierMatchIndex,
+    _FeatureTable,
+    _prepare_config,
+    assign_similarity_groups,
+    load_dictionary,
+    match_catalog_to_supplier_items,
+    populate_alternatives_for_items,
+)
 from app.security import sanitize_csv_cell
+
+logger = logging.getLogger(__name__)
 
 _PERIOD_COL_RE = re.compile(r"^PERIOD\s+(\d+)$", re.IGNORECASE)
 
@@ -208,6 +220,10 @@ def analyze_stock(
     needs_order_only: bool = True,
     cover_months: float = 1.0,
     supplier_items: list[dict[str, Any]] | None = None,
+    *,
+    config: dict[str, Any] | None = None,
+    supplier_index: SupplierMatchIndex | None = None,
+    timing_out: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Build reorder analysis records and filter metadata from a parsed StockTable.
 
@@ -216,10 +232,15 @@ def analyze_stock(
     ``assign_similarity_groups()`` so confirmed primary-supplier out-of-stock
     items can bypass the ``averageSales > 4`` grouping exclusion (#57). When
     ``needs_order_only=True``, cross-brand alternatives are only computed on the
-    filtered result set after grouping.
+    filtered result set after grouping, reusing the Pass 1 feature table,
+    supplier index, and match state.
     """
     if not math.isfinite(cover_months) or cover_months <= 0:
         raise ValueError("cover_months must be a positive finite number")
+    collect_timing = timing_out is not None or logger.isEnabledFor(logging.DEBUG)
+    t_stage_start = time.perf_counter() if collect_timing else 0.0
+    timings: dict[str, float] = timing_out if timing_out is not None else {}
+
     period_cols = _detect_period_columns(df.columns)
     period_labels = [_format_period_label(col) for col in period_cols]
     all_items: list[dict[str, Any]] = []
@@ -263,34 +284,77 @@ def analyze_stock(
             }
         )
 
-    config = load_dictionary()
+    if collect_timing:
+        timings["row_stats_ms"] = (time.perf_counter() - t_stage_start) * 1000.0
+
+    resolved_config = config if config is not None else load_dictionary()
+    prepared = supplier_index.prepared if supplier_index is not None else _prepare_config(resolved_config)
+    ft_cat: _FeatureTable | None = None
+    sup_idx: SupplierMatchIndex | None = supplier_index
+    match_states: list[tuple[dict[int, tuple[str, int]], set[int], set[int]]] | None = None
+
     if supplier_items:
+        ft_cat = _FeatureTable(all_items, resolved_config, code_key="itemNo", _prepared=prepared)
+        if sup_idx is None:
+            t_idx = time.perf_counter() if collect_timing else 0.0
+            sup_idx = SupplierMatchIndex(supplier_items, resolved_config, _prepared=prepared)
+            if collect_timing:
+                timings["supplier_index_build_ms"] = (time.perf_counter() - t_idx) * 1000.0
         # Match supplier stock status before grouping so confirmed primary-supplier OOS
         # items are eligible to group even when averageSales > 4 (#57).
+        t_match = time.perf_counter() if collect_timing else 0.0
+        match_states = [] if needs_order_only else None
         match_catalog_to_supplier_items(
             all_items,
             supplier_items,
-            config,
+            resolved_config,
             include_alternatives=not needs_order_only,
+            _ft_cat=ft_cat,
+            _supplier_index=sup_idx,
+            _prepared=prepared,
+            _match_state_out=match_states,
         )
-    assign_similarity_groups(all_items, config)
+        if collect_timing:
+            timings["match_ms"] = (time.perf_counter() - t_match) * 1000.0
+
+    t_group = time.perf_counter() if collect_timing else 0.0
+    assign_similarity_groups(all_items, resolved_config, _ft=ft_cat, _prepared=prepared)
+    if collect_timing:
+        timings["group_ms"] = (time.perf_counter() - t_group) * 1000.0
 
     if needs_order_only:
         # Keep any item that needs ordering OR belongs to a group with an item needing ordering
         groups_needing_order = {item["groupId"] for item in all_items if item["needsOrder"] and item.get("groupId")}
-        items = [
-            item
-            for item in all_items
+        filtered_indices = [
+            idx
+            for idx, item in enumerate(all_items)
             if item["needsOrder"] or (item.get("groupId") and item["groupId"] in groups_needing_order)
         ]
-        if supplier_items:
-            match_catalog_to_supplier_items(items, supplier_items, config, include_alternatives=True)
+        items = [all_items[idx] for idx in filtered_indices]
+        if supplier_items and ft_cat is not None and sup_idx is not None and match_states is not None:
+            t_alt = time.perf_counter() if collect_timing else 0.0
+            populate_alternatives_for_items(all_items, filtered_indices, ft_cat, sup_idx, match_states)
+            if collect_timing:
+                timings["alt_ms"] = (time.perf_counter() - t_alt) * 1000.0
     else:
         items = all_items
 
     if supplier_items is not None and not supplier_items:
         # Feeds enabled but none loaded: attach empty supplierMatches/imageUrl cleanly.
-        match_catalog_to_supplier_items(items, supplier_items, config)
+        match_catalog_to_supplier_items(items, supplier_items, resolved_config)
+
+    if logger.isEnabledFor(logging.DEBUG):
+        logger.debug(
+            "analyze_stock items=%d total=%d reorder=%d row_stats_ms=%.2f index_ms=%.2f match_ms=%.2f group_ms=%.2f alt_ms=%.2f",
+            len(items),
+            len(all_items),
+            reorder_count,
+            timings.get("row_stats_ms", 0.0),
+            timings.get("supplier_index_build_ms", 0.0),
+            timings.get("match_ms", 0.0),
+            timings.get("group_ms", 0.0),
+            timings.get("alt_ms", 0.0),
+        )
 
     return {
         "items": items,
@@ -299,7 +363,7 @@ def analyze_stock(
         "reorderCount": reorder_count,
         "suppliers": sorted(suppliers_set),
         "categories": sorted(categories_set),
-        "dictionary": config,
+        "dictionary": resolved_config,
         "periodLabels": period_labels,
     }
 
