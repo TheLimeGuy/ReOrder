@@ -11,6 +11,7 @@ import { UndoToast } from "./components/UndoToast";
 import { AuthProvider, AuthUser, useAuth } from "./hooks/useAuth";
 import { useDeviceSession } from "./hooks/useDeviceSession";
 import { useSharedCartAndOrders } from "./hooks/useSharedCartAndOrders";
+import { useSupplierDeliveryMinimums } from "./hooks/useSupplierDeliveryMinimums";
 import { useTheme } from "./hooks/useTheme";
 import { useViewMode } from "./hooks/useViewMode";
 import { apiFetch } from "./lib/apiClient";
@@ -69,6 +70,7 @@ import {
   PageSizeOption,
   SortDirection,
   SortKey,
+  StockItem,
   SupplierMatch,
   XmlSearchResponse,
 } from "./types/stock";
@@ -205,6 +207,10 @@ function AuthenticatedWorkspace({
   const [resetVersion, setResetVersion] = useState(0);
   const [resetToken, setResetToken] = useState(0);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const [fullCatalogSnapshot, setFullCatalogSnapshot] = useState<{
+    key: string;
+    items: StockItem[];
+  } | null>(null);
 
   const [sortKey, setSortKey] = useState<SortKey>("averageSales");
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
@@ -333,6 +339,13 @@ function AuthenticatedWorkspace({
     rescanTicketDocuments,
   } = shared;
 
+  const isCheckoutRoute = location.pathname === "/checkout";
+  const {
+    minimums: deliveryMinimums,
+    refreshMinimums: refreshDeliveryMinimums,
+    saveDeliveryMinimum,
+  } = useSupplierDeliveryMinimums(isCheckoutRoute);
+
   const {
     savedPosition,
     activeStockName,
@@ -350,7 +363,61 @@ function AuthenticatedWorkspace({
       void refreshOrders();
       setOrdersRevision((r) => r + 1);
     },
+    onSupplierSettingsUpdated: () => {
+      if (isCheckoutRoute) {
+        void refreshDeliveryMinimums();
+      }
+    },
   });
+
+  const checkoutCatalogKey = useMemo(() => {
+    if (!data) return "";
+    const feedsSig = (data.loadedFeeds ?? []).map((f) => f.feedId).join(",");
+    return `${data.datasetEpoch ?? 1}::${coverMonths}::${feedsSig}`;
+  }, [data, coverMonths]);
+
+  useEffect(() => {
+    if (!isCheckoutRoute || !needsOrderOnly || !data || !checkoutCatalogKey) {
+      return;
+    }
+    if (fullCatalogSnapshot?.key === checkoutCatalogKey) {
+      return;
+    }
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      needs_order_only: "false",
+      cover_months: String(coverMonths),
+    });
+    void apiFetch(`/api/default?${params.toString()}`, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const json: AnalyzeResponse = await res.json();
+        if (controller.signal.aborted) return;
+        setFullCatalogSnapshot({ key: checkoutCatalogKey, items: json.items });
+      })
+      .catch(() => {
+        // Ignore; CheckoutPage falls back gracefully to loaded data.items
+      });
+    return () => controller.abort();
+  }, [isCheckoutRoute, needsOrderOnly, data, coverMonths, checkoutCatalogKey, fullCatalogSnapshot]);
+
+  const checkoutStockItems = useMemo(() => {
+    const base =
+      needsOrderOnly && fullCatalogSnapshot?.key === checkoutCatalogKey
+        ? fullCatalogSnapshot.items
+        : (data?.items ?? []);
+    if (Object.keys(supplierOverrides).length === 0) return base;
+    return base.map((item) => {
+      const override = supplierOverrides[item.itemNo];
+      return override !== undefined
+        ? {
+            ...item,
+            supplier: override,
+            supplierMatches: applySupplierOverrideToMatches(item.supplierMatches, override),
+          }
+        : item;
+    });
+  }, [needsOrderOnly, fullCatalogSnapshot, checkoutCatalogKey, data?.items, supplierOverrides]);
 
   useEffect(() => {
     try {
@@ -1320,7 +1387,7 @@ function AuthenticatedWorkspace({
                 <CheckoutPage
                   cart={cart}
                   orders={orders}
-                  stockItems={data?.items ?? []}
+                  stockItems={checkoutStockItems}
                   getPendingStatus={getPendingStatus}
                   onUpdateQty={updateCartQty}
                   onRemoveItem={removeCartItem}
@@ -1328,6 +1395,10 @@ function AuthenticatedWorkspace({
                   onCheckoutSupplier={checkoutSupplier}
                   onAddToExistingOrder={addCartToOrder}
                   onOpenImportDefaults={() => setStockImportDefaultsOpen(true)}
+                  deliveryMinimums={deliveryMinimums}
+                  onSaveDeliveryMinimum={saveDeliveryMinimum}
+                  onAddToCart={handleRequestAddToCart}
+                  coverMonths={coverMonths}
                   busy={cartBusy}
                   cartLoading={cartLoading}
                   cartError={cartError}
