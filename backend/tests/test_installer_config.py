@@ -44,10 +44,14 @@ def test_inno_setup_script_directives_and_data_safety() -> None:
         r"WizardSmallImageFile=..\assets\wizard-small.bmp",
         "ArchitecturesAllowed=x64compatible",
         "ArchitecturesInstallIn64BitMode=x64compatible",
+        "VersionInfoVersion={#AppNumericVersion}",
+        "VersionInfoProductVersion={#AppNumericVersion}",
         "UninstallSilent()",
         "MB_DEFBUTTON2",
     ):
         assert required in iss, f"Missing {required!r} in reorder.iss"
+
+    assert "VersionInfoProductVersion={#AppVersion}" not in iss
 
     # Never unconditionally delete user data on uninstall
     assert "[UninstallDelete]" not in iss or "DelTree" not in iss.split("[UninstallDelete]", 1)[1].split("[", 1)[0]

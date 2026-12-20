@@ -177,6 +177,8 @@ def resolve_data_path(*relative_parts: str, data_dir: Path | None = None, allow_
         if ".." in subparts or "." in subparts:
             raise ValueError("Path traversal is not allowed")
         cleaned.extend(subparts)
+    if not allow_subdirs and len(cleaned) > 1:
+        raise ValueError("Subdirectory path is not allowed")
     if not cleaned:
         raise ValueError("Target path cannot be empty")
     candidate = base_resolved.joinpath(*cleaned).resolve()

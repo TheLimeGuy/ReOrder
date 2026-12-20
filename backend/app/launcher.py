@@ -394,12 +394,11 @@ def _open_browser_when_ready(
 
 def _install_stop_handlers(
     stop_event: threading.Event,
-    trigger_shutdown: Callable[[], None],
+    on_signal: Callable[[], None],
 ) -> None:
-    def _handle_signal(signum: int, _frame: Any) -> None:
-        logger.info("Received signal %s; shutting down gracefully.", signum)
+    def _handle_signal(_signum: int, _frame: Any) -> None:
+        on_signal()
         stop_event.set()
-        trigger_shutdown()
 
     for sig_name in ("SIGINT", "SIGTERM", "SIGBREAK"):
         sig = getattr(signal, sig_name, None)
@@ -453,6 +452,8 @@ def _install_windows_console_handler(
 
         callback = handler_type(_handler)
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.SetConsoleCtrlHandler.argtypes = [handler_type, ctypes.c_bool]
+        kernel32.SetConsoleCtrlHandler.restype = ctypes.c_bool
         kernel32.SetConsoleCtrlHandler(callback, True)
         return callback
     except Exception:
@@ -526,11 +527,14 @@ def run_server(
 
         local_stop = stop_event if stop_event is not None else threading.Event()
 
+        def _mark_exit() -> None:
+            server.should_exit = True
+
         def _trigger_shutdown() -> None:
             server.should_exit = True
             session_store.close_all_subscribers()
 
-        _install_stop_handlers(local_stop, _trigger_shutdown)
+        _install_stop_handlers(local_stop, _mark_exit)
         _win_ctrl_ref = _install_windows_console_handler(local_stop, _trigger_shutdown)
         _watcher = _start_stop_watcher(local_stop, stop_file, _trigger_shutdown)
 

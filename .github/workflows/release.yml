@@ -65,7 +65,7 @@ jobs:
           pip-audit -r backend/requirements-dev.txt
 
       - name: Python SAST (bandit)
-        run: bandit -r backend/app -ll
+        run: bandit -r backend/app packaging/ -ll
 
       - uses: actions/setup-node@v4
         with:

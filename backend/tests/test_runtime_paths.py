@@ -205,6 +205,13 @@ def test_path_traversal_rejected(tmp_path: Path, bad_part: str) -> None:
         paths_module.resolve_data_path(bad_part, data_dir=data_dir)
 
 
+def test_resolve_data_path_rejects_multi_arg_subdirs_when_disallowed(tmp_path: Path) -> None:
+    data_dir = tmp_path / "Jane Doe" / "ReOrder Data"
+    data_dir.mkdir(parents=True)
+    with pytest.raises(ValueError, match="Subdirectory path"):
+        paths_module.resolve_data_path("feeds", "sample.xml", data_dir=data_dir, allow_subdirs=False)
+
+
 def test_security_resolve_contained_path_with_spaces(tmp_path: Path) -> None:
     base = tmp_path / "Jane Doe" / "ReOrder Data"
     base.mkdir(parents=True)

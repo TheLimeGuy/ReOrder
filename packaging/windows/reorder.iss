@@ -45,10 +45,11 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 VersionInfoVersion={#AppNumericVersion}
+VersionInfoTextVersion={#AppVersion}
 VersionInfoCompany=TheLimeGuy
 VersionInfoDescription=ReOrder — Stock Replenishment Desktop Installer
 VersionInfoProductName=ReOrder — Stock Replenishment
-VersionInfoProductVersion={#AppVersion}
+VersionInfoProductVersion={#AppNumericVersion}
 VersionInfoCopyright=Copyright (c) TheLimeGuy (MIT License)
 
 [Languages]
