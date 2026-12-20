@@ -121,6 +121,11 @@ def get_pricing_settings_path(data_dir: Path | None = None) -> Path:
     return base / "pricing_settings.json"
 
 
+def get_supplier_connectors_path(data_dir: Path | None = None) -> Path:
+    base = data_dir.resolve() if data_dir is not None else get_data_dir()
+    return base / "supplier_connectors.json"
+
+
 def get_logs_dir(data_dir: Path | None = None) -> Path:
     base = data_dir.resolve() if data_dir is not None else get_data_dir()
     return base / "logs"
