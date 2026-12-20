@@ -231,8 +231,9 @@ def test_usb2_normalization_and_category_type_inference() -> None:
     assert ft.type_sets[1] == {microsd_idx}
     assert ft.type_sets[2] == {notebook_idx}
 
-    # Non-FD USB2 hub does not infer flashdrive
-    assert ft.type_sets[3] == set()
+    # Non-FD USB2 hub does not infer flashdrive (it is typed as hub)
+    hub_idx = next(i for i, g in enumerate(cfg["exclusiveTypes"]) if "hub" in g)
+    assert ft.type_sets[3] == {hub_idx}
 
 
 def test_cross_brand_alternative_grouping_cables_and_supplier_categories() -> None:
@@ -364,8 +365,8 @@ def test_cross_brand_cpu_tier_normalization_all_tiers() -> None:
         assert normalize_for_search(f"ACER R{tier}-7520U 8GB", cfg) == f"acer {expected} 7520u 8gb"
         assert normalize_for_search(f"LENOVO Ryzen AI {tier} 340 16GB", cfg) == f"lenovo {expected} 340 16gb"
 
-    # Guardrails: non-CPU SKUs/units must not become cpu-tier-* tokens
-    assert normalize_for_search("SANDISK ULTRA 3.0 64GB", cfg) == "sandisk ultra 3 64gb"
+    # Guardrails: non-CPU SKUs/units must not become cpu-tier-* tokens, and 3.0 stays 3.0 (never standalone "3")
+    assert normalize_for_search("SANDISK ULTRA 3.0 64GB", cfg) == "sandisk ultra 3.0 64gb"
     assert normalize_for_search("SANDISK ULTRA 5GB", cfg) == "sandisk ultra 5gb"
     assert normalize_for_search("CORE 500 PSU", cfg) == "core 500 psu"
 
@@ -525,3 +526,586 @@ def test_lowercase_never_group_suppresses_always_group_across_matchers() -> None
     )
     assert grouped[0]["groupId"] is None
     assert grouped[1]["groupId"] is None
+
+
+def test_dictionary_structural_integrity() -> None:
+    import json
+
+    from app.description_matcher import DICTIONARY_PATH
+
+    raw = json.loads(DICTIONARY_PATH.read_text(encoding="utf-8"))
+    for section in (
+        "synonyms",
+        "typos",
+        "phraseReplacements",
+        "ignoredForGrouping",
+        "categoryTypes",
+        "supplierCategoryTypes",
+        "exclusiveTypes",
+        "strictTypes",
+        "brandTokens",
+        "descriptionTemplates",
+        "descriptionAbbreviations",
+    ):
+        assert section in raw, f"Missing dictionary section: {section}"
+
+    # 1. Zero self-mappings, canonical lowercase/trimmed keys & values, and zero multi-hop cycles/chains
+    for section in ("synonyms", "typos", "phraseReplacements", "supplierCategoryTypes"):
+        mapping: dict[str, str] = raw[section]
+        for k, v in mapping.items():
+            assert k == k.strip().lower(), f"{section} key not canonical lowercase/trimmed: {k!r}"
+            assert v == v.strip().lower(), f"{section} value not canonical lowercase/trimmed: {k!r} -> {v!r}"
+            assert k != v, f"Self-mapping in {section}: {k!r} -> {v!r}"
+
+    for section in ("synonyms", "typos", "descriptionAbbreviations"):
+        mapping = raw[section]
+        for k, v in mapping.items():
+            assert k.strip().lower() != v.strip().lower(), f"Self-mapping in {section}: {k!r}"
+            assert v not in mapping, f"Multi-hop chain/cycle in {section}: {k!r} -> {v!r} -> {mapping[v]!r}"
+
+    # 2. Zero duplicate keys across normalization sections
+    assert not (set(raw["synonyms"]) & set(raw["typos"]))
+    assert not (set(raw["synonyms"]) & set(raw["phraseReplacements"]))
+
+    # 3. Zero duplicates inside token lists & canonical lowercase/trimmed form
+    for list_key in ("ignoredForGrouping", "brandTokens"):
+        seen: set[str] = set()
+        for entry in raw[list_key]:
+            assert entry == entry.strip().lower(), f"{list_key} entry not canonical: {entry!r}"
+            assert entry not in seen, f"Duplicate entry in {list_key}: {entry!r}"
+            seen.add(entry)
+
+    exc_map: dict[str, int] = {}
+    for idx, group in enumerate(raw["exclusiveTypes"]):
+        for kw in group:
+            assert kw == kw.strip().lower()
+            assert kw not in exc_map, f"Duplicate keyword in exclusiveTypes: {kw!r}"
+            exc_map[kw] = idx
+
+    strict_map: dict[str, int] = {}
+    for idx, group in enumerate(raw["strictTypes"]):
+        for kw in group:
+            assert kw == kw.strip().lower()
+            assert kw not in strict_map, f"Duplicate keyword in strictTypes: {kw!r}"
+            strict_map[kw] = idx
+
+    # 4. Zero contradictions between synonyms, ignoredForGrouping, brandTokens, exclusiveTypes, and strictTypes
+    ignored = set(raw["ignoredForGrouping"])
+    brands = set(raw["brandTokens"])
+    assert not (ignored & set(exc_map)), f"ignoredForGrouping overlaps exclusiveTypes: {ignored & set(exc_map)}"
+    assert not (ignored & set(strict_map)), f"ignoredForGrouping overlaps strictTypes: {ignored & set(strict_map)}"
+    assert not (ignored & brands), f"ignoredForGrouping overlaps brandTokens: {ignored & brands}"
+    assert not (brands & set(exc_map)), f"brandTokens overlaps exclusiveTypes: {brands & set(exc_map)}"
+    assert not (brands & set(strict_map)), f"brandTokens overlaps strictTypes: {brands & set(strict_map)}"
+
+    for src, dst in raw["synonyms"].items():
+        if src in exc_map and dst in exc_map:
+            assert exc_map[src] == exc_map[dst], f"Synonym contradicts exclusiveTypes: {src!r} -> {dst!r}"
+        if src in strict_map and dst in strict_map:
+            assert strict_map[src] == strict_map[dst], f"Synonym contradicts strictTypes: {src!r} -> {dst!r}"
+        assert not (src in strict_map and dst in exc_map), f"Synonym maps strictType {src!r} into exclusiveType {dst!r}"
+        assert not (src in exc_map and dst in strict_map), f"Synonym maps exclusiveType {src!r} into strictType {dst!r}"
+
+    # 5. Mutually exclusive spec terms occupy distinct strictTypes groups
+    disjoint_sets = [
+        ("sodimm", "udimm", "rdimm"),
+        ("ecc", "nonecc"),
+        ("gigabit", "10/100"),
+        ("gold", "platinum", "bronze"),
+        ("surveillance", "nas", "enterprise"),
+        ("online", "line-interactive", "offline"),
+        ("micro-hdmi", "mini-hdmi"),
+        ("am4", "am5", "lga1700", "lga1851", "lga1200", "lga1151"),
+    ]
+    for disjoint_group in disjoint_sets:
+        ids = [strict_map[tok] for tok in disjoint_group]
+        assert len(set(ids)) == len(disjoint_group), (
+            f"Mutually exclusive tokens share strictTypes group: {disjoint_group}"
+        )
+
+    # 6. Category mappings resolve to exclusiveTypes (except template-only "cable")
+    for cat_code, target in raw["categoryTypes"].items():
+        assert target in exc_map, f"categoryTypes[{cat_code!r}] -> {target!r} missing from exclusiveTypes"
+    for sup_cat, target in raw["supplierCategoryTypes"].items():
+        if target == "cable":
+            continue
+        assert target in exc_map, f"supplierCategoryTypes[{sup_cat!r}] -> {target!r} missing from exclusiveTypes"
+
+
+def test_short_token_ink_color_and_normalization_traps() -> None:
+    cfg = load_dictionary()
+
+    # MS Office, 1ms monitor, Stereo MS headset must never rewrite "ms" to "mouse"
+    assert normalize_for_search("MS OFFICE 365 FAMILY", cfg) == "ms microsoft 365 family"
+    assert normalize_for_search("MS OFFICE HOME 2024", cfg) == "ms office home 2024"
+    assert normalize_for_search("27 INCH 1 MS MPRT MONITOR", cfg) == '27" 1ms mprt monitor'
+    assert normalize_for_search("HEADSET STEREO MS USB", cfg) == "headset stereo ms usb"
+    assert normalize_for_search("KB MS COMBO WIRED", cfg) == "keyboard mouse combo wired"
+
+    # Ink color SKU numbers stay distinct (no collapse to "664")
+    assert normalize_for_search("6641 BLACK INK BOTTLE", cfg) == "6641 black ink"
+    assert normalize_for_search("6642 CYAN INK BOTTLE", cfg) == "6642 cyan ink"
+
+    # UDIMM never collapses to "desktop" exclusive type
+    assert normalize_for_search("16GB DDR4 3200MHZ UDIMM", cfg) == "16gb ddr4 3200mhz udimm"
+
+    # USB 3.0 becomes usb3 (never standalone "3"), 2.4 GHz stays 2.4ghz (never corrupting CPU clock)
+    assert normalize_for_search("USB 3.0 2M EXTENSION CABLE", cfg) == "usb3 2m extension cable"
+    assert normalize_for_search("USB 3.0 3M CABLE", cfg) == "usb3 3m cable"
+    assert normalize_for_search("2.4 GHZ WIRELESS MOUSE", cfg) == "2.4ghz wireless mouse"
+    assert normalize_for_search("CPU @2.4 GHZ", cfg) == "cpu 2.4ghz"
+
+    # Standalone RD (brand abbreviation) is not erased into color "red"
+    assert normalize_for_search("RD MECH KEYBOARD", cfg) == "rd mech keyboard"
+
+    # Power supply is not rewritten to adapter
+    assert normalize_for_search("650W BRONZE POWER SUPPLY", cfg) == "650w bronze power supply"
+
+    # Quoted monitor size replacement works without \b boundary failure
+    assert normalize_for_search('23.8" FHD MONITOR', cfg) == '24" fhd monitor'
+
+    # Cable typo "to lighting" normalizes to lightning while real ambient lighting stays untouched
+    assert normalize_for_search("2M USB C TO LIGHTING CABLE", cfg) == "2m usb-c to lightning cable"
+    assert normalize_for_search("RGB AMBIENT LIGHTING KIT", cfg) == "rgb ambient lighting kit"
+
+    # Dell OP/LAT phrases work without global 2-letter synonym pollution
+    assert normalize_for_search("DELL OP 7010 I5", cfg) == "dell optiplex 7010 cpu-tier-5"
+    assert normalize_for_search("DELL LAT 5420 I7", cfg) == "dell latitude 5420 cpu-tier-7"
+    assert normalize_for_search("OP AMP MODULE", cfg) == "op amp module"
+
+    # Core i-series CI shorthand normalizes cleanly without colliding with chassis C7
+    assert normalize_for_search("DELL CI5-1245U 16GB", cfg) == "dell cpu-tier-5 1245u 16gb"
+    assert normalize_for_search("ANTEC C7 ARGB CHASSIS", cfg) == "antec c7 argb chassis"
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    ("category", "item_a", "item_b", "should_group"),
+    [
+        # Storage
+        (
+            "storage_pos",
+            {"itemNo": "ST-1", "description": "1TB M.2 NVME SSD BRAND-A", "cat": "SSD"},
+            {"itemNo": "ST-2", "description": "1TB M.2 NVME SSD BRAND-B", "cat": "SSD"},
+            True,
+        ),
+        (
+            "storage_neg_ff",
+            {"itemNo": "ST-3", "description": "1TB M.2 2280 NVME SSD BRAND-A", "cat": "SSD"},
+            {"itemNo": "ST-4", "description": "1TB M.2 2230 NVME SSD BRAND-B", "cat": "SSD"},
+            False,
+        ),
+        (
+            "storage_neg_workload",
+            {"itemNo": "HD-1", "description": "4TB 3.5 SATA SURVEILLANCE HDD", "cat": "HDD"},
+            {"itemNo": "HD-2", "description": "4TB 3.5 SATA NAS HDD", "cat": "HDD"},
+            False,
+        ),
+        # RAM
+        (
+            "ram_pos",
+            {"itemNo": "RM-1", "description": "DK DDR4 16GB 3200MHZ BRAND-A", "cat": "MEM"},
+            {"itemNo": "RM-2", "description": "16GB DDR4 3200MHZ UDIMM DESKTOP MEMORY BRAND-B", "cat": "MEM"},
+            True,
+        ),
+        (
+            "ram_neg_sodimm_udimm",
+            {"itemNo": "RM-3", "description": "NB DDR5 16GB 5600MHZ BRAND-A", "cat": "MEM"},
+            {"itemNo": "RM-4", "description": "DK DDR5 16GB 5600MHZ BRAND-A", "cat": "MEM"},
+            False,
+        ),
+        (
+            "ram_neg_udimm_desktop_pc",
+            {"itemNo": "RM-5", "description": "16GB DDR4 3200MHZ UDIMM", "cat": "MEM"},
+            {"itemNo": "PC-1", "description": "DESKTOP PC I5 16GB 512GB W11P", "cat": "DTP"},
+            False,
+        ),
+        # Monitors
+        (
+            "mon_pos_238_24",
+            {"itemNo": "MN-1", "description": '24" FHD 100HZ MONITOR BRAND-A', "cat": "MON"},
+            {"itemNo": "MN-2", "description": '23.8" 1080P 100HZ MONITOR BRAND-B', "cat": "MON"},
+            True,
+        ),
+        (
+            "mon_neg_1ms_mouse",
+            {"itemNo": "MN-3", "description": '27" FHD 1MS MPRT MONITOR', "cat": "MON"},
+            {"itemNo": "MS-1", "description": "27G WIRED OPTICAL MOUSE", "cat": "MS"},
+            False,
+        ),
+        # Laptops / Desktops
+        (
+            "pc_neg_no_ssd",
+            {"itemNo": "LP-1", "description": "DELL LAT 5420 I5-11TH 8GB NO SSD 11PRO", "cat": "REF"},
+            {"itemNo": "DT-1", "description": "DELL OP I3-8TH 8GB NO SSD 11PRO", "cat": "DTP"},
+            False,
+        ),
+        (
+            "pc_neg_no_ssd_vs_ssd",
+            {"itemNo": "DT-2", "description": "BRAND-A DESKTOP I5 16GB NO SSD W11P", "cat": "DTP"},
+            {"itemNo": "SS-1", "description": '2.5" 16GB SATA SSD', "cat": "SSD"},
+            False,
+        ),
+        (
+            "pc_neg_laptop_vs_desktop",
+            {"itemNo": "LP-2", "description": "BRAND-A THINKPAD R5 8GB 256GB 11PRO", "cat": "REF"},
+            {"itemNo": "DT-3", "description": "BRAND-B THINKCENTRE R5 8GB 256GB 11PRO", "cat": "DTP"},
+            False,
+        ),
+        # Networking
+        (
+            "net_pos_switch",
+            {"itemNo": "SW-1", "description": "05 PORT GIGABIT SWITCH BRAND-A", "cat": "NCS"},
+            {"itemNo": "SW-2", "description": "5 PORT 10/100/1000 SWITCH BRAND-B", "cat": "NCS"},
+            True,
+        ),
+        (
+            "net_neg_router_vs_extender",
+            {"itemNo": "RT-1", "description": "ROUTER AX1500 BRAND-A", "cat": "NCR"},
+            {"itemNo": "EX-1", "description": "RANGE EXTENDER AX1500 BRAND-B", "cat": "NCR"},
+            False,
+        ),
+        (
+            "net_neg_gigabit_vs_fast",
+            {"itemNo": "SW-3", "description": "8 PORT GIGABIT SWITCH BRAND-A", "cat": "NCS"},
+            {"itemNo": "SW-4", "description": "8 PORT 10/100 SWITCH BRAND-A", "cat": "NCS"},
+            False,
+        ),
+        # Cables / Adapters
+        (
+            "cab_pos_hdmi",
+            {"itemNo": "CB-1", "description": "HDMI 2M 4K CABLE BRAND-A", "cat": "CVG"},
+            {"itemNo": "CB-2", "description": "2M 4K HDMI CABLE BRAND-B", "cat": "CAB"},
+            True,
+        ),
+        (
+            "cab_neg_usbc_vs_usba_to_c",
+            {"itemNo": "CB-3", "description": "1M USB C TO C CABLE BRAND-A", "cat": "CAB"},
+            {"itemNo": "CB-4", "description": "USB 3 TO TYPE C 1M CABLE BRAND-A", "cat": "CAB"},
+            False,
+        ),
+        (
+            "cab_neg_usb3_vs_3m",
+            {"itemNo": "CB-5", "description": "USB 3.0 EXTENSION CABLE 1M", "cat": "CAB"},
+            {"itemNo": "CB-6", "description": "USB 3M EXTENSION CABLE", "cat": "CAB"},
+            False,
+        ),
+        (
+            "cab_neg_a_to_a_vs_a_to_mini",
+            {"itemNo": "CB-7", "description": "USB 3.0 2M TYPE A TO A CABLE BRAND-A", "cat": "CUS"},
+            {"itemNo": "CB-8", "description": "2M USB A TO MINI CABLE BRAND-A", "cat": "CAB"},
+            False,
+        ),
+        (
+            "cab_pos_to_lighting",
+            {"itemNo": "CB-9", "description": "2M USB C TO LIGHTING CABLE BRAND-A", "cat": "CAB"},
+            {"itemNo": "CB-10", "description": "2M USB-C TO LIGHTNING CABLE BRAND-B", "cat": "CUL"},
+            True,
+        ),
+        (
+            "cab_neg_mini_dp_vs_mini_usb",
+            {"itemNo": "AD-1", "description": "MINI DP TO HDMI 4K ADAPTER", "cat": "ADA"},
+            {"itemNo": "CB-11", "description": "MINI USB TO HDMI 4K ADAPTER", "cat": "ADA"},
+            False,
+        ),
+        # Power / UPS / PSU
+        (
+            "pwr_neg_gold_vs_bronze_psu",
+            {"itemNo": "PS-1", "description": "750W GOLD MODULAR PSU BRAND-A", "cat": "PSU"},
+            {"itemNo": "PS-2", "description": "750W BRONZE MODULAR PSU BRAND-A", "cat": "PSU"},
+            False,
+        ),
+        (
+            "pwr_neg_psu_vs_charger",
+            {"itemNo": "PS-3", "description": "650W POWER SUPPLY BRAND-A", "cat": "PSU"},
+            {"itemNo": "CH-1", "description": "650W UNIVERSAL LAPTOP CHARGER BRAND-A", "cat": "PSL"},
+            False,
+        ),
+        (
+            "pwr_neg_online_vs_line_interactive",
+            {"itemNo": "UP-1", "description": "1000VA ONLINE UPS BRAND-A", "cat": "UPS"},
+            {"itemNo": "UP-2", "description": "1000VA LINE INTERACTIVE UPS BRAND-A", "cat": "UPS"},
+            False,
+        ),
+        (
+            "pwr_neg_cooler_vs_pc",
+            {"itemNo": "CL-1", "description": "240MM LIQUID COOLER BRAND-A", "cat": "FCP"},
+            {"itemNo": "PC-2", "description": "U7 Z890 32GB 1TB 240MM COOLER", "cat": "DTP"},
+            False,
+        ),
+        # Printers / Consumables
+        (
+            "ink_neg_6641_vs_6642",
+            {"itemNo": "INK-1", "description": "6641 BLACK 70ML INK BOTTLE BRAND-A", "cat": "CEP"},
+            {"itemNo": "INK-2", "description": "6642 CYAN 70ML INK BOTTLE BRAND-A", "cat": "CEP"},
+            False,
+        ),
+        (
+            "ink_neg_printer_vs_ink_ecotank",
+            {"itemNo": "PR-1", "description": "M9900 ECOTANK 3-IN-1 PRINTER BRAND-A", "cat": "PRE"},
+            {"itemNo": "INK-3", "description": "103 BLACK INK BOTTLE ECOTANK M9900", "cat": "CEP"},
+            False,
+        ),
+        # Peripherals & Software
+        (
+            "per_neg_ms_office_vs_mouse",
+            {"itemNo": "SW-10", "description": "MS OFFICE 365 FAMILY 6 USER", "cat": "SWM"},
+            {"itemNo": "MS-10", "description": "WIRELESS OFFICE MOUSE 6 BUTTON", "cat": "MSW"},
+            False,
+        ),
+        (
+            "per_neg_combo_vs_keyboard",
+            {"itemNo": "KB-1", "description": "WIRELESS KEYBOARD COMBO BRAND-A", "cat": "KBC"},
+            {"itemNo": "KB-2", "description": "WIRELESS KEYBOARD BRAND-A", "cat": "KB"},
+            False,
+        ),
+        # Bags
+        (
+            "bag_pos_backpack",
+            {"itemNo": "BG-1", "description": '15.6" BACKPACK BLACK BRAND-A', "cat": "BAG"},
+            {"itemNo": "BG-2", "description": '16" BACKPACK BLUE BRAND-B', "cat": "BAG"},
+            True,
+        ),
+        (
+            "bag_neg_backpack_vs_sleeve",
+            {"itemNo": "BG-3", "description": '14" BACKPACK BLACK BRAND-A', "cat": "BAG"},
+            {"itemNo": "BG-4", "description": '14" SLEEVE BLACK BRAND-A', "cat": "BAG"},
+            False,
+        ),
+    ],
+)
+def test_golden_grouping_matrix_all_categories(
+    category: str,
+    item_a: dict[str, str],
+    item_b: dict[str, str],
+    should_group: bool,
+) -> None:
+    cfg = load_dictionary()
+    grouped = assign_similarity_groups([dict(item_a), dict(item_b)], cfg)
+    same_group = grouped[0]["groupId"] is not None and grouped[0]["groupId"] == grouped[1]["groupId"]
+    assert same_group is should_group, f"{category}: expected should_group={should_group}, got {grouped}"
+
+
+def test_golden_backend_search_accuracy_and_traps() -> None:
+    cfg = load_dictionary()
+    ctx = CatalogMatchContext([], cfg)
+    supplier_items = [
+        {
+            "sku": "SW-MS365",
+            "brand": "Microsoft",
+            "description": "MS Office 365 Family 6 User",
+            "supplierName": "DistA",
+            "stockQty": 5,
+        },
+        {
+            "sku": "MOU-OFF-1",
+            "brand": "Acme",
+            "description": "Acme Office Pro Wireless Mouse",
+            "supplierName": "DistA",
+            "stockQty": 10,
+        },
+        {
+            "sku": "MON-1MS",
+            "brand": "Acme",
+            "description": 'Acme 27" QHD 144Hz 1ms MPRT Gaming Monitor',
+            "supplierName": "DistA",
+            "stockQty": 4,
+        },
+        {
+            "sku": "INK-6641",
+            "brand": "PrintCo",
+            "description": "PrintCo 6641 Black 70ml Ink Bottle",
+            "supplierName": "DistA",
+            "stockQty": 8,
+        },
+        {
+            "sku": "INK-6642",
+            "brand": "PrintCo",
+            "description": "PrintCo 6642 Cyan 70ml Ink Bottle",
+            "supplierName": "DistA",
+            "stockQty": 8,
+        },
+        {
+            "sku": "PSU-650",
+            "brand": "PowerCo",
+            "description": "PowerCo 650W 80+ Bronze Power Supply",
+            "supplierName": "DistA",
+            "stockQty": 6,
+        },
+        {
+            "sku": "PSU-750G",
+            "brand": "PowerCo",
+            "description": "PowerCo 750W 80+ Gold Modular PSU",
+            "supplierName": "DistA",
+            "stockQty": 3,
+        },
+        {
+            "sku": "PSU-850G",
+            "brand": "PowerCo",
+            "description": "PowerCo 850W 80+ Gold Modular PSU",
+            "supplierName": "DistA",
+            "stockQty": 3,
+        },
+        {
+            "sku": "CHG-65W",
+            "brand": "PowerCo",
+            "description": "PowerCo 65W USB-C Laptop Charger",
+            "supplierName": "DistA",
+            "stockQty": 20,
+        },
+        {
+            "sku": "RAM-D4",
+            "brand": "MemCo",
+            "description": "MemCo 8GB DDR4 3200MHz SODIMM Notebook Memory",
+            "supplierName": "DistA",
+            "stockQty": 12,
+        },
+        {
+            "sku": "RAM-D5",
+            "brand": "MemCo",
+            "description": "MemCo 8GB DDR5 5600MHz SODIMM Notebook Memory",
+            "supplierName": "DistA",
+            "stockQty": 12,
+        },
+        {
+            "sku": "RAM-UD4",
+            "brand": "MemCo",
+            "description": "MemCo 16GB DDR4 3200MHz UDIMM Desktop Memory",
+            "supplierName": "DistA",
+            "stockQty": 7,
+        },
+        {
+            "sku": "SSD-1TB",
+            "brand": "StoreCo",
+            "description": "StoreCo 1TB M.2 NVMe PCIe 4.0 SSD",
+            "supplierName": "DistA",
+            "stockQty": 9,
+        },
+        {
+            "sku": "HDD-4T",
+            "brand": "StoreCo",
+            "description": 'StoreCo 4TB 3.5" Surveillance HDD',
+            "supplierName": "DistA",
+            "stockQty": 5,
+        },
+        {
+            "sku": "CAB-U3",
+            "brand": "CableCo",
+            "description": "CableCo 2m USB 3.0 Extension Cable",
+            "supplierName": "DistA",
+            "stockQty": 15,
+        },
+        {
+            "sku": "CAB-N301",
+            "brand": "CableCo",
+            "description": "CableCo N301 Micro USB Cable 1m",
+            "supplierName": "DistA",
+            "stockQty": 15,
+        },
+        {
+            "sku": "CAB-LIG",
+            "brand": "CableCo",
+            "description": "CableCo 2m USB-C to Lightning Cable",
+            "supplierName": "DistA",
+            "stockQty": 10,
+        },
+        {
+            "sku": "RT-AX18",
+            "brand": "NetCo",
+            "description": "NetCo AX1800 Dual Band Wi-Fi 6 Router",
+            "supplierName": "DistA",
+            "stockQty": 4,
+        },
+        {
+            "sku": "RT-AX15",
+            "brand": "NetCo",
+            "description": "NetCo AX1500 Dual Band Wi-Fi 6 Router",
+            "supplierName": "DistA",
+            "stockQty": 4,
+        },
+        {
+            "sku": "UPS-1K",
+            "brand": "VoltCo",
+            "description": "VoltCo 1000VA Line Interactive UPS",
+            "supplierName": "DistA",
+            "stockQty": 5,
+        },
+        {
+            "sku": "UPS-2K",
+            "brand": "VoltCo",
+            "description": "VoltCo 2000VA Line Interactive UPS",
+            "supplierName": "DistA",
+            "stockQty": 5,
+        },
+        {
+            "sku": "BAG-156",
+            "brand": "BagCo",
+            "description": 'BagCo 15.6" Laptop Backpack Black',
+            "supplierName": "DistA",
+            "stockQty": 11,
+        },
+        {
+            "sku": "KB-RD",
+            "brand": "KeyCo",
+            "description": "KeyCo Redragon Mechanical Gaming Keyboard",
+            "supplierName": "DistA",
+            "stockQty": 6,
+        },
+        {
+            "sku": "INK-M1120",
+            "brand": "PrintCo",
+            "description": "PrintCo Black Ink Bottle for M1120 Printer",
+            "supplierName": "DistA",
+            "stockQty": 3,
+        },
+        {
+            "sku": "KBC-MK120",
+            "brand": "Logitech",
+            "description": "Logitech MK120 Wired Keyboard and Mouse Combo",
+            "supplierName": "DistA",
+            "stockQty": 10,
+        },
+        {
+            "sku": "LAP-R5",
+            "brand": "LapCo",
+            "description": 'LapCo 15.6" Ryzen 5 7520U 8GB 512GB Win 11 Home Notebook',
+            "supplierName": "DistA",
+            "stockQty": 4,
+        },
+        {
+            "sku": "LAP-CI5",
+            "brand": "LapCo",
+            "description": 'LapCo 14" CI5-1245U 16GB 512GB Win 11 Pro Notebook',
+            "supplierName": "DistA",
+            "stockQty": 4,
+        },
+    ]
+
+    cases = [
+        ("ms office", {"SW-MS365"}, {"MOU-OFF-1"}),
+        ("1ms 27 monitor", {"MON-1MS"}, {"MOU-OFF-1"}),
+        ("6641 ink", {"INK-6641"}, {"INK-6642"}),
+        ("6642 ink", {"INK-6642"}, {"INK-6641"}),
+        ("power supply 650w", {"PSU-650"}, {"CHG-65W"}),
+        ("750w gold psu", {"PSU-750G"}, {"PSU-850G"}),
+        ("ddr4 8gb sodimm", {"RAM-D4"}, {"RAM-D5", "RAM-UD4"}),
+        ("udimm ddr4", {"RAM-UD4"}, {"RAM-D4", "RAM-D5"}),
+        ("usb 3.0 cable", {"CAB-U3"}, {"CAB-N301"}),
+        ("usb-c to lighting", {"CAB-LIG"}, set()),
+        ("ax1800 router", {"RT-AX18"}, {"RT-AX15"}),
+        ("1000va ups", {"UPS-1K"}, {"UPS-2K"}),
+        ("mk120", {"KBC-MK120"}, {"INK-M1120"}),
+        ("27 inch qhd 144hz", {"MON-1MS"}, set()),
+        ("15.6 backpack", {"BAG-156"}, set()),
+        ("reddragon keyboard", {"KB-RD"}, set()),
+        ("i5 16gb", {"LAP-CI5"}, {"LAP-R5"}),
+        ("r5 512gb", {"LAP-R5", "LAP-CI5"}, set()),
+        ("non-existent-xyz-99999", set(), set()),
+    ]
+    for query, expected_skus, forbidden_skus in cases:
+        res = search_unmatched_supplier_items(query, supplier_items, ctx)
+        got = {it["sku"] for it in res["items"]}
+        assert got == expected_skus, f"Query {query!r}: expected {expected_skus}, got {got}"
+        assert not (got & forbidden_skus), f"Query {query!r}: unexpected distractors {got & forbidden_skus}"

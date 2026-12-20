@@ -36,8 +36,6 @@
     "laptop": "notebook",
     "pgi-1400": "1400",
     "pgi1400": "1400",
-    "op": "optiplex",
-    "lat": "latitude",
     "dbl": "double",
     "microb": "micro-b",
     "2.4g": "2.4ghz",
@@ -45,20 +43,10 @@
     "fd": "flashdrive",
     "pendrive": "flashdrive",
     "thumbdrive": "flashdrive",
-    "micro": "micro",
     "blu": "blue",
-    "rd": "red",
-    "ms": "mouse",
-    "charger": "adapter",
     "inkbottle": "ink",
-    "6641": "664",
-    "6642": "664",
-    "6643": "664",
-    "6644": "664",
     "pg-445": "445",
     "cl-446": "446",
-    "3.0": "3",
-    "2.4": "2.4ghz",
     "clr": "colour",
     "ug": "ugreen",
     "org": "original",
@@ -67,13 +55,12 @@
     "braid": "braided",
     "2in1": "2-in-1",
     "dvdrw": "dvd-rw",
-    "so-dimm": "sodimm",
-    "udimm": "desktop",
     "logi": "logitech",
     "cordless": "wireless",
     "mups": "ups",
     "transmemory": "flashdrive",
     "usb2.0": "usb2",
+    "usb3.0": "usb3",
     "1440p": "qhd",
     "2160p": "4k",
     "uhd": "4k",
@@ -140,7 +127,6 @@
     "4800mz": "4800mhz",
     "5600mz": "5600mhz",
     "3200mz": "3200mhz",
-    "adaptor": "adapter",
     "65wattt": "65w",
     "micros": "microsd"
   },
@@ -179,6 +165,7 @@
     "to c": "to usb-c",
     "to a": "to usb-a",
     "usb mini": "mini-usb",
+    "usb a to mini": "usb-a to mini-usb",
     "micro usb": "micro-usb",
     "mini usb": "mini-usb",
     "micro b": "micro-b",
@@ -203,6 +190,10 @@
     "hdmi to hdmi": "hdmi",
     "130r ps": "130r pz",
     "2.4&bt": "2.4ghz bluetooth",
+    "2.4 ghz": "2.4ghz",
+    "dell op": "dell optiplex",
+    "dell lat": "dell latitude",
+    "to lighting": "to lightning",
     "dual drive type c": "dual-drive",
     "dual drive type-c": "dual-drive",
     "dual drive usb-c": "dual-drive",
@@ -225,12 +216,11 @@
     "cat 5": "cat5",
     "patch lead": "cable",
     "patch cord": "cable",
-    "wall charger": "adapter",
-    "power supply": "adapter",
     "solid state drive": "ssd",
     "mini ups": "ups",
     "usb 2.0": "usb2",
     "usb 2": "usb2",
+    "usb 3.0": "usb3",
     "1920*1080": "fhd",
     "1920x1080": "fhd",
     "2560*1440": "qhd",
@@ -294,6 +284,9 @@
     "14''": "14\"",
     "pcie gen4": "gen4",
     "pcie 4.0": "gen4",
+    "pcie gen3": "gen3",
+    "pcie 3.0": "gen3",
+    "gen 3.0": "gen3",
     "pcie gen5": "gen5",
     "pcie 5.0": "gen5",
     "wd purple": "wd surveillance",
@@ -328,9 +321,7 @@
     "datatraveler",
     "e100",
     "gaming",
-    "generic",
     "glide",
-    "gold",
     "green",
     "grey",
     "hiker",
@@ -367,7 +358,14 @@
     "NCS": "switch",
     "TSM": "toner",
     "TCN": "toner",
-    "THP": "toner"
+    "THP": "toner",
+    "LAP": "notebook",
+    "DTP": "desktop",
+    "MB": "motherboard",
+    "PRB": "printer",
+    "PRC": "printer",
+    "PRE": "printer",
+    "PRH": "printer"
   },
   "supplierCategoryTypes": {
     "flash drives": "flashdrive",
@@ -467,8 +465,7 @@
     ],
     [
       "printer",
-      "laser",
-      "ecotank"
+      "laser"
     ],
     [
       "drum"
@@ -517,8 +514,7 @@
       "micro-usb"
     ],
     [
-      "mini-usb",
-      "mini"
+      "mini-usb"
     ],
     [
       "lte"
@@ -617,6 +613,18 @@
     ],
     [
       "compactflash"
+    ],
+    [
+      "motherboard"
+    ],
+    [
+      "powerbank"
+    ],
+    [
+      "keyboard"
+    ],
+    [
+      "hub"
     ]
   ],
   "strictTypes": [
@@ -688,8 +696,7 @@
       "micro-b"
     ],
     [
-      "mini-usb",
-      "mini"
+      "mini-usb"
     ],
     [
       "rx",
@@ -745,21 +752,33 @@
       "unmanaged"
     ],
     [
-      "sodimm",
-      "udimm",
+      "sodimm"
+    ],
+    [
+      "udimm"
+    ],
+    [
       "rdimm"
     ],
     [
-      "ecc",
+      "ecc"
+    ],
+    [
       "nonecc"
     ],
     [
-      "gigabit",
+      "gigabit"
+    ],
+    [
       "10/100"
     ],
     [
-      "gold",
-      "platinum",
+      "gold"
+    ],
+    [
+      "platinum"
+    ],
+    [
       "bronze"
     ],
     [
@@ -773,21 +792,49 @@
       "universal"
     ],
     [
-      "surveillance",
-      "nas",
+      "surveillance"
+    ],
+    [
+      "nas"
+    ],
+    [
       "enterprise"
     ],
     [
       "curved"
     ],
     [
-      "online",
-      "line-interactive",
+      "online"
+    ],
+    [
+      "line-interactive"
+    ],
+    [
       "offline"
     ],
     [
-      "micro-hdmi",
+      "micro-hdmi"
+    ],
+    [
       "mini-hdmi"
+    ],
+    [
+      "am4"
+    ],
+    [
+      "am5"
+    ],
+    [
+      "lga1700"
+    ],
+    [
+      "lga1851"
+    ],
+    [
+      "lga1200"
+    ],
+    [
+      "lga1151"
     ],
     [
       "cpu-tier-3",
@@ -853,7 +900,6 @@
     "funko",
     "futronic",
     "geil",
-    "generic",
     "genius",
     "gigabyte",
     "gizzu",
@@ -1054,7 +1100,7 @@
     "FLASH DRIVE": "FD",
     "ADAPTER": "ADA",
     "ADAPTOR": "ADA",
-    "POWER ADAPTOR": "ADAPTOR",
+    "POWER ADAPTOR": "ADA",
     "CABLE": "CAB",
     "MONITOR": "MON",
     "EXTERNAL": "EXT",

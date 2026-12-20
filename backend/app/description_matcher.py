@@ -29,12 +29,81 @@ _COLOR_SUFFIX_RE = re.compile(
 )
 _CPU_TIER_RE = re.compile(
     r"(?<![a-z0-9-])"
-    r"(?:(?:core[\s-]+)?ultra[\s-]+|core[\s-]+(?:i)?|ryzen(?:\s+ai)?[\s-]+|[ir])"
+    r"(?:(?:core[\s-]+)?ultra[\s-]+|core[\s-]+(?:i)?|ryzen(?:\s+ai)?[\s-]+|ci|[ir])"
     r"([3579])"
     r"(?:(-)(?=[a-z0-9])|-(?=$|[^a-z0-9])|(?=$|[^a-z0-9.]))",
     re.IGNORECASE,
 )
 _SPEC_ALNUM_RE = re.compile(r"^\d+(?:\.\d+)?(?:ghz|mhz|k)$|^\d+-in-\d+$", re.IGNORECASE)
+_MS_NON_MOUSE_PREV = frozenset({"mprt", "gtg", "stereo", "mono", "uc"})
+_MS_NON_MOUSE_NEXT = frozenset(
+    {
+        "office",
+        "365",
+        "microsoft",
+        "win",
+        "windows",
+        "teams",
+        "project",
+        "visio",
+        "dos",
+        "sql",
+        "server",
+        "azure",
+        "word",
+        "excel",
+        "outlook",
+    }
+)
+_PSU_CONTEXT_TOKENS = frozenset(
+    {"psu", "atx", "modular", "semi", "semi-mod", "full-mod", "80+", "80plus", "bronze", "platinum", "supply"}
+)
+_GENERIC_STANDARD_CODES = frozenset(
+    {
+        "rj45",
+        "rj11",
+        "cat5",
+        "cat5e",
+        "cat6",
+        "cat6a",
+        "cat7",
+        "cat8",
+        "usb2",
+        "usb3",
+        "usb-c",
+        "usb-a",
+        "sata",
+        "sata2",
+        "sata3",
+        "nvme",
+        "ddr3",
+        "ddr4",
+        "ddr5",
+        "hdmi",
+        "rs232",
+        "rs485",
+        "1080p",
+        "1440p",
+        "2160p",
+        "ax1500",
+        "ax1800",
+        "ax3000",
+        "ac1200",
+        "ac1300",
+        "poe+",
+    }
+)
+_PHRASE_REGEX_CACHE: dict[tuple[tuple[str, str], ...], tuple[re.Pattern[str], dict[str, str]]] = {}
+_PHRASE_REGEX_CACHE_MAX = 16
+_USB3_RE = re.compile(r"\busb\s+3(?:\.0)?(?!\s*(?:in|port|pack|way|\d))", re.IGNORECASE)
+_NOTEBOOK_SERIES_RE = re.compile(
+    r"\b(?:thinkpad|latitude|elitebook|probook|ideapad|vivobook|expertbook|zenbook|macbook)\b",
+    re.IGNORECASE,
+)
+_DESKTOP_SERIES_RE = re.compile(
+    r"\b(?:optiplex|thinkcentre|thincentre|expertcenter|expercenter|prodesk|elitedesk)\b",
+    re.IGNORECASE,
+)
 _OMITTABLE_GROUPING_WORDS = frozenset(
     {"ink", "cartridge", "toner", "cable", "mouse", "headset", "ergonomic", "w", "sling", "memory", "ram", "poly"}
 )
@@ -114,15 +183,22 @@ def save_dictionary(
 
 def _apply_phrase_replacements(text: str, phrases: dict[str, str]) -> str:
     lowered = text.lower()
-    # Replace longer phrases first to avoid partial overlap
-    for src in sorted(phrases.keys(), key=len, reverse=True):
-        replacement = phrases[src].lower()
-        lowered = re.sub(
-            rf"\b{re.escape(src.lower())}\b",
-            lambda _, rep=replacement: rep,
-            lowered,
-        )
-    return lowered
+    if not phrases:
+        return lowered
+    key = tuple(sorted((str(k).lower(), str(v).lower()) for k, v in phrases.items() if k))
+    if not key:
+        return lowered
+    cached = _PHRASE_REGEX_CACHE.get(key)
+    if cached is None:
+        ordered_keys = sorted((k for k, _ in key), key=len, reverse=True)
+        lookup = dict(key)
+        pattern = re.compile(r"(?<![a-z0-9])(?:" + "|".join(re.escape(k) for k in ordered_keys) + r")(?![a-z0-9])")
+        if len(_PHRASE_REGEX_CACHE) >= _PHRASE_REGEX_CACHE_MAX:
+            _PHRASE_REGEX_CACHE.clear()
+        cached = (pattern, lookup)
+        _PHRASE_REGEX_CACHE[key] = cached
+    pattern, lookup = cached
+    return pattern.sub(lambda m: lookup[m.group(0)], lowered)
 
 
 def normalize_for_search(text: str, config: dict[str, Any]) -> str:
@@ -139,32 +215,39 @@ def normalize_for_search(text: str, config: dict[str, Any]) -> str:
     pre_fixed = re.sub(r"\bug-(\d+)\b", r"ugreen \1", pre_fixed)
     # Normalize inch variants (e.g. 27'', 27 inch, 15.6 inches, 13-inch) -> 27"
     pre_fixed = re.sub(r"(\d+(?:\.\d+)?)(?:\s+|-)?(?:''|inch(?:es)?\b)", r'\1"', pre_fixed)
-    # Normalize spaced units (e.g. "2 m" -> "2m", "15 m" -> "15m", "65 w" -> "65w")
-    pre_fixed = re.sub(r"\b(\d+(?:\.\d+)?)\s+(mb|gb|tb|m|cm|mm|w|v|mah)\b", r"\1\2", pre_fixed)
+    # Normalize spaced units (e.g. "2 m" -> "2m", "15 m" -> "15m", "65 w" -> "65w", "1 ms" -> "1ms")
+    pre_fixed = re.sub(r"\b(\d+(?:\.\d+)?)\s+(mb|gb|tb|m|cm|mm|w|v|mah|ms)\b", r"\1\2", pre_fixed)
     # Normalize stray leading dot on storage sizes (e.g. .500gb -> 500gb) and leading zeros (05m -> 5m, preserving .05m)
     pre_fixed = re.sub(r"(?<!\d)\.(\d+(?:mb|gb|tb)\b)", r"\1", pre_fixed)
     pre_fixed = re.sub(r"(?<![\d.])\b0+(\d+(?:\.\d+)?(?:mb|gb|tb|m|cm|mm|w|v|mah|\"))", r"\1", pre_fixed)
     pre_fixed = pre_fixed.replace("™", "").replace("®", "")
 
     replaced = _apply_phrase_replacements(pre_fixed, phrases)
+    replaced = _USB3_RE.sub("usb3", replaced)
     replaced = _CPU_TIER_RE.sub(
         lambda m: f"cpu-tier-{m.group(1)}{' ' if m.group(2) else ''}",
         replaced,
     )
     # Keep alphanumeric, dots, hyphens, quotes, plus
-    raw_tokens = re.findall(r"[a-z0-9\.\-\+\"]+", replaced)
+    raw_tokens = [t for t in re.findall(r"[a-z0-9\.\-\+\"]+", replaced) if re.search(r"[a-z0-9]", t)]
 
     normalized: list[str] = []
-    for tok in raw_tokens:
-        if not re.search(r"[a-z0-9]", tok):
-            continue
+    for idx, tok in enumerate(raw_tokens):
         tok = typos.get(tok, tok)
         m = _COLOR_SUFFIX_RE.match(tok)
         if m:
             tok = typos.get(m.group(1), m.group(1))
-        # Guard "ms" -> "mouse" when preceded by a number or "mprt" (milliseconds, e.g. 1 (MPRT)ms)
-        if tok == "ms" and normalized and (re.match(r"^\d", normalized[-1]) or normalized[-1] == "mprt"):
-            pass
+        if tok == "ms":
+            prev_tok = normalized[-1] if normalized else ""
+            next_tok = raw_tokens[idx + 1] if idx + 1 < len(raw_tokens) else ""
+            if (
+                prev_tok
+                and (re.match(r"^\d", prev_tok) or prev_tok in _MS_NON_MOUSE_PREV)
+                or next_tok in _MS_NON_MOUSE_NEXT
+            ):
+                pass
+            else:
+                tok = "mouse"
         else:
             tok = synonyms.get(tok, tok)
         normalized.append(tok)
@@ -200,6 +283,7 @@ def normalize_for_grouping(
             strict_map[kw.lower()] = strict_idx
 
     tokens = normalized_search_text.split()
+    is_psu_context = bool(set(tokens) & _PSU_CONTEXT_TOKENS)
     kept_tokens: list[str] = []
     found_types: set[int] = set()
     found_strict: set[int] = set()
@@ -209,7 +293,7 @@ def normalize_for_grouping(
     alnum_tokens: set[str] = set()
 
     for tok in tokens:
-        if tok in ignored:
+        if tok in ignored or (tok == "gold" and not is_psu_context):
             continue
         if tok in type_map:
             found_types.add(type_map[tok])
@@ -327,6 +411,11 @@ class _FeatureTable:
                 tset.add(type_map[mapped_type])
                 if mapped_type not in sig.split():
                     sig = f"{sig} {mapped_type}".strip()
+            if not tset:
+                if _NOTEBOOK_SERIES_RE.search(raw_desc) and "notebook" in type_map:
+                    tset.add(type_map["notebook"])
+                elif _DESKTOP_SERIES_RE.search(raw_desc) and "desktop" in type_map:
+                    tset.add(type_map["desktop"])
             self.search_texts.append(norm_search)
             self.group_sigs.append(sig)
             self.type_sets.append(tset)
@@ -353,8 +442,11 @@ def _pair_match_score(
     pass all grouping guardrails and meet the threshold (or omittable-word rule).
     Returns None if incompatible.
     """
-    if allow_cross_brand and ft_a.attr_keys[i] is not None and ft_b.attr_keys[j] is not None:
-        return 95.0 if ft_a.attr_keys[i] == ft_b.attr_keys[j] else None
+    if ft_a.attr_keys[i] is not None and ft_b.attr_keys[j] is not None:
+        if ft_a.attr_keys[i] != ft_b.attr_keys[j]:
+            return None
+        if allow_cross_brand:
+            return 95.0
 
     if ft_a.size_sets[i] != ft_b.size_sets[j]:
         return None
@@ -717,9 +809,11 @@ def _norm_conn(tok: str) -> str:
 
 def _connector_set(tokens: list[str]) -> set[str]:
     conns = {_norm_conn(t) for t in tokens if t in _CONNECTOR_TOKENS}
-    # "USB Type-C" / "USB-C" both mean usb-c; drop generic "usb" when usb-c or usb-b is present
+    # "USB Type-C" / "USB-C" both mean usb-c; drop generic "usb" unless "to" links it to usb-c/usb-b
     if "usb-c" in conns or "usb-b" in conns:
-        conns.discard("usb")
+        dirs = _extract_directions(tokens)
+        if not any("usb" in d for d in dirs):
+            conns.discard("usb")
     return conns
 
 
@@ -807,8 +901,27 @@ def _alternative_match_score(
     while blocking mismatched product types, conflicting wattages/capacities,
     mismatched connector sets, and reversed conversion directions.
     """
-    if ft_cat.attr_keys[i] is not None and ft_cat.attr_keys[i] == ft_sup.attr_keys[j]:
-        return 95.0
+    if ft_cat.attr_keys[i] is not None and ft_sup.attr_keys[j] is not None:
+        if ft_cat.attr_keys[i] == ft_sup.attr_keys[j]:
+            return 95.0
+        # An HDMI-to-VGA adapter with audio is a valid superset alternative for a no-audio adapter
+        if ft_cat.attr_keys[i] == ("adapter-dir", "hdmi-to-vga", False) and ft_sup.attr_keys[j] == (
+            "adapter-dir",
+            "hdmi-to-vga",
+            True,
+        ):
+            return 90.0
+        # A higher-refresh monitor of matching size/resolution/panel is a valid OOS upgrade alternative
+        if (
+            len(ft_cat.attr_keys[i]) == 6
+            and len(ft_sup.attr_keys[j]) == 6
+            and ft_cat.attr_keys[i][0] == "monitor"
+            and ft_cat.attr_keys[i][:5] == ft_sup.attr_keys[j][:5]
+            and ft_cat.attr_keys[i][5] == "std-hz"
+            and ft_sup.attr_keys[j][5] == "high-hz"
+        ):
+            return 90.0
+        return None
 
     if not _types_compatible(ft_cat.type_sets[i], ft_sup.type_sets[j]):
         return None
@@ -818,6 +931,11 @@ def _alternative_match_score(
     if ft_cat.strict_sets[i] != ft_sup.strict_sets[j]:
         return None
     if not (ft_cat.num_sets[i] <= ft_sup.num_sets[j]):
+        return None
+
+    cat_specs = {t for t in ft_cat.alnum_sets[i] if _SPEC_ALNUM_RE.match(t)}
+    sup_specs = {t for t in ft_sup.alnum_sets[j] if _SPEC_ALNUM_RE.match(t)}
+    if cat_specs and sup_specs and cat_specs != sup_specs:
         return None
 
     # All catalog sizes (e.g. 65w, 27", 1tb) must appear in supplier sizes, without conflicting same-unit sizes
@@ -851,6 +969,17 @@ def _alternative_match_score(
     # Internal drives (HDD/SSD) without USB must not match external USB drives
     if ("hdd" in cat_all or "ssd" in cat_all) and not ({"usb", "usb2", "usb3", "usb3.1", "usb-c"} & cat_all):
         if any(t == "usb" or t.startswith("usb") for t in sup_all):
+            return None
+
+    _RES_TOKENS = {"fhd", "qhd", "4k", "uhd"}
+    cat_res = set(cat_nb) & _RES_TOKENS
+    sup_res = set(sup_nb) & _RES_TOKENS
+    if "monitor" in (cat_all | sup_all) and ((cat_res and not sup_res) or (sup_res and not cat_res)):
+        return None
+
+    _HUB_DOCK_TOKENS = {"hub", "dock", "docking"}
+    if bool(cat_all & _HUB_DOCK_TOKENS) != bool(sup_all & _HUB_DOCK_TOKENS):
+        if {"adapter", "cable"} & (cat_all | sup_all):
             return None
 
     shared_nb = set(cat_nb) & set(sup_nb)
@@ -1006,9 +1135,13 @@ def match_catalog_to_supplier_items(
                 if _is_exact_brand_and_spec_match(ft_cat, i, ft_sup, j, score):
                     exact_spec_sup_indices.add(j)
 
-        # 3) ItemNo-in-supplier-description (for >= 4-char model/SKU codes containing a digit)
+        # 3) ItemNo-in-supplier-description (for >= 4-char model/SKU codes containing a digit, excluding generic standards)
         c_code_lower = ft_cat.codes[i].lower()
-        if len(c_code_lower) >= 4 and any(ch.isdigit() for ch in c_code_lower):
+        if (
+            len(c_code_lower) >= 4
+            and any(ch.isdigit() for ch in c_code_lower)
+            and c_code_lower not in _GENERIC_STANDARD_CODES
+        ):
             for j in cand_indices:
                 if j in matched_map:
                     continue
@@ -1230,7 +1363,12 @@ class CatalogMatchContext:
                 if _norm_pair(c_code_raw, s_code) in self.never_pairs:
                     continue
                 c_lower = c_code_raw.lower()
-                if len(c_lower) >= 4 and any(ch.isdigit() for ch in c_lower) and c_lower in ft_cand.desc_token_sets[j]:
+                if (
+                    len(c_lower) >= 4
+                    and any(ch.isdigit() for ch in c_lower)
+                    and c_lower not in _GENERIC_STANDARD_CODES
+                    and c_lower in ft_cand.desc_token_sets[j]
+                ):
                     if not (
                         self.ft_cat.type_sets[ci]
                         and ft_cand.type_sets[j]
@@ -1284,7 +1422,7 @@ def search_unmatched_supplier_items(
     norm_q = normalize_for_search(raw_q, ctx.config)
     query_tokens = [t for t in norm_q.split() if t]
 
-    token_alias_pairs: list[tuple[str, set[str]]] = []
+    token_alias_matchers: list[tuple[str, bool, list[str], list[re.Pattern[str]]]] = []
     for qt in query_tokens:
         aliases = set(ctx.token_aliases.get(qt, {qt}))
         aliases.add(qt)
@@ -1293,7 +1431,15 @@ def search_unmatched_supplier_items(
             aliases.add(f"{inch_num} inch")
             aliases.add(f"{inch_num}-inch")
             aliases.add(f"{inch_num}''")
-        token_alias_pairs.append((qt, aliases))
+        substr_aliases: list[str] = []
+        regex_aliases: list[re.Pattern[str]] = []
+        for alias in aliases:
+            if len(alias) <= 3 or alias.isdigit() or alias.startswith("cpu-tier-"):
+                regex_aliases.append(re.compile(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])"))
+            else:
+                substr_aliases.append(alias)
+        has_digit = any(c.isdigit() for c in qt)
+        token_alias_matchers.append((qt, has_digit, substr_aliases, regex_aliases))
 
     deduped: dict[tuple[str, str], tuple[int, str, dict[str, Any]]] = {}
 
@@ -1342,18 +1488,20 @@ def search_unmatched_supplier_items(
             score = 96
         elif raw_q in brand_desc_lower:
             score = 92
-        elif token_alias_pairs:
+        elif token_alias_matchers:
             norm_brand_desc = normalize_for_search(brand_desc_lower, ctx.config)
             haystack = f"{brand_desc_lower} {norm_brand_desc} {sku_lower} {vcode_lower}".strip()
             haystack_tokens: list[str] | None = None
             total_token_score = 0
             all_matched = True
 
-            for qt, aliases in token_alias_pairs:
-                if any(alias in haystack for alias in aliases):
+            for qt, has_digit, substr_aliases, regex_aliases in token_alias_matchers:
+                if any(alias in haystack for alias in substr_aliases) or any(
+                    rx.search(haystack) for rx in regex_aliases
+                ):
                     total_token_score += 90
                     continue
-                if len(qt) >= 4 and not qt.startswith("cpu-tier-") and qt not in ctx.brand_vocab:
+                if len(qt) >= 4 and not has_digit and not qt.startswith("cpu-tier-") and qt not in ctx.brand_vocab:
                     if haystack_tokens is None:
                         haystack_tokens = _HAYSTACK_TOKEN_RE.findall(haystack)
                     max_dist = 2 if len(qt) >= 7 else 1
@@ -1371,7 +1519,7 @@ def search_unmatched_supplier_items(
                 break
 
             if all_matched:
-                avg_score = round(total_token_score / len(token_alias_pairs))
+                avg_score = round(total_token_score / len(token_alias_matchers))
                 if avg_score >= 65:
                     score = avg_score
 

@@ -13,11 +13,14 @@ import re
 from typing import Any
 
 _CAP_RE = re.compile(r"\b(\d+(?:gb|tb))\b", re.IGNORECASE)
-_INCH_RE = re.compile(r'\b(21\.5|22|23\.8|24|27|31\.5|32|34|14|15\.6|16|17\.3|17)(?:"|\'\'|\s*inch)\b', re.IGNORECASE)
+_INCH_RE = re.compile(
+    r'\b(21\.5|22|23\.8|24|27|31\.5|32|34|14|15\.6|16|17\.3|17)(?:"|\'\'|\s*inch(?:es)?\b)(?![a-z0-9])',
+    re.IGNORECASE,
+)
 _LEN_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*(?:m|meter|meters|metre|metres)\b", re.IGNORECASE)
 _PORT_RE = re.compile(r"\b(\d{1,2})\s*[-\s]?ports?\b", re.IGNORECASE)
 _RAM_SPEED_RE = re.compile(
-    r"\b(2400|2666|3000|3200|3600|4800|5200|5600|6000|6400)\s*(?:mhz|mt/s|hz|mz)?\b", re.IGNORECASE
+    r"\b(1333|1600|2133|2400|2666|3000|3200|3600|4800|5200|5600|6000|6400)\s*(?:mhz|mt/s|hz|mz)?\b", re.IGNORECASE
 )
 _KIT_RE = re.compile(r"\b(?:2\s*x\s*\d+gb|kit)\b", re.IGNORECASE)
 
@@ -113,7 +116,15 @@ def extract_attribute_key(
 
     # 3. SSDs (Internal SATA, Internal M.2 NVMe, Enterprise 2.5" SATA, External)
     if has_type("ssd") or cat == "SSD":
-        if _has_word(raw_l, r"caddy|carrier|boss|u\.[23]|imac|enclosures?"):
+        if (
+            has_type("notebook")
+            or has_type("desktop")
+            or cat in ("LAP", "DTP", "REF", "PBB", "SER")
+            or _has_word(
+                raw_l,
+                r"caddy|carrier|boss|u\.[23]|imac|enclosures?|no\s+ssd|laptop|notebook|desktop|optiplex|latitude|thinkpad|thinkcentre|elitebook|probook|ideapad|vivobook|expertbook|expertcenter|pcbuilder|chassis|tower|sff",
+            )
+        ):
             return None
         caps = [_norm_cap(m) for m in _CAP_RE.findall(norm_search)]
         if len(set(caps)) != 1:
@@ -163,7 +174,15 @@ def extract_attribute_key(
 
     # 4. HDDs (External 2.5", External 3.5" Desktop, Internal Surveillance/NAS/Enterprise/Desktop)
     if has_type("hdd") or cat == "HDD":
-        if _has_word(raw_l, "caddy|carrier|hot-plug|sas|enclosures?"):
+        if (
+            has_type("notebook")
+            or has_type("desktop")
+            or cat in ("LAP", "DTP", "REF", "PBB", "SER")
+            or _has_word(
+                raw_l,
+                r"caddy|carrier|hot-plug|sas|enclosures?|no\s+hdd|laptop|notebook|desktop|optiplex|latitude|thinkpad|thinkcentre|elitebook|probook|ideapad|vivobook|expertbook|expertcenter|pcbuilder|chassis|tower|sff",
+            )
+        ):
             return None
         caps = [_norm_cap(m) for m in _CAP_RE.findall(norm_search)]
         if len(set(caps)) != 1:
@@ -255,7 +274,9 @@ def extract_attribute_key(
         return ("switch", ports, speed, is_poe, is_managed)
 
     # 8. HDMI, Cat6/Cat5e, & USB-C-to-USB-C Cables
-    is_usbc_to_usbc = "usb-c to usb-c" in norm_search or "usb-c-to-usb-c" in toks
+    is_usbc_to_usbc = ("usb-c to usb-c" in norm_search or "usb-c-to-usb-c" in toks) and not bool(
+        re.search(r"\b(?:usb-a|usb2|usb3)\s+to\s+usb-c\b", norm_search)
+    )
     if (
         "cable" in toks or "ethernet" in toks or "patch" in toks or cat in ("CAB", "CVG", "CUC") or is_usbc_to_usbc
     ) and not any(
@@ -285,7 +306,13 @@ def extract_attribute_key(
 
     # 9. Routers (Wi-Fi speed class: AX3000, AC1200, BE3600, etc.)
     if has_type("router") or cat == "NCR":
-        if "extender" not in toks and not _has_word(raw_l, "mesh") and "4g" not in toks and "lte" not in toks:
+        if (
+            not has_type("extender")
+            and not ({"extender", "range-extender"} & toks)
+            and not _has_word(raw_l, r"extenders?|mesh")
+            and "4g" not in toks
+            and "lte" not in toks
+        ):
             wm = re.search(r"\b(ax\d{4}|ac\d{4}|be\d{4})\b", raw_l)
             if wm:
                 return ("router", wm.group(1).lower())
@@ -299,7 +326,8 @@ def extract_attribute_key(
             or "adapter" in toks
             or cat == "ADA"
         )
-        and not any(w in toks for w in ("hub", "dock", "monitor", "enclosure", "switch"))
+        and not any(w in toks for w in ("hub", "dock", "monitor", "enclosure", "switch", "psu"))
+        and not _has_word(raw_l, r"power\s+supply|psu|80\s*plus|80\+|bronze|gold|platinum|modular")
         and not ("cable" in toks and not _has_word(raw_l, "chargers?") and "adapter" not in toks)
     ):
         wm = re.search(r"\b(\d{2,3})w\b", norm_search)
@@ -353,7 +381,13 @@ def extract_attribute_key(
             return ("adapter-dir", "hdmi-to-vga", has_aud)
 
     # 15. AIO Liquid CPU Coolers (radiator size: 120mm, 240mm, 280mm, 360mm)
-    if has_type("cooler") or _has_word(raw_l, "liquid"):
+    if (
+        cat not in ("DTP", "LAP", "REF", "PBB", "CS", "BF")
+        and not has_type("desktop")
+        and not has_type("notebook")
+        and not _has_word(raw_l, r"pcbuilder|upgrade\s+kit|desktop|laptop|notebook|z890|z790|b650|b760|x870|x670")
+        and _has_word(raw_l, r"liquid|aio")
+    ):
         rad_m = re.search(r"\b(120|240|280|360|420)\s*mm\b", raw_l)
         if rad_m:
             return ("cooler", "aio", f"{rad_m.group(1)}mm")
