@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability Reporting
+    url: https://github.com/TheLimeGuy/ReOrder/security/advisories/new
+    about: Please report security vulnerabilities privately instead of opening a public issue.
+  - name: Usage Guide & Sample Data
+    url: https://github.com/TheLimeGuy/ReOrder/blob/main/docs/USAGE.md
+    about: Walkthrough for first-run setup, synthetic sample data, cart/checkout, and order tracking.
