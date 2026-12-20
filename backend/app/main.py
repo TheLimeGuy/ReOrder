@@ -8,6 +8,8 @@ import logging
 import math
 import os
 import threading
+import time
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -47,6 +49,8 @@ from app.description_matcher import (
     LOCKED_SIZE_PATTERN,
     CatalogMatchContext,
     dictionary_lock,
+    get_or_build_supplier_match_index,
+    invalidate_supplier_index_cache,
     load_dictionary,
     save_dictionary,
     search_unmatched_supplier_items,
@@ -241,8 +245,11 @@ DEFAULT_STOCK_FILE = PROJECT_ROOT / "STOCKLEVELINFO.TXT"
 
 _catalog_ctx_lock = threading.RLock()
 _catalog_ctx_cache: tuple[Any, CatalogMatchContext] | None = None
+_DEFAULT_ANALYZE_CACHE_MAX = 8
 _default_analyze_lock = threading.RLock()
-_default_analyze_cache: dict[tuple[Any, ...], dict[str, Any]] = {}
+_default_analyze_cache: OrderedDict[tuple[Any, ...], bytes] = OrderedDict()
+_default_cache_generation = 0
+_default_inflight: dict[tuple[Any, ...], threading.Event] = {}
 
 
 def _dictionary_signature() -> str:
@@ -313,9 +320,13 @@ def _get_catalog_match_context() -> CatalogMatchContext:
     return ctx
 
 
-def _invalidate_default_analyze_cache() -> None:
+def _invalidate_default_analyze_cache(*, clear_supplier_index: bool = False) -> None:
+    global _default_cache_generation
     with _default_analyze_lock:
+        _default_cache_generation += 1
         _default_analyze_cache.clear()
+    if clear_supplier_index:
+        invalidate_supplier_index_cache()
 
 
 class XmlUrlRequest(BaseModel):
@@ -637,7 +648,9 @@ def update_dictionary(payload: DictionaryUpdateRequest) -> dict[str, Any]:
     with dictionary_lock:
         config = load_dictionary()
         config.update(updates)
-        return save_dictionary(config)
+        saved = save_dictionary(config)
+    _invalidate_default_analyze_cache(clear_supplier_index=True)
+    return saved
 
 
 @protected_router.post("/grouping/never-group")
@@ -665,7 +678,9 @@ def add_never_group(payload: NeverGroupRequest) -> dict[str, Any]:
                 updated_always.append(filtered)
         config["alwaysGroup"] = updated_always
 
-        return save_dictionary(config)
+        saved = save_dictionary(config)
+    _invalidate_default_analyze_cache(clear_supplier_index=True)
+    return saved
 
 
 @protected_router.post("/grouping/always-group")
@@ -688,7 +703,9 @@ def add_always_group(payload: AlwaysGroupRequest) -> dict[str, Any]:
         always_groups: list[list[str]] = config.get("alwaysGroup", [])
         always_groups.append(unique_items)
         config["alwaysGroup"] = always_groups
-        return save_dictionary(config)
+        saved = save_dictionary(config)
+    _invalidate_default_analyze_cache(clear_supplier_index=True)
+    return saved
 
 
 @protected_router.get("/session")
@@ -831,7 +848,7 @@ async def xml_upload(
             detail="Invalid or unsupported supplier feed file",
         ) from exc
     feeds = xml_registry.sync_local_directory(FEEDS_DIR)
-    _invalidate_default_analyze_cache()
+    _invalidate_default_analyze_cache(clear_supplier_index=True)
     new_epoch = session_store.bump_dataset_epoch("Supplier feed updated")
     return {"feeds": feeds, "datasetEpoch": new_epoch, "savedFiles": saved_files}
 
@@ -860,7 +877,7 @@ async def xml_from_url(payload: XmlUrlRequest) -> dict[str, Any]:
         logger.exception("Unexpected error fetching supplier feed from URL %s", raw_url)
         raise HTTPException(status_code=400, detail="Failed to fetch supplier feed") from exc
     feeds = xml_registry.sync_local_directory(FEEDS_DIR)
-    _invalidate_default_analyze_cache()
+    _invalidate_default_analyze_cache(clear_supplier_index=True)
     new_epoch = session_store.bump_dataset_epoch("Supplier feed imported from URL")
     return {"feeds": feeds, "datasetEpoch": new_epoch, "savedFiles": [saved]}
 
@@ -874,62 +891,192 @@ def xml_delete(feed_id: str) -> dict[str, Any]:
     if not removed:
         raise HTTPException(status_code=404, detail="Supplier feed not found")
     feeds = xml_registry.summaries()
-    _invalidate_default_analyze_cache()
+    _invalidate_default_analyze_cache(clear_supplier_index=True)
     new_epoch = session_store.bump_dataset_epoch("Supplier feed removed")
     return {"feeds": feeds, "datasetEpoch": new_epoch}
 
 
 @protected_router.get("/default")
 def analyze_default(
-    response: Response,
     needs_order_only: bool = Query(default=True),
     cover_months: float = Query(default=1.0, ge=0.25, le=12.0),
     include_xml: bool = Query(default=True),
     device_cookie: str | None = Cookie(default=None, alias=DEVICE_COOKIE_NAME),
-) -> dict[str, Any]:
+) -> Response:
+    debug_enabled = logger.isEnabledFor(logging.DEBUG)
+    t_total_start = time.perf_counter() if debug_enabled else 0.0
     device_id, created = session_store.ensure_device_id(device_cookie)
-    if created:
-        _set_device_cookie(response, device_id)
+
+    def _build_json_response(payload_bytes: bytes) -> Response:
+        out = Response(content=payload_bytes, media_type="application/json")
+        if created:
+            _set_device_cookie(out, device_id)
+        return out
 
     stock_sig, dict_sig, raw, epoch, active_filename = _current_stock_and_dict_sig()
-    if raw is None and not DEFAULT_STOCK_FILE.exists():
+    if stock_sig == ("missing",):
         raise HTTPException(status_code=404, detail="STOCKLEVELINFO.TXT not found in project root")
 
-    feeds = xml_registry.sync_local_directory(FEEDS_DIR)
-    xml_sig = xml_registry.version_key() if include_xml else ()
-    cache_key = (stock_sig, dict_sig, xml_sig, needs_order_only, cover_months, include_xml)
+    t_xml_sync = time.perf_counter() if debug_enabled else 0.0
+    feeds, feeds_sig = xml_registry.sync_local_directory_with_version(FEEDS_DIR)
+    xml_sync_ms = (time.perf_counter() - t_xml_sync) * 1000.0 if debug_enabled else 0.0
 
-    with _default_analyze_lock:
-        cached = _default_analyze_cache.get(cache_key)
-        if cached is None:
-            stock_bytes = raw if raw is not None else DEFAULT_STOCK_FILE.read_bytes()
-            if include_xml:
-                feeds, xml_sig, supplier_items = xml_registry.snapshot()
-                cache_key = (stock_sig, dict_sig, xml_sig, needs_order_only, cover_months, include_xml)
-            else:
-                supplier_items = None
-            try:
-                df = load_stock_dataframe(stock_bytes)
-                computed = analyze_stock(
-                    df,
-                    needs_order_only=needs_order_only,
-                    cover_months=cover_months,
-                    supplier_items=supplier_items,
-                )
-            except (ValueError, csv.Error) as exc:
-                raise HTTPException(status_code=400, detail=f"Invalid stock file: {exc}") from exc
-            computed["loadedFeeds"] = feeds
-            if len(_default_analyze_cache) >= 8:
-                _default_analyze_cache.clear()
-            _default_analyze_cache[cache_key] = computed
-            cached = computed
+    xml_sig = feeds_sig if include_xml else ()
+    cache_key = (
+        stock_sig,
+        dict_sig,
+        xml_sig,
+        feeds_sig,
+        epoch,
+        active_filename,
+        needs_order_only,
+        cover_months,
+        include_xml,
+    )
 
-    return {
-        **cached,
-        "loadedFeeds": feeds,
-        "datasetEpoch": epoch,
-        "activeStockName": active_filename,
-    }
+    t_lookup = time.perf_counter() if debug_enabled else 0.0
+    is_owner = False
+    inflight_event: threading.Event | None = None
+    start_generation = 0
+    cached_bytes: bytes | None = None
+
+    for _attempt in range(2):
+        with _default_analyze_lock:
+            cached_bytes = _default_analyze_cache.get(cache_key)
+            if cached_bytes is not None:
+                _default_analyze_cache.move_to_end(cache_key)
+                break
+            existing_event = _default_inflight.get(cache_key)
+            if existing_event is None:
+                inflight_event = threading.Event()
+                _default_inflight[cache_key] = inflight_event
+                start_generation = _default_cache_generation
+                is_owner = True
+                break
+        existing_event.wait()
+
+    if cached_bytes is not None:
+        if debug_enabled:
+            now = time.perf_counter()
+            logger.debug(
+                "GET /api/default cache=hit xml_sync_ms=%.2f cache_lookup_ms=%.2f total_ms=%.2f payload_bytes=%d",
+                xml_sync_ms,
+                (now - t_lookup) * 1000.0,
+                (now - t_total_start) * 1000.0,
+                len(cached_bytes),
+            )
+        return _build_json_response(cached_bytes)
+
+    if not is_owner:
+        with _default_analyze_lock:
+            cached_bytes = _default_analyze_cache.get(cache_key)
+            if cached_bytes is not None:
+                _default_analyze_cache.move_to_end(cache_key)
+        if cached_bytes is not None:
+            return _build_json_response(cached_bytes)
+
+    try:
+        t_stock_read = time.perf_counter() if debug_enabled else 0.0
+        stock_bytes = raw if raw is not None else DEFAULT_STOCK_FILE.read_bytes()
+        stock_read_ms = (time.perf_counter() - t_stock_read) * 1000.0 if debug_enabled else 0.0
+
+        t_xml_snap = time.perf_counter() if debug_enabled else 0.0
+        if include_xml:
+            feeds, xml_sig, supplier_items = xml_registry.snapshot()
+            feeds_sig = xml_sig
+            final_key = (
+                stock_sig,
+                dict_sig,
+                xml_sig,
+                feeds_sig,
+                epoch,
+                active_filename,
+                needs_order_only,
+                cover_months,
+                include_xml,
+            )
+        else:
+            supplier_items = None
+            final_key = cache_key
+        xml_snap_ms = (time.perf_counter() - t_xml_snap) * 1000.0 if debug_enabled else 0.0
+
+        t_dict = time.perf_counter() if debug_enabled else 0.0
+        config = load_dictionary()
+        dict_load_ms = (time.perf_counter() - t_dict) * 1000.0 if debug_enabled else 0.0
+
+        t_sup_idx = time.perf_counter() if debug_enabled else 0.0
+        supplier_index = (
+            get_or_build_supplier_match_index(supplier_items, config, cache_key=(xml_sig, dict_sig))
+            if supplier_items
+            else None
+        )
+        sup_idx_ms = (time.perf_counter() - t_sup_idx) * 1000.0 if debug_enabled else 0.0
+
+        try:
+            t_csv = time.perf_counter() if debug_enabled else 0.0
+            df = load_stock_dataframe(stock_bytes)
+            csv_parse_ms = (time.perf_counter() - t_csv) * 1000.0 if debug_enabled else 0.0
+
+            analyze_timings: dict[str, float] | None = {} if debug_enabled else None
+            t_analyze = time.perf_counter() if debug_enabled else 0.0
+            computed = analyze_stock(
+                df,
+                needs_order_only=needs_order_only,
+                cover_months=cover_months,
+                supplier_items=supplier_items,
+                config=config,
+                supplier_index=supplier_index,
+                timing_out=analyze_timings,
+            )
+            analyze_ms = (time.perf_counter() - t_analyze) * 1000.0 if debug_enabled else 0.0
+        except (ValueError, csv.Error) as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid stock file: {exc}") from exc
+
+        computed["loadedFeeds"] = feeds
+        computed["datasetEpoch"] = epoch
+        computed["activeStockName"] = active_filename
+
+        t_json = time.perf_counter() if debug_enabled else 0.0
+        json_bytes = json.dumps(computed, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        json_serialize_ms = (time.perf_counter() - t_json) * 1000.0 if debug_enabled else 0.0
+
+        with _default_analyze_lock:
+            if _default_cache_generation == start_generation:
+                _default_analyze_cache[final_key] = json_bytes
+                _default_analyze_cache.move_to_end(final_key)
+                while len(_default_analyze_cache) > _DEFAULT_ANALYZE_CACHE_MAX:
+                    _default_analyze_cache.popitem(last=False)
+
+        if debug_enabled:
+            logger.debug(
+                "GET /api/default cache=miss stock_read_ms=%.2f csv_parse_ms=%.2f dict_load_ms=%.2f "
+                "xml_sync_ms=%.2f xml_snapshot_ms=%.2f supplier_index_ms=%.2f analyze_ms=%.2f "
+                "match_ms=%.2f group_ms=%.2f alt_ms=%.2f json_serialize_ms=%.2f total_ms=%.2f "
+                "payload_bytes=%d items=%d supplier_items=%d",
+                stock_read_ms,
+                csv_parse_ms,
+                dict_load_ms,
+                xml_sync_ms,
+                xml_snap_ms,
+                sup_idx_ms,
+                analyze_ms,
+                (analyze_timings or {}).get("match_ms", 0.0),
+                (analyze_timings or {}).get("group_ms", 0.0),
+                (analyze_timings or {}).get("alt_ms", 0.0),
+                json_serialize_ms,
+                (time.perf_counter() - t_total_start) * 1000.0,
+                len(json_bytes),
+                len(computed["items"]),
+                len(supplier_items) if supplier_items is not None else 0,
+            )
+
+        return _build_json_response(json_bytes)
+    finally:
+        if is_owner and inflight_event is not None:
+            with _default_analyze_lock:
+                if _default_inflight.get(cache_key) is inflight_event:
+                    del _default_inflight[cache_key]
+            inflight_event.set()
 
 
 @protected_router.post("/analyze")
@@ -964,6 +1111,7 @@ async def analyze_upload(
     result["loadedFeeds"] = feeds
 
     session_store.set_active_stock(raw, filename)
+    _invalidate_default_analyze_cache(clear_supplier_index=False)
     new_epoch = session_store.bump_dataset_epoch(f"New stock file uploaded: {filename}")
     result["datasetEpoch"] = new_epoch
     result["activeStockName"] = filename
