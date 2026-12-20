@@ -25,6 +25,7 @@ import {
   pruneStaleQtyOverrides,
   saveQtyOverrides,
 } from "./lib/qtyOverridesStorage";
+import { pickPrimaryMember } from "./lib/stockViewHelpers";
 import { amoledTheme } from "./theme/amoledTheme";
 
 const CheckoutPage = lazy(() =>
@@ -610,11 +611,27 @@ function AuthenticatedWorkspace({
       }
     }
 
-    // Compute group-level Recommended Qty: assign total needed to the most-sold item, 0 to the rest
+    const preparedItems = visibleItems.map((item) => {
+      const overriddenSupplier = supplierOverrides[item.itemNo];
+      const effectiveSupplier = overriddenSupplier ?? item.supplier;
+      const effectiveMatches =
+        overriddenSupplier !== undefined
+          ? applySupplierOverrideToMatches(item.supplierMatches, effectiveSupplier)
+          : item.supplierMatches;
+      return {
+        ...item,
+        supplier: effectiveSupplier,
+        originalSupplier: item.supplier,
+        supplierMatches: effectiveMatches,
+      };
+    });
+
+    // Compute group-level Recommended Qty: assign total needed to the primary available
+    // (not OOS at primary supplier) highest-selling member, 0 to the rest (#57)
     const groupAutoQty = new Map<string, number>();
     if (groupSimilar) {
-      const byGroup = new Map<string, typeof visibleItems>();
-      for (const item of visibleItems) {
+      const byGroup = new Map<string, typeof preparedItems>();
+      for (const item of preparedItems) {
         if (item.groupId && item.groupSize > 1) {
           const arr = byGroup.get(item.groupId) ?? [];
           arr.push(item);
@@ -626,20 +643,7 @@ function AuthenticatedWorkspace({
         const totalAvg = members.reduce((acc, m) => acc + m.averageSales, 0);
         const totalStock = members.reduce((acc, m) => acc + m.inStock, 0);
         const totalRec = Math.max(0, Math.round(totalAvg - totalStock));
-
-        let topMember = members[0];
-        let topMonthlySum = topMember.monthlySales.reduce((a, b) => a + b, 0);
-        for (let idx = 1; idx < members.length; idx++) {
-          const candidate = members[idx];
-          const candMonthlySum = candidate.monthlySales.reduce((a, b) => a + b, 0);
-          if (
-            candidate.averageSales > topMember.averageSales ||
-            (candidate.averageSales === topMember.averageSales && candMonthlySum > topMonthlySum)
-          ) {
-            topMember = candidate;
-            topMonthlySum = candMonthlySum;
-          }
-        }
+        const topMember = pickPrimaryMember(members);
 
         for (const m of members) {
           groupAutoQty.set(m.itemNo, m.itemNo === topMember.itemNo ? totalRec : 0);
@@ -647,21 +651,12 @@ function AuthenticatedWorkspace({
       }
     }
 
-    const rows: StockRowItem[] = visibleItems.map((item) => {
-      const overriddenSupplier = supplierOverrides[item.itemNo];
-      const effectiveSupplier = overriddenSupplier ?? item.supplier;
-      const effectiveMatches =
-        overriddenSupplier !== undefined
-          ? applySupplierOverrideToMatches(item.supplierMatches, effectiveSupplier)
-          : item.supplierMatches;
+    const rows: StockRowItem[] = preparedItems.map((item) => {
       const defaultQty = groupAutoQty.has(item.itemNo)
         ? (groupAutoQty.get(item.itemNo) ?? 0)
         : Math.max(0, Math.round(item.averageSales - item.inStock));
       return {
         ...item,
-        supplier: effectiveSupplier,
-        originalSupplier: item.supplier,
-        supplierMatches: effectiveMatches,
         recommendedQty: defaultQty,
         calculatedRecommendedQty: defaultQty,
       };

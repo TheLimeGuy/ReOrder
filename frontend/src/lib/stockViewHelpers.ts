@@ -222,17 +222,26 @@ export function mergeAndSortEntries(
   });
 }
 
-export function pickPrimaryMember(members: StockRowItem[]): StockRowItem {
+export function pickPrimaryMember<
+  T extends Pick<StockItem, "averageSales" | "monthlySales" | "cost" | "supplierMatches">,
+>(members: T[]): T {
   let top = members[0];
+  let topOos = buildSupplierTags(top.supplierMatches, top.cost).isOutOfStockAtSupplier;
   let topMonthlySum = top.monthlySales.reduce((a, b) => a + b, 0);
   for (let i = 1; i < members.length; i++) {
     const cand = members[i];
+    const candOos = buildSupplierTags(cand.supplierMatches, cand.cost).isOutOfStockAtSupplier;
     const candSum = cand.monthlySales.reduce((a, b) => a + b, 0);
+    const preferAvailability = topOos && !candOos;
+    const sameAvailability = topOos === candOos;
     if (
-      cand.averageSales > top.averageSales ||
-      (cand.averageSales === top.averageSales && candSum > topMonthlySum)
+      preferAvailability ||
+      (sameAvailability &&
+        (cand.averageSales > top.averageSales ||
+          (cand.averageSales === top.averageSales && candSum > topMonthlySum)))
     ) {
       top = cand;
+      topOos = candOos;
       topMonthlySum = candSum;
     }
   }
@@ -363,8 +372,13 @@ export function buildSupplierTags(
   const primaryMatches = matches.filter(
     (m) => m.isPrimarySupplier && m.matchType !== "alternative"
   );
-  const primaryInStock = primaryMatches.filter((m) => m.stockQty !== null && m.stockQty > 0);
-  const primaryOutOfStock = primaryMatches.filter((m) => m.stockQty === 0);
+  // Prefer authoritative exact SKU matches over fuzzy sibling matches from the same supplier
+  const primaryExact = primaryMatches.filter((m) => m.matchType === "exact");
+  const authoritativePrimary = primaryExact.length > 0 ? primaryExact : primaryMatches;
+  const primaryInStock = authoritativePrimary.filter((m) => m.stockQty !== null && m.stockQty > 0);
+  const primaryOutOfStock = authoritativePrimary.filter(
+    (m) => m.stockQty !== null && m.stockQty <= 0
+  );
   const isOutOfStockAtSupplier = primaryInStock.length === 0 && primaryOutOfStock.length > 0;
   const oosMatches = primaryOutOfStock;
 
