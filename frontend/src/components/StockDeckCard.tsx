@@ -149,7 +149,7 @@ export function StockDeckCard({
   const allGroupMemberNos = entry.kind === "group" ? entry.members.map((m) => m.itemNo) : [];
 
   const cardSurfaceClass = deck.hasAnyOrderedAlt
-    ? "border-amber-500 ring-2 ring-amber-500 bg-amber-50/20 dark:bg-amber-950/15"
+    ? "border-amber-500 ring-2 ring-inset ring-amber-500 bg-amber-50/20 dark:bg-amber-950/15"
     : deck.isGrouped
       ? "border-blue-300 bg-white dark:border-blue-800/80 dark:bg-neutral-950"
       : "border-gray-200 bg-white dark:border-neutral-800 dark:bg-neutral-950";
@@ -248,59 +248,66 @@ export function StockDeckCard({
         )}
 
         <div className={`flex flex-1 flex-col ${compactForFeed ? "gap-1.5 p-2.5" : "gap-2.5 p-3"}`}>
-          {(!hasHeroBand || showOosGrid) && (
-            <div
-              className={`flex items-center justify-between gap-1.5 ${
-                compactForFeed ? "flex-wrap" : "flex-nowrap"
-              }`}
-            >
+          <div>
+            {!hasHeroBand || showOosGrid ? (
               <div
-                className={`flex items-center gap-1 ${
-                  compactForFeed ? "flex-wrap" : "min-w-0 flex-nowrap"
+                className={`flex items-center justify-between gap-1.5 ${
+                  compactForFeed ? "flex-wrap" : "min-h-[1.375rem] flex-nowrap"
                 }`}
               >
-                <span className="min-w-0 truncate font-mono text-xs font-semibold text-gray-900 dark:text-neutral-100">
-                  {item.itemNo}
-                </span>
-                {hasDeck && (
-                  <Badge color={isOriginalSlide ? "info" : "purple"} size="xs">
-                    {isOriginalSlide ? "Original" : "Variant"}
+                <div
+                  className={`flex items-center gap-1 ${
+                    compactForFeed ? "flex-wrap" : "min-w-0 flex-nowrap"
+                  }`}
+                >
+                  <span className="min-w-0 truncate font-mono text-xs font-semibold text-gray-900 dark:text-neutral-100">
+                    {item.itemNo}
+                  </span>
+                  {hasDeck && (
+                    <Badge color={isOriginalSlide ? "info" : "purple"} size="xs">
+                      {isOriginalSlide ? "Original" : "Variant"}
+                    </Badge>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Badge color="gray" size="xs">
+                    {item.cat}
                   </Badge>
-                )}
+                  <Badge color={getStockBadgeColor(item.inStock)} size="xs">
+                    Stock: {formatNumber(item.inStock)}
+                  </Badge>
+                </div>
               </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <Badge color="gray" size="xs">
-                  {item.cat}
-                </Badge>
-                <Badge color={getStockBadgeColor(item.inStock)} size="xs">
-                  Stock: {formatNumber(item.inStock)}
-                </Badge>
-              </div>
-            </div>
-          )}
-
-          <div>
-            {hasHeroBand && !showOosGrid && (
-              <div className="truncate font-mono text-xs font-semibold text-gray-500 dark:text-neutral-400">
+            ) : (
+              <div
+                className={`flex items-center truncate font-mono text-xs font-semibold text-gray-500 dark:text-neutral-400 ${
+                  !compactForFeed ? "min-h-[1.375rem]" : ""
+                }`}
+              >
                 {item.itemNo}
               </div>
             )}
             <div
               title={item.description}
               className={`text-sm font-medium leading-snug text-gray-900 dark:text-neutral-100 ${
-                compactForFeed ? "line-clamp-2" : "line-clamp-2 min-h-[2.5rem]"
+                compactForFeed ? "line-clamp-2" : "mt-0.5 line-clamp-2 min-h-[2.5rem]"
               }`}
             >
               {item.description}
             </div>
           </div>
 
-          {(showNoMatchPill ||
+          {(!compactForFeed ||
+            showNoMatchPill ||
             priceIncTag ||
             isStaleSold ||
             pending?.isPending ||
             (!isOriginalSlide && orderState.isOutOfStockAtSupplier)) && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div
+              className={`flex flex-wrap items-center gap-1.5 ${
+                !compactForFeed ? "min-h-[1.375rem]" : ""
+              }`}
+            >
               <PendingOrderBadges pending={pending} compact />
               {!isOriginalSlide && orderState.isOutOfStockAtSupplier && (
                 <span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800 dark:bg-red-950/70 dark:text-red-300">
@@ -668,7 +675,11 @@ export function StockDeckCard({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 ${
+              !compactForFeed ? "min-h-[1.375rem]" : ""
+            }`}
+          >
             <PendingOrderBadges pending={altPending} compact />
           </div>
 
@@ -799,7 +810,7 @@ export function StockDeckCard({
             onClick={goPrev}
             aria-label="Previous card in group"
             title="Previous (←)"
-            className="absolute -left-3 top-28 z-10 hidden h-7 w-7 shadow-md sm:flex [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:text-base [&>span]:font-bold"
+            className="absolute -left-[27px] top-28 z-10 hidden h-6 w-6 shadow-md sm:flex [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:text-sm [&>span]:font-bold"
           >
             ‹
           </Button>
@@ -811,7 +822,7 @@ export function StockDeckCard({
             onClick={goNext}
             aria-label="Next card in group"
             title="Next (→)"
-            className="absolute -right-3 top-28 z-10 hidden h-7 w-7 shadow-md sm:flex [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:text-base [&>span]:font-bold"
+            className="absolute -right-[27px] top-28 z-10 hidden h-6 w-6 shadow-md sm:flex [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:text-sm [&>span]:font-bold"
           >
             ›
           </Button>

@@ -108,8 +108,31 @@ test.describe.serial("ReOrder full-stack E2E against SERVE_FRONTEND=true", () =>
     await loginViaUi(page);
     await expect(page.getByText("SYN-SSD1T")).toBeVisible();
 
-    // Table Light & AMOLED Dark screenshots
+    // Table Light & AMOLED Dark screenshots + <main> & closed drawer a11y checks
+    await expect(page.getByRole("main")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: /menu & options/i })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Filter Supplier" })).toHaveCount(1);
+
+    // Confirm all 13 columns including LAST PURCHASED, LAST SOLD & Add to Cart fit at 1440x900
+    const tableMetrics = await page.evaluate(() => {
+      const tbl = document.querySelector('[data-testid="table-element"]');
+      if (!tbl || !tbl.parentElement) return { scrollWidth: 9999, clientWidth: 0, tableWidth: 9999 };
+      const scroller = tbl.parentElement;
+      const innerTable = tbl.querySelector("table");
+      return {
+        scrollWidth: scroller.scrollWidth,
+        clientWidth: scroller.clientWidth,
+        tableWidth: innerTable ? Math.ceil(innerTable.getBoundingClientRect().width) : 0,
+      };
+    });
+    expect(tableMetrics.scrollWidth).toBeLessThanOrEqual(tableMetrics.clientWidth + 2);
+    await expect(page.getByRole("columnheader", { name: /Last Purchased/i })).toBeInViewport();
+    await expect(page.getByRole("columnheader", { name: /Last Sold/i })).toBeInViewport();
+    await expect(page.getByRole("button", { name: "Add to Cart" }).first()).toBeInViewport();
+
     await setTheme(page, "light");
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(100);
     await saveShot(page, "reorder-table-light-desktop.png");
 
     await setTheme(page, "dark");
@@ -171,18 +194,50 @@ test.describe.serial("ReOrder full-stack E2E against SERVE_FRONTEND=true", () =>
     // Desktop Card Deck screenshots (Light + AMOLED Dark)
     await page.getByRole("button", { name: "Cards view" }).click();
     await page.waitForTimeout(250);
+
+    // Verify carousel arrows clear the card border and exact-match cards align with adjacent cards
+    const cardMetrics = await page.evaluate(() => {
+      const prevBtn = document.querySelector('[aria-label="Previous card in group"]');
+      const nextBtn = document.querySelector('[aria-label="Next card in group"]');
+      const card = prevBtn?.closest('[data-testid="flowbite-card"]');
+      const costLabels = Array.from(document.querySelectorAll("div")).filter(
+        (el) => el.childNodes.length === 1 && el.textContent?.trim() === "Cost"
+      );
+      const firstRowCostTops = costLabels.slice(0, 4).map((el) => el.getBoundingClientRect().top);
+      if (!prevBtn || !nextBtn || !card) {
+        return { arrowsClear: false, costTopSpread: 999 };
+      }
+      const cr = card.getBoundingClientRect();
+      const pr = prevBtn.getBoundingClientRect();
+      const nr = nextBtn.getBoundingClientRect();
+      const arrowsClear = pr.right <= cr.left + 1 && nr.left >= cr.right - 1;
+      const costTopSpread =
+        firstRowCostTops.length >= 2
+          ? Math.max(...firstRowCostTops) - Math.min(...firstRowCostTops)
+          : 0;
+      return { arrowsClear, costTopSpread };
+    });
+    expect(cardMetrics.arrowsClear).toBe(true);
+    expect(cardMetrics.costTopSpread).toBeLessThanOrEqual(2);
+
     await setTheme(page, "light");
     await saveShot(page, "reorder-cards-light-desktop.png");
     await setTheme(page, "dark");
     await saveShot(page, "reorder-cards-dark-desktop.png");
 
-    // Mobile vertical feed (<768px) zero horizontal overflow + screenshots
+    // Mobile vertical feed (<768px) zero horizontal overflow + spacious search + visible auth + screenshots
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(300);
     const hasOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth + 1
     );
     expect(hasOverflow).toBe(false);
+    const mobileSearchBox = await page
+      .getByLabel("Search item number or description")
+      .boundingBox();
+    expect(mobileSearchBox?.width ?? 0).toBeGreaterThanOrEqual(180);
+    await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
+    await expect(page.getByText(ADMIN_USER)).toBeVisible();
 
     await setTheme(page, "light");
     await saveShot(page, "reorder-mobile-light.png");
@@ -256,20 +311,67 @@ test.describe.serial("ReOrder full-stack E2E against SERVE_FRONTEND=true", () =>
 
     await page.getByRole("link", { name: /Checkout/i }).click();
     await expect(page).toHaveURL(/\/checkout/);
+    await expect(page.getByRole("main")).toBeVisible();
     await expect(page.getByText("SYN-MOU-WL")).toBeVisible();
+
+    // Verify right-aligned Qty and Action headers align with QtyStepper and Remove button
+    const checkoutAlignment = await page.evaluate(() => {
+      const card = Array.from(document.querySelectorAll('[data-testid="flowbite-card"]')).find(
+        (c) => c.textContent?.includes("SYN-MOU-WL")
+      );
+      if (!card) return { qtyDiff: 999, actionDiff: 999 };
+      const headers = Array.from(card.querySelectorAll("th"));
+      const qtyTh = headers.find((h) => h.textContent?.trim().toLowerCase() === "qty");
+      const actionTh = headers.find((h) => h.textContent?.trim().toLowerCase() === "action");
+      const row = Array.from(card.querySelectorAll("tbody tr")).find((r) =>
+        r.textContent?.includes("SYN-MOU-WL")
+      );
+      const qtyGroup = row?.querySelector('[role="group"]');
+      const removeBtn = Array.from(row?.querySelectorAll("button") ?? []).find((b) =>
+        /Remove/i.test(b.textContent ?? "")
+      );
+      if (!qtyTh || !actionTh || !qtyGroup || !removeBtn) {
+        return { qtyDiff: 999, actionDiff: 999 };
+      }
+      const getTextRight = (el: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getBoundingClientRect().right;
+      };
+      return {
+        qtyDiff: Math.abs(getTextRight(qtyTh) - qtyGroup.getBoundingClientRect().right),
+        actionDiff: Math.abs(getTextRight(actionTh) - removeBtn.getBoundingClientRect().right),
+      };
+    });
+    expect(checkoutAlignment.qtyDiff).toBeLessThanOrEqual(2);
+    expect(checkoutAlignment.actionDiff).toBeLessThanOrEqual(2);
 
     await setTheme(page, "light");
     await saveShot(page, "checkout-light-desktop.png");
     await setTheme(page, "dark");
     await saveShot(page, "checkout-dark-desktop.png");
 
-    // Open Stock Import Defaults modal and save (last() skips off-screen closed drawer button)
-    await page.getByRole("button", { name: "Import Defaults" }).last().click();
+    // Open Stock Import Defaults modal and save (closed drawer is unmounted, so single button exists)
+    await page.getByRole("button", { name: "Import Defaults" }).click();
     await expect(page.getByText("Fincon Stock Import Defaults")).toBeVisible();
     const unitInput = page.getByLabel(/UNIT/i).first();
     await unitInput.fill("EA");
     await page.getByRole("button", { name: "Save Defaults" }).click();
     await expect(page.getByText("Saved Fincon Stock Import defaults.")).toBeVisible();
+
+    // Verify success Alert dismiss button uses dark styling in AMOLED Dark mode (not bright green-200)
+    const savedAlert = page
+      .getByRole("alert")
+      .filter({ hasText: "Saved Fincon Stock Import defaults." });
+    const dismissBg = await savedAlert
+      .getByRole("button", { name: "Dismiss" })
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(dismissBg).not.toBe("rgb(188, 240, 218)");
+    expect(dismissBg).not.toBe("rgb(222, 247, 236)");
+    await savedAlert.screenshot({
+      path: path.resolve(__dirname, "../test-results/alert-success-dark.png"),
+    });
+
     await page.getByRole("button", { name: "Close", exact: true }).last().click();
     await expect(page.getByText("Saved Fincon Stock Import defaults.")).toHaveCount(0);
 
@@ -318,6 +420,7 @@ test.describe.serial("ReOrder full-stack E2E against SERVE_FRONTEND=true", () =>
 
     await page.getByRole("link", { name: /^Orders/i }).click();
     await expect(page).toHaveURL(/\/orders$/);
+    await expect(page.getByRole("main")).toBeVisible();
     await expect(page.getByText(/Syntech/i).first()).toBeVisible();
 
     await setTheme(page, "light");
@@ -338,6 +441,7 @@ test.describe.serial("ReOrder full-stack E2E against SERVE_FRONTEND=true", () =>
       .first()
       .click();
     await expect(page).toHaveURL(/\/orders\/\d+/);
+    await expect(page.getByRole("main")).toBeVisible();
     const ticketId = /\/orders\/(\d+)/.exec(page.url())![1];
 
     // Capture initial Pending PO detail view
@@ -532,6 +636,11 @@ test.describe.serial("ReOrder full-stack E2E against SERVE_FRONTEND=true", () =>
       await expect(pageB.getByRole("link", { name: /Checkout/i })).toContainText(/1/, {
         timeout: 10_000,
       });
+
+      // Verify /pricing also renders a <main> landmark
+      await pageA.goto("/pricing");
+      await expect(pageA.getByRole("main")).toBeVisible();
+      await pageA.goto("/");
 
       // Log out from Tab A -> redirects to /login
       await pageA.getByRole("button", { name: "Log out" }).click();

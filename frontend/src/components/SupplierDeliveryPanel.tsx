@@ -296,7 +296,7 @@ export function SupplierDeliveryPanel({
                                 {suggestion.unitPrice.toFixed(2)}
                               </Table.Cell>
                               <Table.Cell className="whitespace-nowrap px-3 py-2 text-right">
-                                <div className="inline-flex justify-end">
+                                <div className="flex justify-end">
                                   <QtyStepper
                                     size="sm"
                                     min={1}
@@ -317,20 +317,22 @@ export function SupplierDeliveryPanel({
                                 {subtotal.toFixed(2)}
                               </Table.Cell>
                               <Table.Cell className="whitespace-nowrap px-3 py-2 text-right">
-                                <Button
-                                  type="button"
-                                  size="xs"
-                                  color="blue"
-                                  disabled={busy || !onAddToCart}
-                                  aria-label={`Add ${suggestion.item.itemNo} to cart`}
-                                  onClick={() =>
-                                    onAddToCart?.([
-                                      buildTopUpCartItem(suggestion, qty, coverMonths),
-                                    ])
-                                  }
-                                >
-                                  Add to Cart
-                                </Button>
+                                <div className="flex justify-end">
+                                  <Button
+                                    type="button"
+                                    size="xs"
+                                    color="blue"
+                                    disabled={busy || !onAddToCart}
+                                    aria-label={`Add ${suggestion.item.itemNo} to cart`}
+                                    onClick={() =>
+                                      onAddToCart?.([
+                                        buildTopUpCartItem(suggestion, qty, coverMonths),
+                                      ])
+                                    }
+                                  >
+                                    Add to Cart
+                                  </Button>
+                                </div>
                               </Table.Cell>
                             </Table.Row>
                           );

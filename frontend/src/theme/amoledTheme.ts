@@ -150,6 +150,17 @@ export const amoledTheme: CustomFlowbiteTheme = {
   },
   alert: {
     base: "flex flex-col gap-2 rounded-lg p-4 text-sm",
+    closeButton: {
+      color: {
+        info: "bg-cyan-100 text-cyan-600 hover:bg-cyan-200 focus:ring-cyan-400 dark:bg-cyan-950/60 dark:text-cyan-300 dark:hover:bg-cyan-900/80 dark:focus:ring-cyan-800",
+        failure:
+          "bg-red-100 text-red-600 hover:bg-red-200 focus:ring-red-400 dark:bg-red-950/60 dark:text-red-300 dark:hover:bg-red-900/80 dark:focus:ring-red-800",
+        warning:
+          "bg-amber-100 text-amber-600 hover:bg-amber-200 focus:ring-amber-400 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-900/80 dark:focus:ring-amber-800",
+        success:
+          "bg-emerald-100 text-emerald-600 hover:bg-emerald-200 focus:ring-emerald-400 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/80 dark:focus:ring-emerald-800",
+      },
+    },
     color: {
       info: "border border-cyan-200 bg-cyan-50 text-cyan-800 dark:border-cyan-900/70 dark:bg-cyan-950/40 dark:text-cyan-200",
       failure:

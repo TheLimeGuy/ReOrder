@@ -6,6 +6,7 @@ interface SalesComparisonChartProps {
   outlierIndices?: number[] | null;
   periodLabels?: string[];
   tooltipTitle?: string;
+  compact?: boolean;
 }
 
 export function SalesComparisonChart({
@@ -14,6 +15,7 @@ export function SalesComparisonChart({
   outlierIndices,
   periodLabels,
   tooltipTitle = "Monthly Sales vs. Avg",
+  compact = false,
 }: SalesComparisonChartProps) {
   if (!monthlySales || monthlySales.length === 0) {
     return <span className="text-xs text-gray-600 dark:text-neutral-400">—</span>;
@@ -21,7 +23,9 @@ export function SalesComparisonChart({
 
   const safeOutliers = outlierIndices ?? [];
   const labels = monthlySales.map((_, idx) => periodLabels?.[idx] ?? `P${idx + 1}`);
-  const width = Math.max(144, monthlySales.length * 16);
+  const width = compact
+    ? Math.max(84, monthlySales.length * 12)
+    : Math.max(144, monthlySales.length * 16);
   const height = 44;
   const paddingX = 6;
   const paddingTop = 6;

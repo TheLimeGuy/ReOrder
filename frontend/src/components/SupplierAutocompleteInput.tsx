@@ -9,6 +9,7 @@ interface SupplierAutocompleteInputProps {
   options: string[];
   onChange?: (itemNo: string, supplier: string | null) => void;
   fullWidth?: boolean;
+  compact?: boolean;
 }
 
 const MAX_SUGGESTIONS = 8;
@@ -24,6 +25,7 @@ export function SupplierAutocompleteInput({
   options,
   onChange,
   fullWidth = false,
+  compact = false,
 }: SupplierAutocompleteInputProps) {
   const [draft, setDraft] = useState(value);
   const [isFocused, setIsFocused] = useState(false);
@@ -174,7 +176,7 @@ export function SupplierAutocompleteInput({
           }
         }}
         className={`${
-          fullWidth ? "w-full" : "w-[165px]"
+          fullWidth ? "w-full" : compact ? "w-[112px]" : "w-[165px]"
         } truncate rounded-lg border px-2 py-1 text-xs focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 ${
           isOverridden
             ? "border-blue-400 bg-blue-50/50 font-medium text-blue-900 dark:border-blue-600 dark:bg-blue-950/30 dark:text-blue-200"

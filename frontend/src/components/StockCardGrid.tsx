@@ -164,7 +164,7 @@ export function StockCardGrid({
             : "No stock items match the current filters."}
         </div>
       ) : (
-        <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 sm:gap-x-6 sm:px-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 sm:gap-x-14 sm:px-7 lg:grid-cols-3 xl:grid-cols-4">
           {pageEntries.map((entry) => {
             if (entry.kind === "new-item") {
               const newItemKey = getNewItemKey(entry.item);

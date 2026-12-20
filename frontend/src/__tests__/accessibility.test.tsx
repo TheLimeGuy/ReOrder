@@ -1,16 +1,25 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Alert, Flowbite } from "flowbite-react";
 import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
+import App from "../App";
 import { AppHeader } from "../components/AppHeader";
 import { ColumnFilterPopover } from "../components/ColumnFilterPopover";
 import { ImageLightbox, LightboxItem } from "../components/ImageLightbox";
 import { InStockFilterPopover } from "../components/InStockFilterPopover";
+import { OptionsDrawer } from "../components/OptionsDrawer";
 import { StockTable } from "../components/StockTable";
 import { SupplierAutocompleteInput } from "../components/SupplierAutocompleteInput";
 import { UndoToast } from "../components/UndoToast";
-import { makeStockItem } from "./testFixtures";
+import { amoledTheme } from "../theme/amoledTheme";
+import {
+  EMPTY_CART_RESPONSE,
+  EMPTY_ORDERS_RESPONSE,
+  makeAnalyzeResponse,
+  makeStockItem,
+} from "./testFixtures";
 
 describe("WCAG AA accessibility across lightbox, table headers, popovers, combobox, and header", () => {
   it("ImageLightbox moves focus on open, traps Tab, closes on Escape, and restores focus", async () => {
@@ -214,5 +223,172 @@ describe("WCAG AA accessibility across lightbox, table headers, popovers, combob
     const toast = screen.getByText("Added ITEM-1 to cart").closest('[role="status"]');
     expect(toast).not.toBeNull();
     expect(toast).toHaveAttribute("aria-live", "polite");
+  });
+
+  it("OptionsDrawer is completely absent from the accessibility tree when closed and present when open", () => {
+    const baseProps = {
+      onClose: vi.fn(),
+      sortKey: "averageSales" as const,
+      sortDir: "desc" as const,
+      onSort: vi.fn(),
+      suppliers: ["Syntech"],
+      selectedSuppliers: [],
+      onSelectedSuppliersChange: vi.fn(),
+      categories: ["SSD"],
+      selectedCategories: [],
+      onSelectedCategoriesChange: vi.fn(),
+      inStockAtSupplierOnly: false,
+      onInStockAtSupplierOnlyChange: vi.fn(),
+      activeFilterCount: 0,
+      onClearFilters: vi.fn(),
+      viewMode: "table" as const,
+      onViewModeChange: vi.fn(),
+      needsOrderOnly: true,
+      onNeedsOrderOnlyChange: vi.fn(),
+      hidePendingItems: true,
+      onHidePendingItemsChange: vi.fn(),
+      coverMonths: 1,
+      onCoverMonthsChange: vi.fn(),
+      groupSimilar: true,
+      onGroupSimilarChange: vi.fn(),
+      groupPlacement: "natural" as const,
+      onGroupPlacementChange: vi.fn(),
+      onUploadStockClick: vi.fn(),
+      feedCount: 1,
+      onOpenXmlModal: vi.fn(),
+      onOpenImportDefaults: vi.fn(),
+      totalOverrideCount: 0,
+      onOpenResetModal: vi.fn(),
+      cartItemCount: 0,
+      activeOrderCount: 0,
+      actionRequiredCount: 0,
+      loading: false,
+      isDark: false,
+      onToggleTheme: vi.fn(),
+    };
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <OptionsDrawer open={false} {...baseProps} />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByRole("dialog", { name: /menu & options/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Filter Supplier/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Stock Import Defaults/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Switch to AMOLED Dark Mode/i })
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <OptionsDrawer open={true} {...baseProps} />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole("dialog", { name: /menu & options/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Filter Supplier/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Stock Import Defaults/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Switch to AMOLED Dark Mode/i })).toBeInTheDocument();
+  });
+
+  it("renders a <main> landmark on /, /checkout, /orders, /orders/:id, and /pricing", async () => {
+    const jsonResponse = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/auth/me") {
+        return jsonResponse({ id: 1, username: "staff", isAdmin: true });
+      }
+      if (url.startsWith("/api/default")) {
+        return jsonResponse(makeAnalyzeResponse());
+      }
+      if (url === "/api/session") {
+        return jsonResponse({
+          deviceId: "dev-1",
+          datasetEpoch: 1,
+          lastResetReason: null,
+          activeStockName: "STOCKLEVELINFO.TXT",
+          position: null,
+        });
+      }
+      if (url === "/api/cart") return jsonResponse(EMPTY_CART_RESPONSE);
+      if (url === "/api/orders") return jsonResponse(EMPTY_ORDERS_RESPONSE);
+      if (url === "/api/orders/1") {
+        return jsonResponse({
+          id: 1,
+          ticketNumber: "DRAFT-0001",
+          ticketKind: "standard",
+          supplierKey: "syntech",
+          supplierDisplay: "Syntech",
+          status: "pending_po",
+          poNumber: null,
+          parentTicketId: null,
+          actionReason: null,
+          resolved: false,
+          hasDuplicateSkus: false,
+          hasLoweredQty: false,
+          hasOverRecommended: false,
+          hasDiscrepancies: false,
+          unacknowledgedDiscrepancyCount: 0,
+          itemCount: 0,
+          totalUnits: 0,
+          totalCost: 0,
+          totalShortfallUnits: 0,
+          createdAt: "2026-12-20T00:00:00Z",
+          updatedAt: "2026-12-20T00:00:00Z",
+          items: [],
+          documents: [],
+          discrepancies: [],
+          activityLog: [],
+        });
+      }
+      if (url.startsWith("/api/public/pricing/items")) {
+        return jsonResponse({
+          items: [],
+          categories: [],
+          totalItems: 0,
+          totalPages: 1,
+          page: 1,
+          pageSize: 24,
+          vatPct: 15,
+        });
+      }
+      return jsonResponse({});
+    });
+
+    for (const route of ["/", "/checkout", "/orders", "/orders/1", "/pricing"]) {
+      const { unmount } = render(
+        <MemoryRouter initialEntries={[route]}>
+          <App />
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByRole("main")).toBeInTheDocument();
+      });
+      unmount();
+    }
+  });
+
+  it("amoledTheme overrides Alert dismiss button colors for dark mode", () => {
+    render(
+      <Flowbite theme={{ theme: amoledTheme }}>
+        <Alert color="success" onDismiss={vi.fn()}>
+          Saved successfully
+        </Alert>
+      </Flowbite>
+    );
+
+    const dismissBtn = screen.getByRole("button", { name: "Dismiss" });
+    expect(dismissBtn.className).not.toContain("dark:bg-green-200");
+    expect(dismissBtn.className).toContain("dark:bg-emerald-950/60");
+    expect(dismissBtn.className).toContain("dark:text-emerald-300");
   });
 });

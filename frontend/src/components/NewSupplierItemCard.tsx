@@ -179,8 +179,12 @@ export function NewSupplierItemCard({
             )}
           </div>
 
-          {(pending?.isPending || isOutOfStock) && (
-            <div className="flex flex-wrap items-center gap-1.5">
+          {(!compactForFeed || pending?.isPending || isOutOfStock) && (
+            <div
+              className={`flex flex-wrap items-center gap-1.5 ${
+                !compactForFeed ? "min-h-[1.375rem]" : ""
+              }`}
+            >
               <PendingOrderBadges pending={pending} compact />
               {isOutOfStock && (
                 <span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800 dark:bg-red-950/70 dark:text-red-300">
