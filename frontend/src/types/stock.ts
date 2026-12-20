@@ -37,17 +37,47 @@ export interface XmlSearchResponse {
   truncated: boolean;
 }
 
+export type ConnectorAuthMode = "none" | "bearer" | "api_key_header" | "basic";
+
+export interface SupplierConnectorSummary {
+  id: string;
+  name: string;
+  supplierName: string;
+  connectorType: "rest_json";
+  enabled: boolean;
+  endpointUrl: string;
+  itemsPath: string;
+  fieldMapping: Record<string, string>;
+  authMode: ConnectorAuthMode;
+  authEnvVar: string | null;
+  authHeaderName: string | null;
+  authConfigured: boolean;
+  cacheTtlSeconds: number;
+  status: "idle" | "ok" | "error";
+  itemCount: number;
+  hasCachedItems: boolean;
+  lastRefreshAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface XmlFeedSummary {
   feedId: string;
   name: string;
   supplierName: string;
-  source: "local" | "upload" | "url";
-  format?: "xml" | "csv";
+  source: "local" | "upload" | "url" | "api";
+  format?: "xml" | "csv" | "api";
   detectedColumns?: Record<string, string>;
   itemCount: number;
   hasStock: boolean;
   hasPrice: boolean;
   hasImages?: boolean;
+  status?: "idle" | "ok" | "error";
+  lastRefreshAt?: string | null;
+  lastError?: string | null;
+  authConfigured?: boolean;
+  cacheTtlSeconds?: number;
 }
 
 export interface StockItem {

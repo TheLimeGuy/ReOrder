@@ -24,7 +24,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
-from app import feedback, order_service, pricing, stock_import, supplier_settings
+from app import feedback, order_service, pricing, stock_import, supplier_connectors, supplier_settings
 from app.auth import (
     CSRF_HEADER_NAME,
     SESSION_COOKIE_NAME,
@@ -186,6 +186,7 @@ async def lifespan(_app: FastAPI):
     try:
         yield
     finally:
+        supplier_connectors.connector_manager.reset()
         session_store.close_all_subscribers()
 
 
@@ -208,9 +209,14 @@ def _sanitize_nonfinite(value: Any) -> Any:
 
 @app.exception_handler(RequestValidationError)
 async def _handle_validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    sanitized_errors = []
+    for err in jsonable_encoder(exc.errors()):
+        if isinstance(err, dict) and err.get("type") == "extra_forbidden" and "input" in err:
+            err = {**err, "input": "[omitted]"}
+        sanitized_errors.append(err)
     return JSONResponse(
         status_code=422,
-        content={"detail": _sanitize_nonfinite(jsonable_encoder(exc.errors()))},
+        content={"detail": _sanitize_nonfinite(sanitized_errors)},
     )
 
 
@@ -329,9 +335,37 @@ def _invalidate_default_analyze_cache(*, clear_supplier_index: bool = False) -> 
         invalidate_supplier_index_cache()
 
 
+supplier_connectors.connector_manager.set_on_data_changed(
+    lambda: _invalidate_default_analyze_cache(clear_supplier_index=True)
+)
+
+
 class XmlUrlRequest(BaseModel):
     url: str
     supplierName: str | None = None
+
+
+class SupplierConnectorRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=120)
+    supplierName: str = Field(min_length=1, max_length=120)
+    connectorType: Literal["rest_json"] = "rest_json"
+    enabled: bool = True
+    endpointUrl: str = Field(min_length=1, max_length=2048)
+    itemsPath: str = Field(default="", max_length=128)
+    fieldMapping: dict[str, str] = Field(default_factory=dict, max_length=20)
+    authMode: Literal["none", "bearer", "api_key_header", "basic"] = "none"
+    authEnvVar: str | None = Field(default=None, max_length=80)
+    authHeaderName: str | None = Field(default=None, max_length=64)
+    cacheTtlSeconds: int | None = Field(default=None)
+
+    @field_validator("cacheTtlSeconds", mode="before")
+    @classmethod
+    def reject_bool_ttl(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("cacheTtlSeconds must be an integer, not a boolean")
+        return value
 
 
 class ExportRequest(BaseModel):
@@ -781,6 +815,7 @@ async def stream_events(request: Request) -> StreamingResponse:
 
 @protected_router.get("/xml/status")
 def xml_status() -> dict[str, Any]:
+    supplier_connectors.connector_manager.sync_config()
     return {"feeds": xml_registry.sync_local_directory(FEEDS_DIR)}
 
 
@@ -793,6 +828,7 @@ def xml_search(
     sort_dir: str = Query(default="desc"),
     in_stock_only: bool = Query(default=False),
 ) -> dict[str, Any]:
+    supplier_connectors.connector_manager.sync_config()
     xml_registry.sync_local_directory(FEEDS_DIR)
     if len(q.strip()) < 2:
         return {"items": [], "totalMatches": 0, "truncated": False}
@@ -896,6 +932,104 @@ def xml_delete(feed_id: str) -> dict[str, Any]:
     return {"feeds": feeds, "datasetEpoch": new_epoch}
 
 
+@protected_router.get("/connectors")
+def list_connectors() -> dict[str, Any]:
+    return {"connectors": supplier_connectors.connector_manager.list_connectors()}
+
+
+@protected_router.post("/connectors", status_code=201)
+def create_connector(payload: SupplierConnectorRequest) -> dict[str, Any]:
+    try:
+        connector = supplier_connectors.connector_manager.create_connector(payload.model_dump())
+    except RemoteFetchError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
+    except supplier_connectors.ConnectorConfigError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
+    return {
+        "connector": connector,
+        "connectors": supplier_connectors.connector_manager.list_connectors(),
+    }
+
+
+@protected_router.put("/connectors/{connector_id}")
+def update_connector(connector_id: str, payload: SupplierConnectorRequest) -> dict[str, Any]:
+    try:
+        connector, invalidated = supplier_connectors.connector_manager.update_connector(
+            connector_id,
+            payload.model_dump(),
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Supplier connector not found") from exc
+    except RemoteFetchError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
+    except supplier_connectors.ConnectorConfigError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
+    feeds = xml_registry.sync_local_directory(FEEDS_DIR)
+    epoch = session_store.current_epoch()
+    if invalidated:
+        _invalidate_default_analyze_cache(clear_supplier_index=True)
+        epoch = session_store.bump_dataset_epoch("Supplier connector updated")
+    return {
+        "connector": connector,
+        "connectors": supplier_connectors.connector_manager.list_connectors(),
+        "feeds": feeds,
+        "datasetEpoch": epoch,
+    }
+
+
+@protected_router.delete("/connectors/{connector_id}")
+def delete_connector(connector_id: str) -> dict[str, Any]:
+    try:
+        deleted = supplier_connectors.connector_manager.delete_connector(connector_id)
+    except supplier_connectors.ConnectorConfigError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Supplier connector not found")
+    feeds = xml_registry.sync_local_directory(FEEDS_DIR)
+    _invalidate_default_analyze_cache(clear_supplier_index=True)
+    new_epoch = session_store.bump_dataset_epoch("Supplier connector removed")
+    return {
+        "deleted": True,
+        "connectors": supplier_connectors.connector_manager.list_connectors(),
+        "feeds": feeds,
+        "datasetEpoch": new_epoch,
+    }
+
+
+@protected_router.post("/connectors/{connector_id}/refresh")
+async def refresh_connector(
+    connector_id: str,
+    force: bool = Query(default=True),
+) -> dict[str, Any]:
+    try:
+        connector, cached, _count = await supplier_connectors.connector_manager.refresh_connector(
+            connector_id,
+            force=force,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Supplier connector not found") from exc
+    except RemoteFetchTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=exc.safe_message) from exc
+    except RemoteFetchError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
+    except supplier_connectors.ConnectorConfigError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
+    except supplier_connectors.ConnectorUpstreamError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
+    feeds = xml_registry.sync_local_directory(FEEDS_DIR)
+    epoch = session_store.current_epoch()
+    if not cached:
+        _invalidate_default_analyze_cache(clear_supplier_index=True)
+        epoch = session_store.bump_dataset_epoch("Supplier connector refreshed")
+    return {
+        "connector": connector,
+        "connectors": supplier_connectors.connector_manager.list_connectors(),
+        "feeds": feeds,
+        "cached": cached,
+        "datasetEpoch": epoch,
+    }
+
+
 @protected_router.get("/default")
 def analyze_default(
     needs_order_only: bool = Query(default=True),
@@ -918,6 +1052,8 @@ def analyze_default(
         raise HTTPException(status_code=404, detail="STOCKLEVELINFO.TXT not found in project root")
 
     t_xml_sync = time.perf_counter() if debug_enabled else 0.0
+    supplier_connectors.connector_manager.sync_config()
+    supplier_connectors.connector_manager.maybe_trigger_stale_refresh()
     feeds, feeds_sig = xml_registry.sync_local_directory_with_version(FEEDS_DIR)
     xml_sync_ms = (time.perf_counter() - t_xml_sync) * 1000.0 if debug_enabled else 0.0
 
@@ -1096,6 +1232,7 @@ async def analyze_upload(
     if not raw:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
     filename = file.filename or "STOCKLEVELINFO.TXT"
+    supplier_connectors.connector_manager.sync_config()
     feeds = xml_registry.sync_local_directory(FEEDS_DIR)
     supplier_items = xml_registry.all_items() if include_xml else None
     try:
@@ -1194,6 +1331,7 @@ def clear_cart(db: Session = Depends(get_db)) -> dict[str, Any]:
 
 @protected_router.get("/stock-import/defaults")
 def get_stock_import_defaults() -> dict[str, Any]:
+    supplier_connectors.connector_manager.sync_config()
     xml_registry.sync_local_directory(FEEDS_DIR)
     defaults = stock_import.load_stock_import_defaults()
     cat_idx = stock_import.get_active_catalog_index()

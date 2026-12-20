@@ -86,6 +86,7 @@ def _minimal_pdf_with_text(lines: list[str]) -> bytes:
 def _substitute_path_params(path: str) -> str:
     return (
         path.replace("{feed_id}", "local:missing.xml")
+        .replace("{connector_id}", "conn_missing")
         .replace("{item_id}", "1")
         .replace("{supplier_key}", "syntech")
         .replace("{ticket_id}", "1")

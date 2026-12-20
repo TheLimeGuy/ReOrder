@@ -379,6 +379,10 @@ Copy [`.env.example`](.env.example) to `.env` for Docker Compose, or export vari
 | `LOGIN_RATE_LIMIT_MAX_ATTEMPTS` | Backend | `5` | Maximum failed login attempts allowed per IP/account within the sliding window. |
 | `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | Backend | `300` | Sliding window duration (seconds) for login brute-force protection. |
 | `PRICE_VARIANCE_TOLERANCE` | Backend | `0.01` | Allowed unit-price delta before order document reconciliation flags a price discrepancy. |
+| `SUPPLIER_CONNECTOR_MAX_BYTES` | Backend | `10485760` | Maximum REST/JSON supplier connector response payload size in bytes (clamped `1024..52428800`). |
+| `SUPPLIER_CONNECTOR_CONNECT_TIMEOUT` | Backend | `5.0` | Outbound connect timeout (seconds) for supplier REST API connectors (clamped `0.5..30.0`). |
+| `SUPPLIER_CONNECTOR_READ_TIMEOUT` | Backend | `15.0` | Outbound read timeout (seconds) for supplier REST API connectors (clamped `0.5..60.0`). |
+| `SUPPLIER_CONNECTOR_DEFAULT_TTL_SECONDS` | Backend | `300` | Default cache TTL (seconds) for supplier REST API connectors (clamped `10..86400`). Credentials live in `SUPPLIER_API_*` environment variables referenced by name only. |
 | `GITHUB_FEEDBACK_TOKEN` | Backend | *(blank)* | Optional GitHub token used to forward `POST /api/feedback` submissions as issues when paired with `GITHUB_FEEDBACK_REPO`. Never returned or logged. |
 | `GITHUB_FEEDBACK_REPO` | Backend | *(blank)* | Optional target repository (`owner/repo`) for forwarding `POST /api/feedback` submissions strictly via `https://api.github.com/repos/<owner>/<repo>/issues`. |
 | `SERVE_FRONTEND` | Backend | `false` | When `true`, FastAPI serves prebuilt `frontend/dist` assets and SPA fallback on one port. |
