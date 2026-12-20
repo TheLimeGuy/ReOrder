@@ -47,3 +47,9 @@ backend/data/
 
 # vite build
 dist/
+
+# playwright
+frontend/playwright-report/
+frontend/test-results/
+playwright-report/
+test-results/

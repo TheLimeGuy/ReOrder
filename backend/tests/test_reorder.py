@@ -230,3 +230,66 @@ def test_dynamic_period_columns_shifted_and_variable_counts() -> None:
     assert res_eight["items"][0]["monthlySales"] == [4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 20.0]
     assert res_eight["items"][0]["averageSales"] == 4
     assert res_eight["items"][0]["outlierIndices"] == [7]
+
+
+def test_reorder_edge_cases_single_month_zero_negative_duplicate_and_missing_cols() -> None:
+    import sys
+
+    assert "pandas" not in sys.modules
+    assert "numpy" not in sys.modules
+
+    # Single-month period CSV
+    single_csv = (
+        '"ITEMNO","DESCRIPTION","PERIOD 1","IN STOCK","COST","SUPPLIER"\n"S1","ONE MONTH",6,2,50,"SUP1"\n'.encode(
+            "cp1252"
+        )
+    )
+    res_single = analyze_stock(load_stock_dataframe(single_csv), needs_order_only=True)
+    assert res_single["periodLabels"] == ["P1"]
+    assert res_single["items"][0]["averageSales"] == 6
+    assert res_single["items"][0]["needsOrder"] is True
+
+    # All-zero sales
+    zero_csv = (
+        '"ITEMNO","DESCRIPTION","PERIOD 1","PERIOD 2","PERIOD 3","IN STOCK","COST","SUPPLIER"\n'
+        '"Z1","ZERO SALES",0,0,0,0,100,"SUP1"\n'
+    ).encode("cp1252")
+    res_zero = analyze_stock(load_stock_dataframe(zero_csv), needs_order_only=False)
+    assert res_zero["reorderCount"] == 0
+    assert res_zero["items"][0]["averageSales"] == 0
+    assert res_zero["items"][0]["needsOrder"] is False
+
+    # Negative stock triggers needsOrder even with 0 sales and boosts export recommended qty
+    neg_csv = (
+        '"ITEMNO","DESCRIPTION","PERIOD 1","PERIOD 2","IN STOCK","COST","SUPPLIER"\n'
+        '"N1","NEGATIVE STOCK ZERO",0,0,-2,10,"SUP1"\n'
+        '"N2","NEGATIVE STOCK ACTIVE",4,4,-3,10,"SUP1"\n'
+    ).encode("cp1252")
+    res_neg = analyze_stock(load_stock_dataframe(neg_csv), needs_order_only=True)
+    by_no = {it["itemNo"]: it for it in res_neg["items"]}
+    assert by_no["N1"]["needsOrder"] is True
+    assert by_no["N1"]["inStock"] == -2.0
+    assert by_no["N2"]["needsOrder"] is True
+    exported = export_reorder_csv([by_no["N1"], by_no["N2"]]).splitlines()
+    assert exported == ["Item Number,Quantity,Unit Price", "N1,2,10.0", "N2,7,10.0"]
+
+    # Duplicate ITEMNO rows are preserved cleanly
+    dup_csv = (
+        '"ITEMNO","DESCRIPTION","PERIOD 1","IN STOCK","COST","SUPPLIER"\n'
+        '"D1","DUP ALPHA",5,1,20,"SUP1"\n'
+        '"D1","DUP BETA",4,0,25,"SUP2"\n'
+    ).encode("cp1252")
+    res_dup = analyze_stock(load_stock_dataframe(dup_csv), needs_order_only=False)
+    assert res_dup["totalCount"] == 2
+    assert res_dup["allItemNos"] == ["D1", "D1"]
+
+    # Missing columns (only ITEMNO and DESCRIPTION) populate clean defaults
+    minimal_csv = '"ITEMNO","DESCRIPTION"\n"M1","MINIMAL ITEM"\n'.encode("cp1252")
+    res_min = analyze_stock(load_stock_dataframe(minimal_csv), needs_order_only=False)
+    assert res_min["periodLabels"] == []
+    assert res_min["items"][0]["supplier"] == "—"
+    assert res_min["items"][0]["cat"] == "—"
+    assert res_min["items"][0]["inStock"] == 0.0
+    assert res_min["items"][0]["averageSales"] == 0
+    assert res_min["items"][0]["cost"] == 0.0
+    assert res_min["items"][0]["margin"] == 0.0
