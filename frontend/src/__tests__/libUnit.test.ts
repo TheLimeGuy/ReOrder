@@ -365,4 +365,99 @@ describe("stockViewHelpers", () => {
     const cartItems = buildCartItemsFromDeck(deck, {});
     expect(cartItems.some((ci) => ci.sku === "ALT-CHEAP" && ci.orderedQty === 5)).toBe(true);
   });
+
+  it("prefers available variants over higher-volume OOS variants and handles negative stockQty", () => {
+    const oosHigh = makeRow({
+      itemNo: "HV-OOS",
+      groupId: "grp-hv",
+      groupSize: 2,
+      averageSales: 10,
+      monthlySales: [10, 10],
+      inStock: 1,
+      recommendedQty: 0,
+      supplierMatches: [
+        makeMatch({
+          supplierName: "Syntech",
+          sku: "HV-OOS",
+          stockQty: 0,
+          isPrimarySupplier: true,
+          matchType: "exact",
+        }),
+      ],
+    });
+    const inStockPeer = makeRow({
+      itemNo: "HV-OK",
+      groupId: "grp-hv",
+      groupSize: 2,
+      averageSales: 6,
+      monthlySales: [6, 6],
+      inStock: 2,
+      recommendedQty: 13,
+      supplierMatches: [
+        makeMatch({
+          supplierName: "Syntech",
+          sku: "HV-OK",
+          stockQty: 15,
+          isPrimarySupplier: true,
+          matchType: "exact",
+        }),
+      ],
+    });
+
+    expect(pickPrimaryMember([oosHigh, inStockPeer]).itemNo).toBe("HV-OK");
+    const grouped = buildTableEntries([oosHigh, inStockPeer], true, "groups-first");
+    expect(grouped).toHaveLength(1);
+    expect(grouped[0].kind).toBe("group");
+    if (grouped[0].kind === "group") {
+      expect(grouped[0].primary.itemNo).toBe("HV-OK");
+      expect(grouped[0].members[0].itemNo).toBe("HV-OK");
+      expect(grouped[0].members[1].itemNo).toBe("HV-OOS");
+    }
+
+    // When all members are OOS, fall back to highest averageSales
+    const oosLow = makeRow({
+      itemNo: "HV-OOS-LOW",
+      averageSales: 5,
+      monthlySales: [5, 5],
+      supplierMatches: [
+        makeMatch({
+          supplierName: "Syntech",
+          sku: "HV-OOS-LOW",
+          stockQty: -1,
+          isPrimarySupplier: true,
+          matchType: "exact",
+        }),
+      ],
+    });
+    expect(buildSupplierTags(oosLow.supplierMatches, oosLow.cost).isOutOfStockAtSupplier).toBe(
+      true
+    );
+    expect(pickPrimaryMember([oosLow, oosHigh]).itemNo).toBe("HV-OOS");
+
+    // Exact OOS match from primary supplier is not masked by a fuzzy sibling match at the same supplier
+    const exactOosWithFuzzySibling = makeRow({
+      itemNo: "HV-EXACT-OOS",
+      cost: 50,
+      supplierMatches: [
+        makeMatch({
+          supplierName: "Syntech",
+          sku: "HV-EXACT-OOS",
+          stockQty: 0,
+          isPrimarySupplier: true,
+          matchType: "exact",
+        }),
+        makeMatch({
+          supplierName: "Syntech",
+          sku: "HV-SIBLING",
+          stockQty: 10,
+          isPrimarySupplier: true,
+          matchType: "fuzzy",
+        }),
+      ],
+    });
+    expect(
+      buildSupplierTags(exactOosWithFuzzySibling.supplierMatches, exactOosWithFuzzySibling.cost)
+        .isOutOfStockAtSupplier
+    ).toBe(true);
+  });
 });
