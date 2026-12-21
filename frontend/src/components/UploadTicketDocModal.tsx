@@ -6,10 +6,18 @@ import {
   FileInput,
   Label,
   Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
   Radio,
   Select,
   Spinner,
   Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeadCell,
+  TableRow,
   TextInput,
 } from "flowbite-react";
 import { useOptionalAuth } from "../hooks/useAuth";
@@ -723,11 +731,11 @@ export function UploadTicketDocModal({
 
   return (
     <Modal show={open} onClose={onClose} size={isCompareDoc ? "4xl" : "xl"}>
-      <Modal.Header>
+      <ModalHeader>
         {modalTitle} — {ticket.ticketNumber}
-      </Modal.Header>
+      </ModalHeader>
       <form onSubmit={handleSubmit}>
-        <Modal.Body className="max-h-[75vh] space-y-4 overflow-y-auto">
+        <ModalBody className="max-h-[75vh] space-y-4 overflow-y-auto">
           {error && (
             <div className="rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
               {error}
@@ -1075,32 +1083,34 @@ export function UploadTicketDocModal({
 
                   <div className="max-h-64 overflow-y-auto rounded-lg border border-gray-200 dark:border-neutral-800">
                     <Table className="text-xs">
-                      <Table.Head className="sticky top-0 z-10 text-[11px]">
-                        <Table.HeadCell className="px-2 py-1.5">SKU</Table.HeadCell>
-                        <Table.HeadCell className="px-2 py-1.5">Description</Table.HeadCell>
-                        <Table.HeadCell className="px-2 py-1.5 text-right">PO Qty</Table.HeadCell>
-                        {(isPartialDoc || isFinalizeDoc) && (
-                          <Table.HeadCell className="px-2 py-1.5 text-right">Prev</Table.HeadCell>
-                        )}
-                        <Table.HeadCell className="px-2 py-1.5 text-right">
-                          {showGrvReconcile ? "Received" : "Doc Qty"}
-                        </Table.HeadCell>
-                        {isCompareDoc && (
-                          <>
-                            <Table.HeadCell className="px-2 py-1.5 text-right">
-                              PO Price
-                            </Table.HeadCell>
-                            <Table.HeadCell className="px-2 py-1.5 text-right">
-                              Doc Price
-                            </Table.HeadCell>
-                            <Table.HeadCell className="px-2 py-1.5">Flags</Table.HeadCell>
-                          </>
-                        )}
-                        {!isPartialDoc && (
-                          <Table.HeadCell className="px-2 py-1.5">Reason</Table.HeadCell>
-                        )}
-                      </Table.Head>
-                      <Table.Body className="divide-y divide-gray-100 dark:divide-neutral-800">
+                      <TableHead className="sticky top-0 z-10 text-[11px]">
+                        <TableRow>
+                          <TableHeadCell className="px-2 py-1.5">SKU</TableHeadCell>
+                          <TableHeadCell className="px-2 py-1.5">Description</TableHeadCell>
+                          <TableHeadCell className="px-2 py-1.5 text-right">PO Qty</TableHeadCell>
+                          {(isPartialDoc || isFinalizeDoc) && (
+                            <TableHeadCell className="px-2 py-1.5 text-right">Prev</TableHeadCell>
+                          )}
+                          <TableHeadCell className="px-2 py-1.5 text-right">
+                            {showGrvReconcile ? "Received" : "Doc Qty"}
+                          </TableHeadCell>
+                          {isCompareDoc && (
+                            <>
+                              <TableHeadCell className="px-2 py-1.5 text-right">
+                                PO Price
+                              </TableHeadCell>
+                              <TableHeadCell className="px-2 py-1.5 text-right">
+                                Doc Price
+                              </TableHeadCell>
+                              <TableHeadCell className="px-2 py-1.5">Flags</TableHeadCell>
+                            </>
+                          )}
+                          {!isPartialDoc && (
+                            <TableHeadCell className="px-2 py-1.5">Reason</TableHeadCell>
+                          )}
+                        </TableRow>
+                      </TableHead>
+                      <TableBody className="divide-y divide-gray-100 dark:divide-neutral-800">
                         {items.map((it) => {
                           const prior =
                             isPartialDoc || isFinalizeDoc
@@ -1122,7 +1132,7 @@ export function UploadTicketDocModal({
                             hasPriceVar && it.unitPrice > 0 ? (priceDiff / it.unitPrice) * 100 : 0;
 
                           return (
-                            <Table.Row
+                            <TableRow
                               key={it.id}
                               className={
                                 isShort || (hasPriceVar && priceDiff > 0)
@@ -1132,21 +1142,21 @@ export function UploadTicketDocModal({
                                     : ""
                               }
                             >
-                              <Table.Cell className="whitespace-nowrap px-2 py-1.5 font-mono font-medium">
+                              <TableCell className="whitespace-nowrap px-2 py-1.5 font-mono font-medium">
                                 {it.sku}
-                              </Table.Cell>
-                              <Table.Cell className="max-w-[160px] truncate px-2 py-1.5">
+                              </TableCell>
+                              <TableCell className="max-w-[160px] truncate px-2 py-1.5">
                                 {it.description}
-                              </Table.Cell>
-                              <Table.Cell className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
+                              </TableCell>
+                              <TableCell className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
                                 {it.originalOrderedQty}
-                              </Table.Cell>
+                              </TableCell>
                               {(isPartialDoc || isFinalizeDoc) && (
-                                <Table.Cell className="whitespace-nowrap px-2 py-1.5 text-right font-mono text-gray-500">
+                                <TableCell className="whitespace-nowrap px-2 py-1.5 text-right font-mono text-gray-500">
                                   {prior}
-                                </Table.Cell>
+                                </TableCell>
                               )}
-                              <Table.Cell className="whitespace-nowrap px-2 py-1.5 text-right">
+                              <TableCell className="whitespace-nowrap px-2 py-1.5 text-right">
                                 <TextInput
                                   sizing="sm"
                                   type="number"
@@ -1191,13 +1201,13 @@ export function UploadTicketDocModal({
                                   className="ml-auto w-16 [&_input]:px-1.5 [&_input]:py-0.5 [&_input]:text-right [&_input]:font-mono [&_input]:text-xs"
                                   disabled={busy}
                                 />
-                              </Table.Cell>
+                              </TableCell>
                               {isCompareDoc && (
                                 <>
-                                  <Table.Cell className="whitespace-nowrap px-2 py-1.5 text-right font-mono text-gray-500">
+                                  <TableCell className="whitespace-nowrap px-2 py-1.5 text-right font-mono text-gray-500">
                                     {it.unitPrice.toFixed(2)}
-                                  </Table.Cell>
-                                  <Table.Cell className="whitespace-nowrap px-2 py-1.5 text-right">
+                                  </TableCell>
+                                  <TableCell className="whitespace-nowrap px-2 py-1.5 text-right">
                                     <TextInput
                                       sizing="sm"
                                       type="number"
@@ -1222,8 +1232,8 @@ export function UploadTicketDocModal({
                                       className="ml-auto w-20 [&_input]:px-1.5 [&_input]:py-0.5 [&_input]:text-right [&_input]:font-mono [&_input]:text-xs"
                                       disabled={busy}
                                     />
-                                  </Table.Cell>
-                                  <Table.Cell className="whitespace-nowrap px-2 py-1.5">
+                                  </TableCell>
+                                  <TableCell className="whitespace-nowrap px-2 py-1.5">
                                     <div className="flex flex-wrap gap-1">
                                       {!isPartialDoc && combined === 0 && it.currentQty > 0 && (
                                         <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-800 dark:bg-red-950 dark:text-red-300">
@@ -1253,11 +1263,11 @@ export function UploadTicketDocModal({
                                         </span>
                                       )}
                                     </div>
-                                  </Table.Cell>
+                                  </TableCell>
                                 </>
                               )}
                               {!isPartialDoc && (
-                                <Table.Cell className="px-2 py-1.5">
+                                <TableCell className="px-2 py-1.5">
                                   <TextInput
                                     sizing="sm"
                                     type="text"
@@ -1273,12 +1283,12 @@ export function UploadTicketDocModal({
                                     disabled={!isShort || busy}
                                     className="w-full min-w-[110px] [&_input]:px-1.5 [&_input]:py-0.5 [&_input]:text-xs"
                                   />
-                                </Table.Cell>
+                                </TableCell>
                               )}
-                            </Table.Row>
+                            </TableRow>
                           );
                         })}
-                      </Table.Body>
+                      </TableBody>
                     </Table>
                   </div>
                 </>
@@ -1481,8 +1491,8 @@ export function UploadTicketDocModal({
               )}
             </div>
           )}
-        </Modal.Body>
-        <Modal.Footer className="justify-end">
+        </ModalBody>
+        <ModalFooter className="justify-end">
           <Button color="light" type="button" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
@@ -1502,7 +1512,7 @@ export function UploadTicketDocModal({
                 ? `Upload ${selectedFiles.length} Documents`
                 : "Upload Document"}
           </Button>
-        </Modal.Footer>
+        </ModalFooter>
       </form>
     </Modal>
   );

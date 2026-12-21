@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button, Flowbite, Spinner } from "flowbite-react";
+import { Alert, Button, Spinner, ThemeProvider } from "flowbite-react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AppHeader } from "./components/AppHeader";
 import type { DoubleOrderPreviewItem } from "./components/DoubleOrderConfirmModal";
@@ -1812,10 +1812,10 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <Flowbite theme={{ theme: amoledTheme }}>
+    <ThemeProvider theme={amoledTheme}>
       <AuthProvider>
         <AppRoutes />
       </AuthProvider>
-    </Flowbite>
+    </ThemeProvider>
   );
 }

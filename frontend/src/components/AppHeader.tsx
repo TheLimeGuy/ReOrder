@@ -1,4 +1,4 @@
-import { Badge, Button, Navbar, TextInput } from "flowbite-react";
+import { Badge, Button, ButtonGroup, Navbar, TextInput } from "flowbite-react";
 import { NavLink, useLocation } from "react-router-dom";
 import { SseConnectionStatus } from "../hooks/useDeviceSession";
 import { ViewMode } from "../types/stock";
@@ -259,7 +259,7 @@ export function AppHeader({
           </nav>
 
           {(isReorderPage || isOrderDetailPage) && (
-            <Button.Group role="group" aria-label="View mode">
+            <ButtonGroup role="group" aria-label="View mode">
               <Button
                 type="button"
                 size="xs"
@@ -312,7 +312,7 @@ export function AppHeader({
                 </svg>
                 <span className="hidden md:inline">Cards</span>
               </Button>
-            </Button.Group>
+            </ButtonGroup>
           )}
 
           <div className="hidden md:flex md:items-center md:gap-1.5">

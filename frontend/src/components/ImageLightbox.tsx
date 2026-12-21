@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { Button, Modal } from "flowbite-react";
+import { Button, Modal, ModalBody } from "flowbite-react";
 import { safeHttpUrl } from "../lib/safeHttpUrl";
 
 export interface LightboxItem {
@@ -100,7 +100,7 @@ export function ImageLightbox({ item, onClose }: ImageLightboxProps) {
         },
       }}
     >
-      <Modal.Body>
+      <ModalBody>
         <div ref={bodyRef} className="flex flex-col items-center gap-3">
           <Button
             ref={setCloseButtonNode}
@@ -145,7 +145,7 @@ export function ImageLightbox({ item, onClose }: ImageLightboxProps) {
             </>
           )}
         </div>
-      </Modal.Body>
+      </ModalBody>
     </Modal>
   );
 }

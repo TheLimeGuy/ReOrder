@@ -5,10 +5,13 @@ import {
   Checkbox,
   Label,
   Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
   Select,
   Spinner,
-  Textarea,
   TextInput,
+  Textarea,
 } from "flowbite-react";
 import { apiFetch } from "../lib/apiClient";
 import { extractApiError } from "../lib/apiError";
@@ -188,9 +191,9 @@ export function FeedbackModal({ open, onClose, context }: FeedbackModalProps) {
       initialFocus={titleInputRef}
       dismissible={!submitting}
     >
-      <Modal.Header>Send Feedback</Modal.Header>
+      <ModalHeader>Send Feedback</ModalHeader>
       <form onSubmit={(e) => void handleSubmit(e)} noValidate>
-        <Modal.Body className="space-y-4">
+        <ModalBody className="space-y-4">
           {error && (
             <Alert color="failure" onDismiss={() => setError(null)}>
               {error}
@@ -220,7 +223,9 @@ export function FeedbackModal({ open, onClose, context }: FeedbackModalProps) {
           )}
 
           <div>
-            <Label htmlFor="feedback-type" value="Feedback type" className="mb-1 block" />
+            <Label htmlFor="feedback-type" className="mb-1 block">
+              Feedback type
+            </Label>
             <Select
               id="feedback-type"
               sizing="sm"
@@ -235,7 +240,7 @@ export function FeedbackModal({ open, onClose, context }: FeedbackModalProps) {
 
           <div>
             <div className="mb-1 flex items-center justify-between gap-2">
-              <Label htmlFor="feedback-title" value="Title" />
+              <Label htmlFor="feedback-title">Title</Label>
               <span className="text-xs text-gray-500 dark:text-neutral-400">
                 {title.length}/{MAX_TITLE_LENGTH}
               </span>
@@ -259,7 +264,7 @@ export function FeedbackModal({ open, onClose, context }: FeedbackModalProps) {
 
           <div>
             <div className="mb-1 flex items-center justify-between gap-2">
-              <Label htmlFor="feedback-description" value="Description" />
+              <Label htmlFor="feedback-description">Description</Label>
               <span className="text-xs text-gray-500 dark:text-neutral-400">
                 {description.length}/{MAX_DESCRIPTION_LENGTH}
               </span>
@@ -284,7 +289,7 @@ export function FeedbackModal({ open, onClose, context }: FeedbackModalProps) {
           {feedbackType === "bug" && (
             <div>
               <div className="mb-1 flex items-center justify-between gap-2">
-                <Label htmlFor="feedback-steps" value="Steps to reproduce (optional)" />
+                <Label htmlFor="feedback-steps">Steps to reproduce (optional)</Label>
                 <span className="text-xs text-gray-500 dark:text-neutral-400">
                   {stepsToReproduce.length}/{MAX_STEPS_LENGTH}
                 </span>
@@ -331,9 +336,9 @@ export function FeedbackModal({ open, onClose, context }: FeedbackModalProps) {
               </div>
             )}
           </div>
-        </Modal.Body>
+        </ModalBody>
 
-        <Modal.Footer className="justify-end">
+        <ModalFooter className="justify-end">
           <Button type="button" color="light" onClick={handleClose} disabled={submitting}>
             Close
           </Button>
@@ -347,7 +352,7 @@ export function FeedbackModal({ open, onClose, context }: FeedbackModalProps) {
               "Submit Feedback"
             )}
           </Button>
-        </Modal.Footer>
+        </ModalFooter>
       </form>
     </Modal>
   );

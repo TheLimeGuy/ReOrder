@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Alert, Flowbite } from "flowbite-react";
+import { Alert, ThemeProvider } from "flowbite-react";
 import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -379,11 +379,11 @@ describe("WCAG AA accessibility across lightbox, table headers, popovers, combob
 
   it("amoledTheme overrides Alert dismiss button colors for dark mode", () => {
     render(
-      <Flowbite theme={{ theme: amoledTheme }}>
+      <ThemeProvider theme={amoledTheme}>
         <Alert color="success" onDismiss={vi.fn()}>
           Saved successfully
         </Alert>
-      </Flowbite>
+      </ThemeProvider>
     );
 
     const dismissBtn = screen.getByRole("button", { name: "Dismiss" });

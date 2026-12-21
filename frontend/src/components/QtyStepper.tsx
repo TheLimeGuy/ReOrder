@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, TextInput } from "flowbite-react";
+import { Button, ButtonGroup, TextInput } from "flowbite-react";
 import { ClearQtyButton } from "./ClearQtyButton";
 
 interface QtyStepperProps {
@@ -44,7 +44,7 @@ export function QtyStepper({
 
   return (
     <div className="inline-flex items-center gap-1">
-      <Button.Group>
+      <ButtonGroup>
         <Button
           type="button"
           size="xs"
@@ -109,7 +109,7 @@ export function QtyStepper({
         >
           +
         </Button>
-      </Button.Group>
+      </ButtonGroup>
       {showClear && (
         <ClearQtyButton
           qty={value}

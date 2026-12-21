@@ -3,6 +3,7 @@ import {
   Alert,
   Badge,
   Button,
+  ButtonGroup,
   Card,
   Label,
   Navbar,
@@ -10,6 +11,11 @@ import {
   Select,
   Spinner,
   Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeadCell,
+  TableRow,
   TextInput,
   ToggleSwitch,
 } from "flowbite-react";
@@ -246,11 +252,9 @@ export function PricingPage({ isDark, onToggleTheme }: PricingPageProps) {
         <Card>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-end">
             <div className="md:col-span-4">
-              <Label
-                htmlFor="pricing-search"
-                value="Search Products"
-                className="mb-1 block text-xs"
-              />
+              <Label htmlFor="pricing-search" className="mb-1 block text-xs">
+                Search Products
+              </Label>
               <div className="relative">
                 <TextInput
                   id="pricing-search"
@@ -282,7 +286,9 @@ export function PricingPage({ isDark, onToggleTheme }: PricingPageProps) {
             </div>
 
             <div className="md:col-span-2">
-              <Label htmlFor="pricing-category" value="Category" className="mb-1 block text-xs" />
+              <Label htmlFor="pricing-category" className="mb-1 block text-xs">
+                Category
+              </Label>
               <Select
                 id="pricing-category"
                 sizing="sm"
@@ -302,7 +308,9 @@ export function PricingPage({ isDark, onToggleTheme }: PricingPageProps) {
             </div>
 
             <div className="md:col-span-2">
-              <Label htmlFor="pricing-sort" value="Sort By" className="mb-1 block text-xs" />
+              <Label htmlFor="pricing-sort" className="mb-1 block text-xs">
+                Sort By
+              </Label>
               <Select
                 id="pricing-sort"
                 sizing="sm"
@@ -330,7 +338,7 @@ export function PricingPage({ isDark, onToggleTheme }: PricingPageProps) {
                 }}
               />
 
-              <Button.Group role="group" aria-label="Pricing view mode">
+              <ButtonGroup role="group" aria-label="Pricing view mode">
                 <Button
                   type="button"
                   size="xs"
@@ -349,7 +357,7 @@ export function PricingPage({ isDark, onToggleTheme }: PricingPageProps) {
                 >
                   Table
                 </Button>
-              </Button.Group>
+              </ButtonGroup>
             </div>
           </div>
 
@@ -371,7 +379,9 @@ export function PricingPage({ isDark, onToggleTheme }: PricingPageProps) {
             </div>
 
             <div className="flex items-center gap-2">
-              <Label htmlFor="pricing-page-size" value="Per page:" className="text-xs" />
+              <Label htmlFor="pricing-page-size" className="text-xs">
+                Per page:
+              </Label>
               <Select
                 id="pricing-page-size"
                 sizing="sm"
@@ -473,42 +483,44 @@ export function PricingPage({ isDark, onToggleTheme }: PricingPageProps) {
           ) : (
             <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-neutral-800">
               <Table hoverable striped>
-                <Table.Head>
-                  <Table.HeadCell>SKU</Table.HeadCell>
-                  <Table.HeadCell>Description</Table.HeadCell>
-                  <Table.HeadCell>Category</Table.HeadCell>
-                  <Table.HeadCell>Availability</Table.HeadCell>
-                  <Table.HeadCell className="text-right">Price (Incl. VAT)</Table.HeadCell>
-                </Table.Head>
-                <Table.Body className="divide-y divide-gray-200 dark:divide-neutral-800">
+                <TableHead>
+                  <TableRow>
+                    <TableHeadCell>SKU</TableHeadCell>
+                    <TableHeadCell>Description</TableHeadCell>
+                    <TableHeadCell>Category</TableHeadCell>
+                    <TableHeadCell>Availability</TableHeadCell>
+                    <TableHeadCell className="text-right">Price (Incl. VAT)</TableHeadCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody className="divide-y divide-gray-200 dark:divide-neutral-800">
                   {items.map((item) => {
                     const avail =
                       AVAILABILITY_META[item.availability] ?? AVAILABILITY_META.on_request;
                     return (
-                      <Table.Row key={item.sku}>
-                        <Table.Cell className="whitespace-nowrap font-mono text-xs text-gray-700 dark:text-neutral-300">
+                      <TableRow key={item.sku}>
+                        <TableCell className="whitespace-nowrap font-mono text-xs text-gray-700 dark:text-neutral-300">
                           {item.sku}
-                        </Table.Cell>
-                        <Table.Cell className="min-w-[220px] font-medium text-gray-900 dark:text-neutral-100">
+                        </TableCell>
+                        <TableCell className="min-w-[220px] font-medium text-gray-900 dark:text-neutral-100">
                           {item.description}
-                        </Table.Cell>
-                        <Table.Cell>
+                        </TableCell>
+                        <TableCell>
                           <Badge color="gray" className="w-fit font-mono">
                             {item.category}
                           </Badge>
-                        </Table.Cell>
-                        <Table.Cell>
+                        </TableCell>
+                        <TableCell>
                           <Badge color={avail.color} className="w-fit whitespace-nowrap">
                             {avail.label}
                           </Badge>
-                        </Table.Cell>
-                        <Table.Cell className="whitespace-nowrap text-right font-bold text-gray-900 dark:text-white">
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-right font-bold text-gray-900 dark:text-white">
                           {formatZarPrice(item.priceInclVat)}
-                        </Table.Cell>
-                      </Table.Row>
+                        </TableCell>
+                      </TableRow>
                     );
                   })}
-                </Table.Body>
+                </TableBody>
               </Table>
             </div>
           )}

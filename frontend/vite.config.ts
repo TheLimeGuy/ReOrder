@@ -16,9 +16,6 @@ export default defineConfig({
           ) {
             return "vendor-react";
           }
-          if (id.includes("/react-icons/")) {
-            return "vendor-icons";
-          }
           if (id.includes("/flowbite")) {
             return "vendor-flowbite";
           }

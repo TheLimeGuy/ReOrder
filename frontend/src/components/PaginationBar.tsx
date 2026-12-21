@@ -40,11 +40,9 @@ export function PaginationBar({
               }`}
         </span>
         <div className="flex items-center gap-2">
-          <Label
-            htmlFor="page-size-select"
-            value="Per page:"
-            className="text-xs text-gray-600 dark:text-neutral-400"
-          />
+          <Label htmlFor="page-size-select" className="text-xs text-gray-600 dark:text-neutral-400">
+            Per page:
+          </Label>
           <Select
             id="page-size-select"
             sizing="sm"

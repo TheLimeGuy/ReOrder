@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Badge, Button, Spinner, Table, TextInput } from "flowbite-react";
+import {
+  Alert,
+  Badge,
+  Button,
+  Spinner,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeadCell,
+  TableRow,
+  TextInput,
+} from "flowbite-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { CancelTicketModal } from "../components/CancelTicketModal";
 import { DeleteTicketModal } from "../components/DeleteTicketModal";
@@ -1046,38 +1058,40 @@ export function OrderDetailPage({
           </h2>
           <div className="overflow-x-auto">
             <Table className="text-xs">
-              <Table.Head className="text-[11px]">
-                <Table.HeadCell className="px-2 py-1.5">Doc</Table.HeadCell>
-                <Table.HeadCell className="px-2 py-1.5">SKU</Table.HeadCell>
-                <Table.HeadCell className="px-2 py-1.5">Description</Table.HeadCell>
-                <Table.HeadCell className="px-2 py-1.5 text-right">Qty</Table.HeadCell>
-                <Table.HeadCell className="px-2 py-1.5 text-right">Unit Price</Table.HeadCell>
-                <Table.HeadCell className="px-2 py-1.5 text-right">Line Total</Table.HeadCell>
-              </Table.Head>
-              <Table.Body className="divide-y divide-gray-100 dark:divide-neutral-900">
+              <TableHead className="text-[11px]">
+                <TableRow>
+                  <TableHeadCell className="px-2 py-1.5">Doc</TableHeadCell>
+                  <TableHeadCell className="px-2 py-1.5">SKU</TableHeadCell>
+                  <TableHeadCell className="px-2 py-1.5">Description</TableHeadCell>
+                  <TableHeadCell className="px-2 py-1.5 text-right">Qty</TableHeadCell>
+                  <TableHeadCell className="px-2 py-1.5 text-right">Unit Price</TableHeadCell>
+                  <TableHeadCell className="px-2 py-1.5 text-right">Line Total</TableHeadCell>
+                </TableRow>
+              </TableHead>
+              <TableBody className="divide-y divide-gray-100 dark:divide-neutral-900">
                 {(ticket.unexpectedLines ?? []).map((ul) => (
-                  <Table.Row key={ul.id}>
-                    <Table.Cell className="px-2 py-1.5">
+                  <TableRow key={ul.id}>
+                    <TableCell className="px-2 py-1.5">
                       <Badge color={ul.docType === "quote" ? "purple" : "indigo"} size="xs">
                         {ul.docType === "quote" ? "Quote" : "Sales Order"}
                       </Badge>
-                    </Table.Cell>
-                    <Table.Cell className="whitespace-nowrap px-2 py-1.5 font-mono font-semibold">
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap px-2 py-1.5 font-mono font-semibold">
                       {ul.rawSku}
-                    </Table.Cell>
-                    <Table.Cell className="px-2 py-1.5">{ul.description}</Table.Cell>
-                    <Table.Cell className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
+                    </TableCell>
+                    <TableCell className="px-2 py-1.5">{ul.description}</TableCell>
+                    <TableCell className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
                       {ul.qty}
-                    </Table.Cell>
-                    <Table.Cell className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
                       {ul.unitPrice !== null ? ul.unitPrice.toFixed(2) : "—"}
-                    </Table.Cell>
-                    <Table.Cell className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap px-2 py-1.5 text-right font-mono">
                       {ul.lineTotal !== null ? ul.lineTotal.toFixed(2) : "—"}
-                    </Table.Cell>
-                  </Table.Row>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </Table.Body>
+              </TableBody>
             </Table>
           </div>
         </div>

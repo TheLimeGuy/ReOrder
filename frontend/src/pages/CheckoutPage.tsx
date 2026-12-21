@@ -1,5 +1,17 @@
 import { useMemo, useState } from "react";
-import { Alert, Badge, Button, Card, Select, Table } from "flowbite-react";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeadCell,
+  TableRow,
+} from "flowbite-react";
 import { Link } from "react-router-dom";
 import { ClearCartModal } from "../components/ClearCartModal";
 import { PendingOrderBadges } from "../components/PendingOrderBadges";
@@ -515,28 +527,30 @@ export function CheckoutPage({
             Omitted / Under-Ordered Stock Items ({discrepancies.omitted.length})
           </div>
           <Table className="text-xs">
-            <Table.Head className="text-[11px]">
-              <Table.HeadCell className="py-1 pl-0 pr-2">ItemNo</Table.HeadCell>
-              <Table.HeadCell className="py-1 pl-0 pr-2">Description</Table.HeadCell>
-              <Table.HeadCell className="py-1 pl-0 pr-2">Supplier</Table.HeadCell>
-              <Table.HeadCell className="py-1 pl-0 pr-2 text-right">Rec</Table.HeadCell>
-              <Table.HeadCell className="px-0 py-1 text-right">Queued</Table.HeadCell>
-            </Table.Head>
-            <Table.Body className="divide-y divide-gray-100 dark:divide-neutral-800">
+            <TableHead className="text-[11px]">
+              <TableRow>
+                <TableHeadCell className="py-1 pl-0 pr-2">ItemNo</TableHeadCell>
+                <TableHeadCell className="py-1 pl-0 pr-2">Description</TableHeadCell>
+                <TableHeadCell className="py-1 pl-0 pr-2">Supplier</TableHeadCell>
+                <TableHeadCell className="py-1 pl-0 pr-2 text-right">Rec</TableHeadCell>
+                <TableHeadCell className="px-0 py-1 text-right">Queued</TableHeadCell>
+              </TableRow>
+            </TableHead>
+            <TableBody className="divide-y divide-gray-100 dark:divide-neutral-800">
               {discrepancies.omitted.slice(0, 100).map((o) => (
-                <Table.Row key={o.itemNo}>
-                  <Table.Cell className="py-1 pl-0 pr-2 font-mono">{o.itemNo}</Table.Cell>
-                  <Table.Cell className="max-w-xs truncate py-1 pl-0 pr-2">
+                <TableRow key={o.itemNo}>
+                  <TableCell className="py-1 pl-0 pr-2 font-mono">{o.itemNo}</TableCell>
+                  <TableCell className="max-w-xs truncate py-1 pl-0 pr-2">
                     {o.description}
-                  </Table.Cell>
-                  <Table.Cell className="py-1 pl-0 pr-2">{o.supplier}</Table.Cell>
-                  <Table.Cell className="py-1 pl-0 pr-2 text-right font-mono">
+                  </TableCell>
+                  <TableCell className="py-1 pl-0 pr-2">{o.supplier}</TableCell>
+                  <TableCell className="py-1 pl-0 pr-2 text-right font-mono">
                     {o.recommendedQty}
-                  </Table.Cell>
-                  <Table.Cell className="px-0 py-1 text-right font-mono">{o.inCartQty}</Table.Cell>
-                </Table.Row>
+                  </TableCell>
+                  <TableCell className="px-0 py-1 text-right font-mono">{o.inCartQty}</TableCell>
+                </TableRow>
               ))}
-            </Table.Body>
+            </TableBody>
           </Table>
         </Card>
       )}
@@ -687,31 +701,33 @@ export function CheckoutPage({
 
               <div className="overflow-x-auto">
                 <Table hoverable className="text-xs">
-                  <Table.Head className="text-[11px]">
-                    <Table.HeadCell className="w-44 whitespace-nowrap px-4 py-2">
-                      SKU
-                    </Table.HeadCell>
-                    <Table.HeadCell className="px-4 py-2">Description</Table.HeadCell>
-                    <Table.HeadCell className="w-16 whitespace-nowrap px-4 py-2 text-right">
-                      Rec
-                    </Table.HeadCell>
-                    <Table.HeadCell className="w-40 whitespace-nowrap px-4 py-2 text-right">
-                      Qty
-                    </Table.HeadCell>
-                    <Table.HeadCell className="w-28 whitespace-nowrap px-4 py-2 text-right">
-                      Unit Price
-                    </Table.HeadCell>
-                    <Table.HeadCell className="w-24 whitespace-nowrap px-4 py-2 text-right">
-                      Subtotal
-                    </Table.HeadCell>
-                    <Table.HeadCell className="w-24 whitespace-nowrap px-4 py-2 text-right">
-                      Action
-                    </Table.HeadCell>
-                  </Table.Head>
-                  <Table.Body className="divide-y divide-gray-100 dark:divide-neutral-800">
+                  <TableHead className="text-[11px]">
+                    <TableRow>
+                      <TableHeadCell className="w-44 whitespace-nowrap px-4 py-2">
+                        SKU
+                      </TableHeadCell>
+                      <TableHeadCell className="px-4 py-2">Description</TableHeadCell>
+                      <TableHeadCell className="w-16 whitespace-nowrap px-4 py-2 text-right">
+                        Rec
+                      </TableHeadCell>
+                      <TableHeadCell className="w-40 whitespace-nowrap px-4 py-2 text-right">
+                        Qty
+                      </TableHeadCell>
+                      <TableHeadCell className="w-28 whitespace-nowrap px-4 py-2 text-right">
+                        Unit Price
+                      </TableHeadCell>
+                      <TableHeadCell className="w-24 whitespace-nowrap px-4 py-2 text-right">
+                        Subtotal
+                      </TableHeadCell>
+                      <TableHeadCell className="w-24 whitespace-nowrap px-4 py-2 text-right">
+                        Action
+                      </TableHeadCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody className="divide-y divide-gray-100 dark:divide-neutral-800">
                     {group.items.map((item) => (
-                      <Table.Row key={item.id}>
-                        <Table.Cell className="whitespace-nowrap px-4 py-2 font-mono font-semibold text-gray-900 dark:text-neutral-100">
+                      <TableRow key={item.id}>
+                        <TableCell className="whitespace-nowrap px-4 py-2 font-mono font-semibold text-gray-900 dark:text-neutral-100">
                           {item.sku}
                           {(item.needsStockImport || item.isNewItem) && (
                             <div className="mt-0.5 flex flex-wrap items-center gap-1">
@@ -740,8 +756,8 @@ export function CheckoutPage({
                               Alt for {item.sourceItemNo}
                             </div>
                           )}
-                        </Table.Cell>
-                        <Table.Cell className="min-w-[220px] px-4 py-2 text-gray-800 dark:text-neutral-200">
+                        </TableCell>
+                        <TableCell className="min-w-[220px] px-4 py-2 text-gray-800 dark:text-neutral-200">
                           <div>{item.description}</div>
                           {item.isSameBrandDuplicate && (
                             <div className="mt-0.5 text-[11px] font-mono text-blue-800 dark:text-blue-300">
@@ -774,11 +790,11 @@ export function CheckoutPage({
                               compact
                             />
                           </div>
-                        </Table.Cell>
-                        <Table.Cell className="whitespace-nowrap px-4 py-2 text-right font-mono text-gray-500">
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap px-4 py-2 text-right font-mono text-gray-500">
                           {item.isNewItem ? "—" : item.calculatedRecommendedQty}
-                        </Table.Cell>
-                        <Table.Cell className="whitespace-nowrap px-4 py-2 text-right">
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap px-4 py-2 text-right">
                           <div className="flex justify-end">
                             <QtyStepper
                               value={item.orderedQty}
@@ -788,14 +804,14 @@ export function CheckoutPage({
                               onChange={(next) => void handleUpdateQty(item.id, next)}
                             />
                           </div>
-                        </Table.Cell>
-                        <Table.Cell className="whitespace-nowrap px-4 py-2 text-right font-mono">
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap px-4 py-2 text-right font-mono">
                           {item.unitPrice.toFixed(2)}
-                        </Table.Cell>
-                        <Table.Cell className="whitespace-nowrap px-4 py-2 text-right font-mono font-semibold">
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap px-4 py-2 text-right font-mono font-semibold">
                           {(item.orderedQty * item.unitPrice).toFixed(2)}
-                        </Table.Cell>
-                        <Table.Cell className="whitespace-nowrap px-4 py-2 text-right">
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap px-4 py-2 text-right">
                           <div className="flex justify-end">
                             <Button
                               size="xs"
@@ -806,10 +822,10 @@ export function CheckoutPage({
                               {mutatingItemIds.has(item.id) ? "Removing..." : "Remove"}
                             </Button>
                           </div>
-                        </Table.Cell>
-                      </Table.Row>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </Table.Body>
+                  </TableBody>
                 </Table>
               </div>
             </Card>

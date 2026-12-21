@@ -5,9 +5,17 @@ import {
   Button,
   Label,
   Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
   Select,
   Spinner,
   Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeadCell,
+  TableRow,
   TextInput,
 } from "flowbite-react";
 import { apiFetch } from "../lib/apiClient";
@@ -207,8 +215,8 @@ export function PricingSettingsModal({ open, onClose, onSaved }: PricingSettings
 
   return (
     <Modal show={open} onClose={() => !saving && onClose()} size="2xl">
-      <Modal.Header>Pricing Settings</Modal.Header>
-      <Modal.Body className="max-h-[75vh] space-y-5 overflow-y-auto">
+      <ModalHeader>Pricing Settings</ModalHeader>
+      <ModalBody className="max-h-[75vh] space-y-5 overflow-y-auto">
         {error && (
           <Alert color="failure" onDismiss={() => setError(null)}>
             {error}
@@ -228,7 +236,9 @@ export function PricingSettingsModal({ open, onClose, onSaved }: PricingSettings
           <>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
-                <Label htmlFor="pricing-vat-pct" value="VAT (%)" className="mb-1 block" />
+                <Label htmlFor="pricing-vat-pct" className="mb-1 block">
+                  VAT (%)
+                </Label>
                 <TextInput
                   id="pricing-vat-pct"
                   sizing="sm"
@@ -242,11 +252,9 @@ export function PricingSettingsModal({ open, onClose, onSaved }: PricingSettings
               </div>
 
               <div>
-                <Label
-                  htmlFor="pricing-default-margin"
-                  value="Default Margin (%)"
-                  className="mb-1 block"
-                />
+                <Label htmlFor="pricing-default-margin" className="mb-1 block">
+                  Default Margin (%)
+                </Label>
                 <TextInput
                   id="pricing-default-margin"
                   sizing="sm"
@@ -260,11 +268,9 @@ export function PricingSettingsModal({ open, onClose, onSaved }: PricingSettings
               </div>
 
               <div>
-                <Label
-                  htmlFor="pricing-rounding-mode"
-                  value="Rounding Mode"
-                  className="mb-1 block"
-                />
+                <Label htmlFor="pricing-rounding-mode" className="mb-1 block">
+                  Rounding Mode
+                </Label>
                 <Select
                   id="pricing-rounding-mode"
                   sizing="sm"
@@ -306,33 +312,35 @@ export function PricingSettingsModal({ open, onClose, onSaved }: PricingSettings
 
               <div className="max-h-56 overflow-y-auto rounded-lg border border-gray-200 dark:border-neutral-800">
                 <Table hoverable>
-                  <Table.Head>
-                    <Table.HeadCell>Category</Table.HeadCell>
-                    <Table.HeadCell>Margin (%)</Table.HeadCell>
-                    <Table.HeadCell className="text-right">Action</Table.HeadCell>
-                  </Table.Head>
-                  <Table.Body className="divide-y divide-gray-200 dark:divide-neutral-800">
+                  <TableHead>
+                    <TableRow>
+                      <TableHeadCell>Category</TableHeadCell>
+                      <TableHeadCell>Margin (%)</TableHeadCell>
+                      <TableHeadCell className="text-right">Action</TableHeadCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody className="divide-y divide-gray-200 dark:divide-neutral-800">
                     {knownCategories.length === 0 ? (
-                      <Table.Row>
-                        <Table.Cell
+                      <TableRow>
+                        <TableCell
                           colSpan={3}
                           className="text-center text-xs text-gray-500 dark:text-neutral-400"
                         >
                           No categories detected yet. Add a category rule below.
-                        </Table.Cell>
-                      </Table.Row>
+                        </TableCell>
+                      </TableRow>
                     ) : (
                       knownCategories.map((cat) => {
                         const raw = categoryDrafts[cat] ?? "";
                         const hasOverride = raw.trim().length > 0;
                         return (
-                          <Table.Row key={cat}>
-                            <Table.Cell>
+                          <TableRow key={cat}>
+                            <TableCell>
                               <Badge color="gray" className="w-fit font-mono">
                                 {cat}
                               </Badge>
-                            </Table.Cell>
-                            <Table.Cell>
+                            </TableCell>
+                            <TableCell>
                               <TextInput
                                 sizing="sm"
                                 type="number"
@@ -350,8 +358,8 @@ export function PricingSettingsModal({ open, onClose, onSaved }: PricingSettings
                                   }))
                                 }
                               />
-                            </Table.Cell>
-                            <Table.Cell className="text-right">
+                            </TableCell>
+                            <TableCell className="text-right">
                               {hasOverride ? (
                                 <Button
                                   type="button"
@@ -366,22 +374,20 @@ export function PricingSettingsModal({ open, onClose, onSaved }: PricingSettings
                                   Default
                                 </span>
                               )}
-                            </Table.Cell>
-                          </Table.Row>
+                            </TableCell>
+                          </TableRow>
                         );
                       })
                     )}
-                  </Table.Body>
+                  </TableBody>
                 </Table>
               </div>
 
               <div className="flex flex-wrap items-end gap-2 pt-1">
                 <div className="min-w-[140px] flex-1">
-                  <Label
-                    htmlFor="new-pricing-cat-code"
-                    value="Add Category Code"
-                    className="mb-1 block text-xs"
-                  />
+                  <Label htmlFor="new-pricing-cat-code" className="mb-1 block text-xs">
+                    Add Category Code
+                  </Label>
                   <TextInput
                     id="new-pricing-cat-code"
                     sizing="sm"
@@ -392,11 +398,9 @@ export function PricingSettingsModal({ open, onClose, onSaved }: PricingSettings
                   />
                 </div>
                 <div className="w-32">
-                  <Label
-                    htmlFor="new-pricing-cat-margin"
-                    value="Margin (%)"
-                    className="mb-1 block text-xs"
-                  />
+                  <Label htmlFor="new-pricing-cat-margin" className="mb-1 block text-xs">
+                    Margin (%)
+                  </Label>
                   <TextInput
                     id="new-pricing-cat-margin"
                     sizing="sm"
@@ -416,15 +420,15 @@ export function PricingSettingsModal({ open, onClose, onSaved }: PricingSettings
             </div>
           </>
         )}
-      </Modal.Body>
-      <Modal.Footer>
+      </ModalBody>
+      <ModalFooter>
         <Button color="blue" onClick={() => void handleSave()} disabled={saving || loading}>
           {saving ? "Saving..." : "Save Settings"}
         </Button>
         <Button color="light" onClick={onClose} disabled={saving}>
           Close
         </Button>
-      </Modal.Footer>
+      </ModalFooter>
     </Modal>
   );
 }

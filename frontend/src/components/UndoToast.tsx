@@ -1,4 +1,4 @@
-import { Button, Toast } from "flowbite-react";
+import { Button, Toast, ToastToggle } from "flowbite-react";
 
 interface UndoToastProps {
   message: string | null;
@@ -20,7 +20,7 @@ export function UndoToast({ message, onUndo, onDismiss }: UndoToastProps) {
         <Button size="xs" color="blue" onClick={onUndo}>
           Undo
         </Button>
-        <Toast.Toggle
+        <ToastToggle
           onDismiss={onDismiss}
           aria-label="Dismiss notification"
           className="ml-0 h-7 w-7"

@@ -1,4 +1,14 @@
-import { Button, Drawer, HR, Label, Select, ToggleSwitch } from "flowbite-react";
+import {
+  Button,
+  ButtonGroup,
+  Drawer,
+  DrawerHeader,
+  DrawerItems,
+  HR,
+  Label,
+  Select,
+  ToggleSwitch,
+} from "flowbite-react";
 import { useNavigate } from "react-router-dom";
 import { GroupPlacement, SortDirection, SortKey, ViewMode } from "../types/stock";
 import { ColumnFilterPopover } from "./ColumnFilterPopover";
@@ -110,8 +120,8 @@ export function OptionsDrawer({
 
   return (
     <Drawer open={open} onClose={onClose} position="left" aria-label="Menu & Options">
-      <Drawer.Header title="Menu & Options" />
-      <Drawer.Items className="space-y-4">
+      <DrawerHeader title="Menu & Options" />
+      <DrawerItems className="space-y-4">
         <div className="space-y-2">
           <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-neutral-400">
             Pages
@@ -249,7 +259,7 @@ export function OptionsDrawer({
 
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-gray-700 dark:text-neutral-300">Layout</span>
-            <Button.Group role="group" aria-label="Drawer view mode">
+            <ButtonGroup role="group" aria-label="Drawer view mode">
               <Button
                 type="button"
                 size="xs"
@@ -266,7 +276,7 @@ export function OptionsDrawer({
               >
                 Cards
               </Button>
-            </Button.Group>
+            </ButtonGroup>
           </div>
 
           <ToggleSwitch
@@ -393,7 +403,7 @@ export function OptionsDrawer({
             </Button>
           )}
         </div>
-      </Drawer.Items>
+      </DrawerItems>
     </Drawer>
   );
 }

@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Accordion, Badge, Button, Card } from "flowbite-react";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionPanel,
+  AccordionTitle,
+  Badge,
+  Button,
+  Card,
+} from "flowbite-react";
 import { useHorizontalSwipe } from "../hooks/useHorizontalSwipe";
 import { safeHttpUrl } from "../lib/safeHttpUrl";
 import {
@@ -393,11 +401,11 @@ export function StockDeckCard({
 
           <div className="rounded-lg border border-gray-100 dark:border-neutral-800">
             <Accordion flush collapseAll>
-              <Accordion.Panel>
-                <Accordion.Title>
+              <AccordionPanel>
+                <AccordionTitle>
                   <span className="truncate">Supplier: {item.supplier || "—"}</span>
-                </Accordion.Title>
-                <Accordion.Content className="space-y-2">
+                </AccordionTitle>
+                <AccordionContent className="space-y-2">
                   <SupplierAutocompleteInput
                     itemNo={item.itemNo}
                     value={item.supplier}
@@ -457,8 +465,8 @@ export function StockDeckCard({
                       {splitBusy ? "Splitting..." : "Not the same (split from group)"}
                     </Button>
                   )}
-                </Accordion.Content>
-              </Accordion.Panel>
+                </AccordionContent>
+              </AccordionPanel>
             </Accordion>
           </div>
 

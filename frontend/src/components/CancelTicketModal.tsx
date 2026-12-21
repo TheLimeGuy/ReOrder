@@ -1,5 +1,13 @@
 import { FormEvent, useRef, useState } from "react";
-import { Button, Label, Modal, TextInput } from "flowbite-react";
+import {
+  Button,
+  Label,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  TextInput,
+} from "flowbite-react";
 
 interface CancelTicketModalProps {
   open: boolean;
@@ -37,9 +45,9 @@ export function CancelTicketModal({
 
   return (
     <Modal show={open} onClose={onClose} size="md" initialFocus={inputRef}>
-      <Modal.Header>Cancel Order Ticket</Modal.Header>
+      <ModalHeader>Cancel Order Ticket</ModalHeader>
       <form onSubmit={handleSubmit}>
-        <Modal.Body className="space-y-4">
+        <ModalBody className="space-y-4">
           <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-sm text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
             <p className="font-semibold">
               Cancel {ticketNumber} ({supplierDisplay})?
@@ -62,15 +70,15 @@ export function CancelTicketModal({
               disabled={busy}
             />
           </div>
-        </Modal.Body>
-        <Modal.Footer className="justify-end">
+        </ModalBody>
+        <ModalFooter className="justify-end">
           <Button color="light" type="button" onClick={onClose} disabled={busy}>
             Keep Ticket
           </Button>
           <Button color="failure" type="submit" disabled={busy}>
             {busy ? "Cancelling..." : "Confirm Cancel Ticket"}
           </Button>
-        </Modal.Footer>
+        </ModalFooter>
       </form>
     </Modal>
   );

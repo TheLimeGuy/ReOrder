@@ -1,4 +1,12 @@
-import { Badge, Table } from "flowbite-react";
+import {
+  Badge,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeadCell,
+  TableRow,
+} from "flowbite-react";
 import { Link } from "react-router-dom";
 import { OrderTicketItem, TicketDiscrepancy } from "../types/orders";
 import { PendingOrderBadges } from "./PendingOrderBadges";
@@ -106,24 +114,26 @@ export function OrderItemsTable({
   return (
     <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-black">
       <Table hoverable>
-        <Table.Head>
-          {showTicketColumn && <Table.HeadCell>Ticket</Table.HeadCell>}
-          <Table.HeadCell>SKU</Table.HeadCell>
-          <Table.HeadCell>Description</Table.HeadCell>
-          <Table.HeadCell className="text-right">Orig Qty</Table.HeadCell>
-          <Table.HeadCell className="text-right">Current Qty</Table.HeadCell>
-          <Table.HeadCell className="text-right">Received</Table.HeadCell>
-          <Table.HeadCell className="text-right">Unit Price</Table.HeadCell>
-          <Table.HeadCell className="text-right">Line Total</Table.HeadCell>
-          <Table.HeadCell>Sales</Table.HeadCell>
-          <Table.HeadCell>Cat</Table.HeadCell>
-        </Table.Head>
-        <Table.Body className="divide-y dark:divide-neutral-800">
+        <TableHead>
+          <TableRow>
+            {showTicketColumn && <TableHeadCell>Ticket</TableHeadCell>}
+            <TableHeadCell>SKU</TableHeadCell>
+            <TableHeadCell>Description</TableHeadCell>
+            <TableHeadCell className="text-right">Orig Qty</TableHeadCell>
+            <TableHeadCell className="text-right">Current Qty</TableHeadCell>
+            <TableHeadCell className="text-right">Received</TableHeadCell>
+            <TableHeadCell className="text-right">Unit Price</TableHeadCell>
+            <TableHeadCell className="text-right">Line Total</TableHeadCell>
+            <TableHeadCell>Sales</TableHeadCell>
+            <TableHeadCell>Cat</TableHeadCell>
+          </TableRow>
+        </TableHead>
+        <TableBody className="divide-y dark:divide-neutral-800">
           {items.map((item) => {
             const unackedDiscrepancies = (item.discrepancies ?? []).filter((d) => !d.acknowledged);
             const hasActiveDiscrepancy = unackedDiscrepancies.length > 0;
             return (
-              <Table.Row
+              <TableRow
                 key={item.id}
                 className={
                   item.qtyLoweredByQuote || hasActiveDiscrepancy
@@ -132,7 +142,7 @@ export function OrderItemsTable({
                 }
               >
                 {showTicketColumn && (
-                  <Table.Cell className="whitespace-nowrap text-xs font-semibold">
+                  <TableCell className="whitespace-nowrap text-xs font-semibold">
                     <Link
                       to={`/orders/${item.ticketId}`}
                       className="text-blue-600 hover:underline dark:text-blue-400"
@@ -142,9 +152,9 @@ export function OrderItemsTable({
                     <div className="text-[10px] font-normal text-gray-500">
                       {item.supplierDisplay}
                     </div>
-                  </Table.Cell>
+                  </TableCell>
                 )}
-                <Table.Cell className="whitespace-nowrap font-mono text-xs font-semibold text-gray-900 dark:text-neutral-100">
+                <TableCell className="whitespace-nowrap font-mono text-xs font-semibold text-gray-900 dark:text-neutral-100">
                   {item.sku}
                   {(item.needsStockImport || item.isNewItem) && (
                     <div className="mt-0.5 flex flex-wrap items-center gap-1">
@@ -170,8 +180,8 @@ export function OrderItemsTable({
                       Alt for {item.sourceItemNo}
                     </div>
                   )}
-                </Table.Cell>
-                <Table.Cell className="min-w-[220px] text-sm text-gray-800 dark:text-neutral-200">
+                </TableCell>
+                <TableCell className="min-w-[220px] text-sm text-gray-800 dark:text-neutral-200">
                   <div>{item.description}</div>
                   {item.isSameBrandDuplicate && (
                     <div className="mt-0.5 text-[11px] font-mono text-blue-800 dark:text-blue-300">
@@ -235,11 +245,11 @@ export function OrderItemsTable({
                         Quoted: {item.quotedQty} / {item.currentQty}
                       </div>
                     )}
-                </Table.Cell>
-                <Table.Cell className="whitespace-nowrap text-right font-mono text-xs text-gray-500">
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-right font-mono text-xs text-gray-500">
                   {item.originalOrderedQty}
-                </Table.Cell>
-                <Table.Cell className="whitespace-nowrap text-right font-mono text-sm font-bold">
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-right font-mono text-sm font-bold">
                   <span
                     className={
                       item.qtyLoweredByQuote
@@ -262,11 +272,11 @@ export function OrderItemsTable({
                       )}
                     </div>
                   )}
-                </Table.Cell>
-                <Table.Cell className="whitespace-nowrap text-right font-mono text-xs">
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-right font-mono text-xs">
                   {item.receivedQty !== null ? item.receivedQty : "—"}
-                </Table.Cell>
-                <Table.Cell className="whitespace-nowrap text-right font-mono text-xs">
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-right font-mono text-xs">
                   <div>{item.unitPrice.toFixed(2)}</div>
                   {(item.quotedUnitPrice !== null && item.quotedUnitPrice !== undefined) ||
                   (item.salesOrderUnitPrice !== null && item.salesOrderUnitPrice !== undefined) ? (
@@ -280,27 +290,27 @@ export function OrderItemsTable({
                         )}
                     </div>
                   ) : null}
-                </Table.Cell>
-                <Table.Cell className="whitespace-nowrap text-right font-mono text-xs font-semibold">
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-right font-mono text-xs font-semibold">
                   {(item.currentQty * item.unitPrice).toFixed(2)}
-                </Table.Cell>
-                <Table.Cell className="whitespace-nowrap">
+                </TableCell>
+                <TableCell className="whitespace-nowrap">
                   <SalesComparisonChart
                     monthlySales={item.monthlySales}
                     averageSales={item.averageSales}
                     outlierIndices={item.outlierIndices}
                     periodLabels={periodLabels}
                   />
-                </Table.Cell>
-                <Table.Cell className="whitespace-nowrap">
+                </TableCell>
+                <TableCell className="whitespace-nowrap">
                   <Badge color="gray" className="inline-flex">
                     {item.cat}
                   </Badge>
-                </Table.Cell>
-              </Table.Row>
+                </TableCell>
+              </TableRow>
             );
           })}
-        </Table.Body>
+        </TableBody>
       </Table>
     </div>
   );
