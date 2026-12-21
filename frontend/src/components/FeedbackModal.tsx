@@ -59,6 +59,7 @@ export function FeedbackModal({ open, onClose, context }: FeedbackModalProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<FeedbackSubmitResponse | null>(null);
+  const [prevOpen, setPrevOpen] = useState(open);
 
   const titleInputRef = useRef<HTMLInputElement>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
@@ -67,13 +68,19 @@ export function FeedbackModal({ open, onClose, context }: FeedbackModalProps) {
 
   const safeContext = useMemo(() => buildSafeContext(context), [context]);
 
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setError(null);
+      setResult(null);
+      setSubmitting(false);
+    }
+  }
+
   useEffect(() => {
     if (!open) return;
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setError(null);
-    setResult(null);
-    setSubmitting(false);
 
     return () => {
       const target = previousFocusRef.current;

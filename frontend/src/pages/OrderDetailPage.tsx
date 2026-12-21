@@ -177,6 +177,14 @@ export function OrderDetailPage({
   const [ackActor, setAckActor] = useState("");
   const [ackNote, setAckNote] = useState("");
   const detailAbortRef = useRef<AbortController | null>(null);
+  const detailKey = `${mode}\0${ticketId ?? ""}\0${supplierKey ?? ""}`;
+  const [prevDetailKey, setPrevDetailKey] = useState(detailKey);
+
+  if (detailKey !== prevDetailKey) {
+    setPrevDetailKey(detailKey);
+    setLoading(true);
+    setError(null);
+  }
 
   const loadDetail = useCallback(
     async (silent = false) => {
@@ -242,11 +250,67 @@ export function OrderDetailPage({
   );
 
   useEffect(() => {
-    void loadDetail(false);
-    return () => {
-      detailAbortRef.current?.abort();
+    detailAbortRef.current?.abort();
+    const controller = new AbortController();
+    detailAbortRef.current = controller;
+
+    const run = async () => {
+      try {
+        if (mode === "ticket" && ticketId) {
+          const res = await apiFetch(`/api/orders/${ticketId}`, {
+            signal: controller.signal,
+          });
+          if (!res.ok) {
+            throw await extractApiError(res, `Failed to load ticket (${res.status})`);
+          }
+          const json: OrderTicket = await res.json();
+          if (controller.signal.aborted) return;
+          setTicket(json);
+          setAggregate(null);
+        } else if (mode === "all") {
+          const res = await apiFetch("/api/orders/aggregate/all", {
+            signal: controller.signal,
+          });
+          if (!res.ok) {
+            throw await extractApiError(res, "Failed to load all on-order items");
+          }
+          const json: AggregateOrderDetailResponse = await res.json();
+          if (controller.signal.aborted) return;
+          setAggregate(json);
+          setTicket(null);
+        } else if (mode === "supplier" && supplierKey) {
+          const res = await apiFetch(
+            `/api/orders/aggregate/supplier/${encodeURIComponent(supplierKey)}`,
+            { signal: controller.signal }
+          );
+          if (!res.ok) {
+            throw await extractApiError(res, "Failed to load supplier on-order items");
+          }
+          const json: AggregateOrderDetailResponse = await res.json();
+          if (controller.signal.aborted) return;
+          setAggregate(json);
+          setTicket(null);
+        }
+      } catch (err) {
+        if (
+          controller.signal.aborted ||
+          (err instanceof DOMException && err.name === "AbortError")
+        ) {
+          return;
+        }
+        setError(err instanceof Error ? err.message : "Failed to load details");
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
     };
-  }, [loadDetail]);
+
+    void run();
+    return () => {
+      controller.abort();
+    };
+  }, [mode, ticketId, supplierKey]);
 
   const initialOrdersRevisionRef = useRef(ordersRevision);
   useEffect(() => {

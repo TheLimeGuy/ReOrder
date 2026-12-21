@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { Button, Label, Modal, TextInput } from "flowbite-react";
 
 interface DeleteTicketModalProps {
@@ -19,11 +19,13 @@ export function DeleteTicketModal({
   busy = false,
 }: DeleteTicketModalProps) {
   const [confirmText, setConfirmText] = useState("");
+  const [prevOpen, setPrevOpen] = useState(open);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     setConfirmText("");
-  }, [open]);
+  }
 
   const isConfirmed = confirmText === "DELETE";
 

@@ -57,10 +57,20 @@ export function StockImportDefaultsModal({
   const [customSupplierName, setCustomSupplierName] = useState("");
   const [customSuppCode, setCustomSuppCode] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(open);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [prevOpen, setPrevOpen] = useState(open);
+
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setError(null);
+      setSavedMsg(null);
+      setLoading(true);
+    }
+  }
   const [warantDraft, setWarantDraft] = useState("");
   const [minmarginDraft, setMinmarginDraft] = useState("");
   const [markupDraft, setMarkupDraft] = useState("");
@@ -78,9 +88,6 @@ export function StockImportDefaultsModal({
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
-    setError(null);
-    setSavedMsg(null);
-    setLoading(true);
     apiFetch("/api/stock-import/defaults", {
       signal: controller.signal,
     })

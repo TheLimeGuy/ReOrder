@@ -190,17 +190,20 @@ function AuthenticatedWorkspace({
     () => initialQtyOverrides.recommended
   );
   const recommendedQtyOverridesRef = useRef(recommendedQtyOverrides);
-  recommendedQtyOverridesRef.current = recommendedQtyOverrides;
   const [altQtyOverrides, setAltQtyOverrides] = useState<Record<string, number>>(
     () => initialQtyOverrides.alt
   );
   const altQtyOverridesRef = useRef(altQtyOverrides);
-  altQtyOverridesRef.current = altQtyOverrides;
   const [newItemQtyOverrides, setNewItemQtyOverrides] = useState<Record<string, number>>(
     () => initialQtyOverrides.newItem
   );
   const newItemQtyOverridesRef = useRef(newItemQtyOverrides);
-  newItemQtyOverridesRef.current = newItemQtyOverrides;
+
+  useEffect(() => {
+    recommendedQtyOverridesRef.current = recommendedQtyOverrides;
+    altQtyOverridesRef.current = altQtyOverrides;
+    newItemQtyOverridesRef.current = newItemQtyOverrides;
+  }, [recommendedQtyOverrides, altQtyOverrides, newItemQtyOverrides]);
   const [newSupplierItems, setNewSupplierItems] = useState<NewSupplierItem[]>([]);
   const [newSupplierTotal, setNewSupplierTotal] = useState(0);
   const [newSupplierTruncated, setNewSupplierTruncated] = useState(false);
@@ -227,6 +230,10 @@ function AuthenticatedWorkspace({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(50);
 
+  const [sortQtySnapshot, setSortQtySnapshot] = useState<Record<string, number>>(
+    () => initialQtyOverrides.recommended
+  );
+
   const resetAllQuantitiesAndView = useCallback((scrollWindowTop = true) => {
     recommendedQtyOverridesRef.current = {};
     altQtyOverridesRef.current = {};
@@ -234,6 +241,7 @@ function AuthenticatedWorkspace({
     setRecommendedQtyOverrides({});
     setAltQtyOverrides({});
     setNewItemQtyOverrides({});
+    setSortQtySnapshot({});
     clearQtyOverrides();
     setResetVersion((v) => v + 1);
     setPage(1);
@@ -244,10 +252,13 @@ function AuthenticatedWorkspace({
   }, []);
 
   const needsOrderOnlyRef = useRef(needsOrderOnly);
-  needsOrderOnlyRef.current = needsOrderOnly;
   const coverMonthsRef = useRef(coverMonths);
-  coverMonthsRef.current = coverMonths;
   const stockAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    needsOrderOnlyRef.current = needsOrderOnly;
+    coverMonthsRef.current = coverMonths;
+  }, [needsOrderOnly, coverMonths]);
 
   const fetchStockData = useCallback(
     async (
@@ -437,26 +448,97 @@ function AuthenticatedWorkspace({
     }
   }, [hidePendingItems]);
 
+  const [prevFetchParams, setPrevFetchParams] = useState({ needsOrderOnly, coverMonths });
+  if (
+    prevFetchParams.needsOrderOnly !== needsOrderOnly ||
+    prevFetchParams.coverMonths !== coverMonths
+  ) {
+    setPrevFetchParams({ needsOrderOnly, coverMonths });
+    setLoading(true);
+    setError(null);
+    setMissingStockFile(false);
+  }
+
   useEffect(() => {
-    void fetchStockData(needsOrderOnly, coverMonths, syncEpochFromResponse);
+    stockAbortRef.current?.abort();
+    const controller = new AbortController();
+    stockAbortRef.current = controller;
+    const params = new URLSearchParams({
+      needs_order_only: String(needsOrderOnly),
+      cover_months: String(coverMonths),
+    });
+
+    apiFetch(`/api/default?${params.toString()}`, {
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw await extractApiError(response, `Request failed (${response.status})`);
+        }
+        return (await response.json()) as AnalyzeResponse;
+      })
+      .then((json) => {
+        if (controller.signal.aborted) return;
+        setData(json);
+        setMissingStockFile(false);
+        setPage(1);
+        syncEpochFromResponse(json.datasetEpoch, json.activeStockName);
+      })
+      .catch((err) => {
+        if (
+          controller.signal.aborted ||
+          (err instanceof DOMException && err.name === "AbortError")
+        ) {
+          return;
+        }
+        if (err instanceof ApiError && err.status === 404) {
+          setMissingStockFile(true);
+          setError(null);
+        } else {
+          setError(err instanceof Error ? err.message : "Failed to load stock data");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
+
     return () => {
-      stockAbortRef.current?.abort();
+      controller.abort();
     };
-  }, [fetchStockData, needsOrderOnly, coverMonths, syncEpochFromResponse]);
+  }, [needsOrderOnly, coverMonths, syncEpochFromResponse]);
 
   useEffect(() => {
     saveQtyOverrides(recommendedQtyOverrides, altQtyOverrides, newItemQtyOverrides);
   }, [recommendedQtyOverrides, altQtyOverrides, newItemQtyOverrides]);
 
-  useEffect(() => {
-    const trimmed = search.trim();
-    const hasFeeds = (data?.loadedFeeds?.length ?? 0) > 0;
-    if (trimmed.length < 2 || !hasFeeds || selectedCategories.length > 0) {
+  const canSearchNewItems =
+    search.trim().length >= 2 &&
+    (data?.loadedFeeds?.length ?? 0) > 0 &&
+    selectedCategories.length === 0;
+  const newItemsQueryKey = canSearchNewItems
+    ? `${search.trim()}\0${String(inStockAtSupplierOnly)}\0${String(hasExplicitSort)}\0${sortKey}\0${sortDir}\0${selectedSuppliers.join("\x1f")}\0${data?.datasetEpoch ?? 0}\0${(data?.loadedFeeds ?? []).map((f) => f.feedId).join(",")}`
+    : null;
+  const [prevNewItemsQueryKey, setPrevNewItemsQueryKey] = useState<string | null>(newItemsQueryKey);
+
+  if (newItemsQueryKey !== prevNewItemsQueryKey) {
+    setPrevNewItemsQueryKey(newItemsQueryKey);
+    if (newItemsQueryKey === null) {
       setNewSupplierItems([]);
       setNewSupplierTotal(0);
       setNewSupplierTruncated(false);
       setSearchingNewItems(false);
       setNewSupplierError(null);
+    } else {
+      setSearchingNewItems(true);
+      setNewSupplierError(null);
+    }
+  }
+
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (!canSearchNewItems) {
       return;
     }
 
@@ -467,8 +549,6 @@ function AuthenticatedWorkspace({
         : null;
 
     const controller = new AbortController();
-    setSearchingNewItems(true);
-    setNewSupplierError(null);
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams({
         q: trimmed,
@@ -526,6 +606,7 @@ function AuthenticatedWorkspace({
       controller.abort();
     };
   }, [
+    canSearchNewItems,
     search,
     selectedSuppliers,
     selectedCategories,
@@ -562,10 +643,54 @@ function AuthenticatedWorkspace({
       setRecommendedQtyOverrides(pruned.recommended);
       setAltQtyOverrides(pruned.alt);
       setNewItemQtyOverrides(pruned.newItem);
+      setSortQtySnapshot(pruned.recommended);
     }
   }, [data, uploadedFile, needsOrderOnly]);
 
-  // Filter, compute defaults, and sort without depending on live recommendedQtyOverrides
+  const [prevSortDeps, setPrevSortDeps] = useState({
+    data,
+    search,
+    selectedSuppliers,
+    selectedCategories,
+    inStockAtSupplierOnly,
+    groupSimilar,
+    supplierOverrides,
+    sortKey,
+    sortDir,
+    hasExplicitSort,
+    resetVersion,
+  });
+
+  if (
+    prevSortDeps.data !== data ||
+    prevSortDeps.search !== search ||
+    prevSortDeps.selectedSuppliers !== selectedSuppliers ||
+    prevSortDeps.selectedCategories !== selectedCategories ||
+    prevSortDeps.inStockAtSupplierOnly !== inStockAtSupplierOnly ||
+    prevSortDeps.groupSimilar !== groupSimilar ||
+    prevSortDeps.supplierOverrides !== supplierOverrides ||
+    prevSortDeps.sortKey !== sortKey ||
+    prevSortDeps.sortDir !== sortDir ||
+    prevSortDeps.hasExplicitSort !== hasExplicitSort ||
+    prevSortDeps.resetVersion !== resetVersion
+  ) {
+    setPrevSortDeps({
+      data,
+      search,
+      selectedSuppliers,
+      selectedCategories,
+      inStockAtSupplierOnly,
+      groupSimilar,
+      supplierOverrides,
+      sortKey,
+      sortDir,
+      hasExplicitSort,
+      resetVersion,
+    });
+    setSortQtySnapshot(recommendedQtyOverrides);
+  }
+
+  // Filter, compute defaults, and sort using the captured sortQtySnapshot
   // so editing a Recommended Qty spinbox never reorders rows mid-interaction.
   const sortedBaseRows = useMemo((): StockRowItem[] => {
     if (!data) return [];
@@ -672,7 +797,7 @@ function AuthenticatedWorkspace({
       };
     });
 
-    const qtyOverrides = recommendedQtyOverridesRef.current;
+    const qtyOverrides = sortQtySnapshot;
     return rows.sort((a, b) => {
       if (q && !hasExplicitSort) {
         const sA = scoreMap.get(a.itemNo) ?? 0;
@@ -716,7 +841,6 @@ function AuthenticatedWorkspace({
       }
       return 0;
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- resetVersion intentionally triggers re-sort from recommendedQtyOverridesRef
   }, [
     data,
     search,
@@ -728,7 +852,7 @@ function AuthenticatedWorkspace({
     sortKey,
     sortDir,
     hasExplicitSort,
-    resetVersion,
+    sortQtySnapshot,
   ]);
 
   const filteredAndSortedItems = useMemo((): StockRowItem[] => {
@@ -876,6 +1000,7 @@ function AuthenticatedWorkspace({
     setRecommendedQtyOverrides({});
     setAltQtyOverrides({});
     setNewItemQtyOverrides({});
+    setSortQtySnapshot({});
     clearQtyOverrides();
     setResetVersion((v) => v + 1);
     setResetModalOpen(false);
@@ -1030,7 +1155,6 @@ function AuthenticatedWorkspace({
 
   useEffect(() => {
     if (isMobileFeedLayout) {
-      setShowScrollTop(false);
       return;
     }
     const handleWindowScroll = () => {
