@@ -69,21 +69,25 @@ export function StockDeckCard({
   const [hasHeroImage, setHasHeroImage] = useState(false);
   const [slideDirection, setSlideDirection] = useState<"next" | "prev" | null>(null);
   const [slideAnimNonce, setSlideAnimNonce] = useState(0);
-  const [lockedMinHeight, setLockedMinHeight] = useState<number | null>(null);
+  const [lockedHeightState, setLockedHeightState] = useState<{
+    entryKey: string;
+    height: number;
+  } | null>(null);
+  const [prevTotalSlides, setPrevTotalSlides] = useState(totalSlides);
   const slideContentRef = useRef<HTMLDivElement>(null);
 
   const entryKey = entry.kind === "group" ? entry.groupId : entry.item.itemNo;
+  const lockedMinHeight =
+    lockedHeightState?.entryKey === entryKey ? lockedHeightState.height : null;
 
-  const safeIndex = activeIndex < totalSlides ? activeIndex : 0;
-  useEffect(() => {
+  if (totalSlides !== prevTotalSlides) {
+    setPrevTotalSlides(totalSlides);
     if (activeIndex >= totalSlides) {
       setActiveIndex(0);
     }
-  }, [activeIndex, totalSlides]);
+  }
 
-  useEffect(() => {
-    setLockedMinHeight(null);
-  }, [entryKey]);
+  const safeIndex = activeIndex < totalSlides ? activeIndex : 0;
 
   const activeSlide = slides[safeIndex];
   const hasDeck = totalSlides > 1;
@@ -101,7 +105,11 @@ export function StockDeckCard({
       if (hasOpenAccordion) return;
       const h = Math.ceil(el.getBoundingClientRect().height);
       if (h > 0) {
-        setLockedMinHeight((prev) => (prev === null || h > prev ? h : prev));
+        setLockedHeightState((prev) =>
+          prev === null || prev.entryKey !== entryKey || h > prev.height
+            ? { entryKey, height: h }
+            : prev
+        );
       }
     };
 

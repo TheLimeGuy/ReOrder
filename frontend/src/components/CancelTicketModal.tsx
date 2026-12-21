@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { Button, Label, Modal, TextInput } from "flowbite-react";
 
 interface CancelTicketModalProps {
@@ -19,13 +19,15 @@ export function CancelTicketModal({
   busy = false,
 }: CancelTicketModalProps) {
   const [reason, setReason] = useState("");
+  const [prevOpen, setPrevOpen] = useState(open);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (open) {
       setReason("");
     }
-  }, [open]);
+  }
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();

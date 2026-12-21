@@ -82,15 +82,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refreshAuth();
+    let active = true;
+    apiFetch("/api/auth/me")
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const data: unknown = await res.json();
+        return parseAuthUser(data);
+      })
+      .then((parsed) => {
+        if (active && mountedRef.current) {
+          setUser(parsed);
+        }
+      })
+      .catch(() => {
+        if (active && mountedRef.current) {
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (active && mountedRef.current) {
+          setLoading(false);
+        }
+      });
     const unsubscribe = onUnauthorized(() => {
       if (mountedRef.current) {
         setUser(null);
         setLoading(false);
       }
     });
-    return unsubscribe;
-  }, [refreshAuth]);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
 
   const login = useCallback(async (username: string, password: string): Promise<AuthUser> => {
     const res = await apiFetch("/api/auth/login", {

@@ -52,10 +52,20 @@ export function PricingSettingsModal({ open, onClose, onSaved }: PricingSettings
   const [categoryDrafts, setCategoryDrafts] = useState<Record<string, string>>({});
   const [newCatCode, setNewCatCode] = useState("");
   const [newCatMargin, setNewCatMargin] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(open);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [prevOpen, setPrevOpen] = useState(open);
+
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setLoading(true);
+      setError(null);
+      setSavedMsg(null);
+    }
+  }
 
   const applyServerSettings = (settings: PricingSettings, categories: string[]) => {
     setVatDraft(String(settings.vatPct));
@@ -75,9 +85,6 @@ export function PricingSettingsModal({ open, onClose, onSaved }: PricingSettings
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    setSavedMsg(null);
     apiFetch("/api/pricing/settings", { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) {

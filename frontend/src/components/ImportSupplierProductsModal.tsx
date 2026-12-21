@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useState } from "react";
 import {
   Alert,
   Badge,
@@ -173,8 +173,10 @@ export function ImportSupplierProductsModal({
   const [editingConnectorId, setEditingConnectorId] = useState<string | null>(null);
   const [showFieldMapping, setShowFieldMapping] = useState(false);
   const [connectorForm, setConnectorForm] = useState<ConnectorFormState>(EMPTY_CONNECTOR_FORM);
+  const [prevOpen, setPrevOpen] = useState(open);
 
-  useEffect(() => {
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (!open) {
       setEditingConnectorId(null);
       setConnectorForm(EMPTY_CONNECTOR_FORM);
@@ -183,7 +185,7 @@ export function ImportSupplierProductsModal({
       setConnectorNotice(null);
       setConnectorsLoaded(false);
     }
-  }, [open]);
+  }
 
   const loadConnectors = useCallback(async () => {
     setConnectorsLoading(true);

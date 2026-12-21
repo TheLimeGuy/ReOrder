@@ -97,7 +97,9 @@ export function useSharedCartAndOrders() {
   const [busy, setBusy] = useState(false);
   const addInFlightRef = useRef(false);
   const cartRef = useRef(cart);
-  cartRef.current = cart;
+  useEffect(() => {
+    cartRef.current = cart;
+  }, [cart]);
   const [undoState, setUndoState] = useState<UndoState | null>(null);
   const undoTimerRef = useRef<number | null>(null);
 
@@ -143,10 +145,57 @@ export function useSharedCartAndOrders() {
   }, []);
 
   useEffect(() => {
-    void refreshCart();
-    void refreshOrders();
-    return () => clearUndoTimer();
-  }, [refreshCart, refreshOrders, clearUndoTimer]);
+    let active = true;
+
+    apiFetch("/api/cart")
+      .then(async (res) => {
+        if (!res.ok) {
+          throw await extractApiError(res, `Failed to load cart (${res.status})`);
+        }
+        return (await res.json()) as CartResponse;
+      })
+      .then((json) => {
+        if (!active) return;
+        setCart(json);
+        setCartError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setCartError(err instanceof Error ? err.message : "Failed to load shared cart");
+      })
+      .finally(() => {
+        if (active) {
+          setCartLoading(false);
+        }
+      });
+
+    apiFetch("/api/orders")
+      .then(async (res) => {
+        if (!res.ok) {
+          throw await extractApiError(res, `Failed to load orders (${res.status})`);
+        }
+        return (await res.json()) as OrdersDashboardResponse;
+      })
+      .then((json) => {
+        if (!active) return;
+        setOrders(json);
+        setOrdersError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setOrdersError(err instanceof Error ? err.message : "Failed to load orders");
+      })
+      .finally(() => {
+        if (active) {
+          setOrdersLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+      clearUndoTimer();
+    };
+  }, [clearUndoTimer]);
 
   const statusIndex: OrderStatusIndex = useMemo(() => {
     return {
