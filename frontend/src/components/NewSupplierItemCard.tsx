@@ -85,20 +85,20 @@ export function NewSupplierItemCard({
           overlays={
             <>
               <div className="pointer-events-none absolute left-2 top-2 flex items-center gap-1">
-                <Badge color="success" size="xs" className="shadow-sm">
+                <Badge color="success" size="xs" className="shadow-xs">
                   New item
                 </Badge>
-                <Badge color="gray" size="xs" className="shadow-sm">
+                <Badge color="gray" size="xs" className="shadow-xs">
                   {item.supplierName}
                 </Badge>
               </div>
               <div className="pointer-events-none absolute right-2 top-2">
                 {item.stockQty === null ? (
-                  <Badge color="gray" size="xs" className="shadow-sm">
+                  <Badge color="gray" size="xs" className="shadow-xs">
                     N/A
                   </Badge>
                 ) : (
-                  <Badge color={getStockBadgeColor(item.stockQty)} size="xs" className="shadow-sm">
+                  <Badge color={getStockBadgeColor(item.stockQty)} size="xs" className="shadow-xs">
                     Sup Stk: {item.stockQty}
                   </Badge>
                 )}

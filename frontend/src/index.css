@@ -1,6 +1,24 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+@import "../node_modules/flowbite-react/dist/plugin/tailwindcss/index.css";
+@source "../node_modules/flowbite-react/dist/components/**/*.js";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Preserve Tailwind v3 default border color (gray-200) and button cursor for
+   Flowbite React components and bare border/divide utilities. */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
 
 html {
   color-scheme: light;

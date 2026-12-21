@@ -403,7 +403,7 @@ export function CheckoutPage({
         </Alert>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-xs dark:border-neutral-800 dark:bg-neutral-950">
         <div>
           <h1 className="text-lg font-bold text-gray-900 dark:text-neutral-100">
             Shared Cart &amp; Supplier Checkout

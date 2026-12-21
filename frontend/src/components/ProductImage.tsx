@@ -82,7 +82,7 @@ export function ProductImage({
         disabled={!onOpenLightbox}
         title="Click to view full-screen image"
         aria-label={`View full-screen image for ${alt}`}
-        className={`relative flex h-full w-full items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${
+        className={`relative flex h-full w-full items-center justify-center focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${
           onOpenLightbox ? "cursor-zoom-in" : "cursor-default"
         }`}
       >
@@ -103,7 +103,7 @@ export function ProductImage({
       {onOpenLightbox && loaded && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-1.5 right-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-xs font-bold text-white shadow"
+          className="pointer-events-none absolute bottom-1.5 right-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-xs font-bold text-white shadow-sm"
         >
           ⤢
         </span>

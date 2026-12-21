@@ -38,15 +38,15 @@ export const amoledTheme = createTheme<CustomFlowbiteTheme>({
   modal: {
     root: {
       show: {
-        on: "flex bg-gray-900 bg-opacity-50 dark:bg-black/80",
+        on: "flex bg-gray-900/50 dark:bg-black/80",
       },
     },
     content: {
       inner:
-        "relative flex max-h-[90dvh] flex-col rounded-lg bg-white shadow dark:border dark:border-neutral-800 dark:bg-neutral-950",
+        "relative flex max-h-[90dvh] flex-col rounded-lg bg-white shadow-sm dark:border dark:border-neutral-800 dark:bg-neutral-950",
     },
     header: {
-      base: "flex items-start justify-between rounded-t border-b p-5 dark:border-neutral-800",
+      base: "flex items-start justify-between rounded-t border-b border-gray-200 p-5 dark:border-neutral-800",
       title: "text-xl font-medium text-gray-900 dark:text-neutral-100",
       close: {
         base: "ml-auto inline-flex items-center rounded-lg bg-transparent p-1.5 text-sm text-gray-600 hover:bg-gray-200 hover:text-gray-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white",
@@ -87,21 +87,21 @@ export const amoledTheme = createTheme<CustomFlowbiteTheme>({
     },
   },
   checkbox: {
-    base: "h-4 w-4 appearance-none rounded border border-gray-300 bg-gray-100 bg-[length:0.55em_0.55em] bg-center bg-no-repeat checked:border-transparent checked:bg-current checked:bg-check-icon focus:outline-none focus:ring-2 focus:ring-offset-2 dark:border-neutral-700 dark:bg-neutral-900",
+    base: "h-4 w-4 appearance-none rounded border border-gray-300 bg-gray-100 bg-[length:0.55em_0.55em] bg-center bg-no-repeat checked:border-transparent checked:bg-current checked:bg-check-icon focus:outline-hidden focus:ring-2 focus:ring-offset-2 dark:border-neutral-700 dark:bg-neutral-900",
     color: {
       default:
         "text-blue-600 focus:ring-blue-500 dark:ring-offset-neutral-950 dark:focus:ring-blue-600",
     },
   },
   radio: {
-    base: "h-4 w-4 appearance-none rounded-full border border-gray-300 bg-gray-100 bg-[length:1em_1em] bg-center bg-no-repeat checked:border-transparent checked:bg-current checked:bg-dot-icon text-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:border-neutral-700 dark:bg-neutral-900 dark:focus:bg-blue-600 dark:focus:ring-blue-600",
+    base: "h-4 w-4 appearance-none rounded-full border border-gray-300 bg-gray-100 bg-[length:1em_1em] bg-center bg-no-repeat checked:border-transparent checked:bg-current checked:bg-dot-icon text-blue-600 focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:border-neutral-700 dark:bg-neutral-900 dark:focus:bg-blue-600 dark:focus:ring-blue-600",
   },
   toggleSwitch: {
     root: {
       label: "ml-3 mt-0.5 text-start text-sm font-medium text-gray-900 dark:text-neutral-200",
     },
     toggle: {
-      base: "relative rounded-full border after:absolute after:rounded-full after:bg-white after:transition-all group-focus:ring-4 group-focus:ring-cyan-500/25",
+      base: "relative rounded-full border border-gray-200 after:absolute after:rounded-full after:bg-white after:transition-all group-focus:ring-4 group-focus:ring-cyan-500/25",
       checked: {
         off: "border-gray-200 bg-gray-200 dark:border-neutral-700 dark:bg-neutral-800",
       },
@@ -109,14 +109,14 @@ export const amoledTheme = createTheme<CustomFlowbiteTheme>({
   },
   toast: {
     root: {
-      base: "flex w-full max-w-xs items-center rounded-lg border border-gray-200 bg-white p-3 text-gray-700 shadow dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200",
+      base: "flex w-full max-w-xs items-center rounded-lg border border-gray-200 bg-white p-3 text-gray-700 shadow-sm dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200",
     },
     toggle: {
       base: "-m-1.5 ml-auto inline-flex h-8 w-8 rounded-lg bg-white p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-900 focus:ring-2 focus:ring-gray-300 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white",
     },
   },
   popover: {
-    base: "z-50 inline-block w-72 max-w-[100vw] rounded-lg border border-gray-200 bg-white text-left text-sm font-normal normal-case text-gray-700 shadow-xl outline-none dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200",
+    base: "z-50 inline-block w-72 max-w-[100vw] rounded-lg border border-gray-200 bg-white text-left text-sm font-normal normal-case text-gray-700 shadow-xl outline-hidden dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200",
     content: "z-10 overflow-hidden rounded-[7px] p-3",
     arrow: {
       base: "h-2 w-2 z-0 rotate-45 mix-blend-lighten bg-white border border-gray-200 dark:border-neutral-800 dark:bg-neutral-950 dark:mix-blend-color",
@@ -125,7 +125,7 @@ export const amoledTheme = createTheme<CustomFlowbiteTheme>({
   },
   tooltip: {
     target: "w-fit",
-    base: "absolute z-50 inline-block rounded-lg px-3 py-2 text-xs font-medium shadow-sm",
+    base: "absolute z-50 inline-block rounded-lg px-3 py-2 text-xs font-medium shadow-xs",
     style: {
       dark: "bg-gray-900 text-white dark:border dark:border-neutral-700 dark:bg-neutral-900",
       light: "border border-gray-200 bg-white text-gray-900",

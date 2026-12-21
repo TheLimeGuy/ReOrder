@@ -180,7 +180,7 @@ export function StockVerticalFeed({
 
   if (entries.length === 0) {
     return (
-      <div className="rounded-lg border border-gray-200 bg-white py-10 text-center text-sm text-gray-600 shadow-sm dark:border-neutral-800 dark:bg-black dark:text-neutral-400">
+      <div className="rounded-lg border border-gray-200 bg-white py-10 text-center text-sm text-gray-600 shadow-xs dark:border-neutral-800 dark:bg-black dark:text-neutral-400">
         {searchingNewItems
           ? "Searching supplier XML feeds..."
           : newSupplierError
