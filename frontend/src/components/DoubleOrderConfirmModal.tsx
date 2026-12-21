@@ -32,14 +32,29 @@ export function DoubleOrderConfirmModal({
   const [confirmedBy, setConfirmedBy] = useState("");
   const [isSpecialOrder, setIsSpecialOrder] = useState(false);
   const [confirmText, setConfirmText] = useState("");
+  const [prevOpen, setPrevOpen] = useState(open);
   const nameRef = useRef<HTMLInputElement>(null);
+  const confirmInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  // Reset synchronously when reopening so a post-paint effect cannot wipe early input.
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (open) {
       setConfirmText("");
       setIsSpecialOrder(false);
     }
-  }, [open]);
+  }
+
+  // Guard initial focus instead of FloatingFocusManager's unguarded rAF focus, which can
+  // steal focus back to the first/readonly input if the user or test interacts right on open.
+  useEffect(() => {
+    if (!open) return;
+    const target = signedInUsername ? confirmInputRef.current : nameRef.current;
+    if (!target) return;
+    const dialog = target.closest('[role="dialog"]');
+    if (dialog && dialog.contains(document.activeElement)) return;
+    target.focus();
+  }, [open, signedInUsername]);
 
   const effectiveName = signedInUsername ?? confirmedBy;
   const trimmedName = effectiveName.trim();
@@ -55,7 +70,7 @@ export function DoubleOrderConfirmModal({
   };
 
   return (
-    <Modal show={open} onClose={onClose} size="lg" initialFocus={nameRef}>
+    <Modal show={open} onClose={onClose} size="lg" initialFocus={-1}>
       <Modal.Header>Double-Order Confirmation Required</Modal.Header>
       <form onSubmit={handleSubmit}>
         <Modal.Body className="space-y-4">
@@ -175,6 +190,7 @@ export function DoubleOrderConfirmModal({
             </Label>
             <TextInput
               id="double-order-confirm-input"
+              ref={confirmInputRef}
               value={confirmText}
               onChange={(e) => setConfirmText(e.target.value)}
               placeholder="CONFIRM"

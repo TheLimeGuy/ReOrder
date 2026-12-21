@@ -11,7 +11,8 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
+from pypdf.errors import DeprecationError
 
 import app.db as db_module
 import app.main as main_module
@@ -1152,3 +1153,76 @@ def test_pdf_reader_recursion_and_zlib_errors_return_400_without_orphans(
         assert res.status_code == 400
         assert res.json()["detail"] == "Invalid or corrupt PDF content"
         assert {p.name for p in ticket_dir.iterdir()} == before_files
+
+
+def _build_objstm_pdf(filter_name: bytes) -> bytes:
+    """Build a minimal PDF 1.5 whose catalog and page tree live in a compressed /ObjStm."""
+    obj1 = b"<< /Type /Catalog /Pages 2 0 R >>"
+    obj2 = b"<< /Type /Pages /Kids [] /Count 0 >>"
+    index = f"1 0 2 {len(obj1) + 1} ".encode("ascii")
+    obj_body = index + obj1 + b" " + obj2
+    compressed = zlib.compress(obj_body)
+    objstm = (
+        f"<< /Type /ObjStm /N 2 /First {len(index)} /Filter ".encode("ascii")
+        + filter_name
+        + f" /Length {len(compressed)} >>\nstream\n".encode("ascii")
+        + compressed
+        + b"\nendstream"
+    )
+    buf = bytearray(b"%PDF-1.5\n")
+    off3 = len(buf)
+    buf.extend(b"3 0 obj\n" + objstm + b"\nendobj\n")
+    off4 = len(buf)
+    # XRef entries: 0=free, 1 & 2=compressed inside obj 3 (indices 0 and 1), 3 & 4=uncompressed
+    xref_data = (
+        b"\x00\x00\x00\xff"
+        + b"\x02\x00\x03\x00"
+        + b"\x02\x00\x03\x01"
+        + b"\x01"
+        + off3.to_bytes(2, "big")
+        + b"\x00"
+        + b"\x01"
+        + off4.to_bytes(2, "big")
+        + b"\x00"
+    )
+    xref_compressed = zlib.compress(xref_data)
+    buf.extend(
+        f"4 0 obj\n<< /Type /XRef /Size 5 /W [1 2 1] /Root 1 0 R /Filter /FlateDecode /Length {len(xref_compressed)} >>\nstream\n".encode(
+            "ascii"
+        )
+        + xref_compressed
+        + f"\nendstream\nendobj\nstartxref\n{off4}\n%%EOF\n".encode("ascii")
+    )
+    return bytes(buf)
+
+
+def test_pdf_abbreviated_filter_deprecation_error_returns_400_without_orphans() -> None:
+    # Sanity check: the exact same /ObjStm parses cleanly with /FlateDecode,
+    # whereas pypdf 7.x raises DeprecationError (not a PyPdfError subclass) on /Fl.
+    assert len(PdfReader(io.BytesIO(_build_objstm_pdf(b"/FlateDecode"))).pages) == 0
+    abbr_filter_pdf = _build_objstm_pdf(b"/Fl")
+    with pytest.raises(DeprecationError):
+        _ = len(PdfReader(io.BytesIO(abbr_filter_pdf)).pages)
+
+    client = make_authenticated_client()
+    ticket = _create_po_ticket(client)
+    tid = ticket["id"]
+    ticket_dir = db_module.DOCUMENTS_DIR / str(tid)
+    before_files = {p.name for p in ticket_dir.iterdir()}
+
+    res = client.post(
+        f"/api/orders/{tid}/documents",
+        data={"doc_type": "quote", "is_revision": "false"},
+        files={"file": ("legacy_fl_filter.pdf", abbr_filter_pdf, "application/pdf")},
+    )
+    assert res.status_code == 400
+    assert res.json()["detail"] == "Invalid or corrupt PDF content"
+    assert {p.name for p in ticket_dir.iterdir()} == before_files
+
+    prev = client.post(
+        f"/api/orders/{tid}/documents/parse-preview",
+        data={"doc_type": "quote", "is_revision": "false"},
+        files={"file": ("legacy_fl_filter.pdf", abbr_filter_pdf, "application/pdf")},
+    )
+    assert prev.status_code == 400
+    assert prev.json()["detail"] == "Invalid or corrupt PDF content"
