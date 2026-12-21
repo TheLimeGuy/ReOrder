@@ -199,6 +199,73 @@ describe("Confirmation modals", () => {
     expect(onConfirm).toHaveBeenCalledWith({ confirmedBy: "Liam", isSpecialOrder: true });
   });
 
+  it("DoubleOrderConfirmModal resets confirmation fields when reopened without wiping early input", async () => {
+    const user = userEvent.setup();
+    const conflict = [
+      {
+        item: {
+          itemNo: "ITEM-1",
+          sku: "ITEM-1",
+          isAlternative: false,
+          description: "Test SSD",
+          supplierRaw: "Syntech",
+          cat: "SSD",
+          unitPrice: 500,
+          inStock: 0,
+          averageSales: 3,
+          monthlySales: [3, 3],
+          outlierIndices: [],
+          margin: 20,
+          lastPurchased: "2026-01-01",
+          lastSold: "2026-02-01",
+          orderedQty: 2,
+          calculatedRecommendedQty: 3,
+        },
+        pending: {
+          inCartQty: 1,
+          onOrderQty: 0,
+          onOrderTickets: [],
+          isPending: true,
+        },
+      },
+    ];
+
+    const { rerender } = render(
+      <DoubleOrderConfirmModal
+        open={true}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+        conflicts={conflict}
+      />
+    );
+
+    const confirmInput = screen.getByPlaceholderText("CONFIRM");
+    await user.type(confirmInput, "CONFIRM");
+    await user.click(screen.getByLabelText(/Special order/i));
+    expect(confirmInput).toHaveValue("CONFIRM");
+    expect(screen.getByLabelText(/Special order/i)).toBeChecked();
+
+    rerender(
+      <DoubleOrderConfirmModal
+        open={false}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+        conflicts={conflict}
+      />
+    );
+    rerender(
+      <DoubleOrderConfirmModal
+        open={true}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+        conflicts={conflict}
+      />
+    );
+
+    expect(screen.getByPlaceholderText("CONFIRM")).toHaveValue("");
+    expect(screen.getByLabelText(/Special order/i)).not.toBeChecked();
+  });
+
   it("ClearCartModal, ConfirmDatasetResetModal, ResetQuantitiesModal, DeleteTicketModal, CancelTicketModal enforce guards", async () => {
     const user = userEvent.setup();
     const onClearCart = vi.fn();
