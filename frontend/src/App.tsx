@@ -1733,7 +1733,7 @@ function AuthenticatedWorkspace({
           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
           aria-label="Go to top"
           title="Go to top"
-          className="fixed bottom-5 right-5 z-30 h-10 w-10 shadow-lg [&>span]:p-0"
+          className="fixed bottom-5 right-5 z-30 h-10 w-10 shadow-lg p-0"
         >
           <svg
             aria-hidden="true"

@@ -196,7 +196,7 @@ export function SupplierAutocompleteInput({
           size="xs"
           color="light"
           onClick={() => onChange?.(itemNo, null)}
-          className="border-0 bg-transparent text-blue-700 hover:bg-blue-100 dark:bg-transparent dark:text-blue-300 dark:hover:bg-blue-950/70 [&>span]:px-1.5 [&>span]:py-0.5 [&>span]:font-semibold"
+          className="border-0 bg-transparent text-blue-700 hover:bg-blue-100 dark:bg-transparent dark:text-blue-300 dark:hover:bg-blue-950/70 px-1.5 py-0.5 font-semibold"
           title={`Reset supplier to "${originalSupplier}"`}
           aria-label={`Reset supplier for ${itemNo}`}
         >

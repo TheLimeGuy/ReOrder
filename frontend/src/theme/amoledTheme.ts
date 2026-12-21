@@ -168,6 +168,15 @@ export const amoledTheme = createTheme<CustomFlowbiteTheme>({
     base: "w-full overflow-hidden rounded-full bg-gray-200 dark:bg-neutral-800",
   },
   button: {
+    // flowbite-react 0.12 moved padding to the root with fixed heights (h-8..h-[52px]);
+    // use h-auto and restore the compact content-sized padding from the 0.10 inner span.
+    size: {
+      xs: "h-auto px-2 py-1 text-xs",
+      sm: "h-auto px-3 py-1.5 text-sm",
+      md: "h-auto px-4 py-2 text-sm",
+      lg: "h-auto px-5 py-2.5 text-base",
+      xl: "h-auto px-6 py-3 text-base",
+    },
     color: {
       light:
         "border border-gray-300 bg-white text-gray-900 focus:ring-4 focus:ring-cyan-300 enabled:hover:bg-gray-100 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100 dark:focus:ring-neutral-700 dark:enabled:hover:border-neutral-700 dark:enabled:hover:bg-neutral-800",

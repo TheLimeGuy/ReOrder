@@ -78,7 +78,7 @@ function CartActionButton({
       disabled={disabled}
       onClick={onClick}
       title={title}
-      className="h-7 w-[96px] shrink-0 whitespace-nowrap [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:gap-1 [&>span]:px-1.5 [&>span]:py-0 [&>span]:text-[11px]"
+      className="h-7 w-[96px] shrink-0 whitespace-nowrap gap-1 px-1.5 py-0 text-[11px]"
     >
       <svg
         aria-hidden="true"
@@ -259,7 +259,7 @@ export function StockTable({
                       pill
                       color="light"
                       onClick={() => onToggleSupplierExpand(expandKey)}
-                      className={`shrink-0 border-0 [&>span]:gap-1 [&>span]:px-2 [&>span]:py-0.5 [&>span]:text-[11px] [&>span]:font-semibold ${tag.className}`}
+                      className={`shrink-0 border-0 gap-1 px-2 py-0.5 text-[11px] font-semibold ${tag.className}`}
                       title={tag.title}
                     >
                       <span>{isTagExpanded ? "▾" : "▸"}</span>
@@ -910,7 +910,7 @@ export function StockTable({
                           size="xs"
                           color="light"
                           onClick={() => onSort(col.key as SortKey)}
-                          className="border-0 bg-transparent hover:bg-gray-100 dark:bg-transparent dark:hover:bg-neutral-900 [&>span]:gap-0.5 [&>span]:px-0.5 [&>span]:py-0.5 [&>span]:text-[11px] [&>span]:font-bold [&>span]:uppercase [&>span]:leading-tight"
+                          className="border-0 bg-transparent hover:bg-gray-100 dark:bg-transparent dark:hover:bg-neutral-900 gap-0.5 px-0.5 py-0.5 text-[11px] font-bold uppercase leading-tight"
                         >
                           <span className={col.align === "right" ? "text-right" : "text-left"}>
                             {col.label}
@@ -934,7 +934,7 @@ export function StockTable({
                           color="blue"
                           outline
                           onClick={onToggleExpandAll}
-                          className="ml-1.5 [&>span]:px-2 [&>span]:py-0.5 [&>span]:text-[10px] [&>span]:font-semibold [&>span]:normal-case"
+                          className="ml-1.5 px-2 py-0.5 text-[10px] font-semibold normal-case"
                           title={
                             allGroupsExpanded
                               ? "Collapse all expanded catalog variant groups and supplier lists"
@@ -1057,7 +1057,7 @@ export function StockTable({
                         color="blue"
                         outline
                         onClick={() => onToggleGroupExpand(entry.groupId)}
-                        className="shrink-0 [&>span]:gap-1 [&>span]:px-2 [&>span]:py-0.5 [&>span]:text-[11px] [&>span]:font-semibold"
+                        className="shrink-0 gap-1 px-2 py-0.5 text-[11px] font-semibold"
                         title={`Your catalog items grouped together (e.g. colors/finishes). Click to see all ${entry.members.length} variants.`}
                       >
                         <span>▸</span>
@@ -1083,7 +1083,7 @@ export function StockTable({
                             color="blue"
                             outline
                             onClick={() => onToggleGroupExpand(entry.groupId)}
-                            className="shrink-0 [&>span]:gap-1 [&>span]:px-2 [&>span]:py-0.5 [&>span]:text-[11px] [&>span]:font-semibold"
+                            className="shrink-0 gap-1 px-2 py-0.5 text-[11px] font-semibold"
                             title="Click to hide the catalog variants in this group"
                           >
                             <span>▾</span>

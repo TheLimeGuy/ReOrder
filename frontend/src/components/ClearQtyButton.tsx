@@ -30,7 +30,7 @@ export function ClearQtyButton({
       disabled={qty <= 0}
       aria-label={ariaLabel}
       title="Clear recommended quantity to 0"
-      className={`${sizeClass} shrink-0 [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:font-semibold [&>span]:leading-none text-gray-500 hover:border-red-300 hover:bg-red-50 hover:text-red-600 disabled:opacity-30 dark:text-neutral-400 dark:hover:border-red-800 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${className}`}
+      className={`${sizeClass} shrink-0 p-0 font-semibold leading-none text-gray-500 hover:border-red-300 hover:bg-red-50 hover:text-red-600 disabled:opacity-30 dark:text-neutral-400 dark:hover:border-red-800 dark:hover:bg-red-950/50 dark:hover:text-red-400 ${className}`}
     >
       ×
     </Button>

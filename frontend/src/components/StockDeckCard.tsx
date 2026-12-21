@@ -826,7 +826,7 @@ export function StockDeckCard({
             onClick={goPrev}
             aria-label="Previous card in group"
             title="Previous (←)"
-            className="absolute -left-[27px] top-28 z-10 hidden h-6 w-6 shadow-md sm:flex [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:text-sm [&>span]:font-bold"
+            className="absolute -left-[27px] top-28 z-10 hidden h-6 w-6 shadow-md sm:flex p-0 text-sm font-bold"
           >
             ‹
           </Button>
@@ -838,7 +838,7 @@ export function StockDeckCard({
             onClick={goNext}
             aria-label="Next card in group"
             title="Next (→)"
-            className="absolute -right-[27px] top-28 z-10 hidden h-6 w-6 shadow-md sm:flex [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:text-sm [&>span]:font-bold"
+            className="absolute -right-[27px] top-28 z-10 hidden h-6 w-6 shadow-md sm:flex p-0 text-sm font-bold"
           >
             ›
           </Button>
@@ -923,7 +923,7 @@ export function StockDeckCard({
             color="light"
             onClick={goPrev}
             aria-label="Previous slide"
-            className="h-6 w-6 border-0 bg-transparent dark:bg-transparent [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:text-sm [&>span]:font-bold"
+            className="h-6 w-6 border-0 bg-transparent dark:bg-transparent p-0 text-sm font-bold"
           >
             ‹
           </Button>
@@ -971,7 +971,7 @@ export function StockDeckCard({
             color="light"
             onClick={goNext}
             aria-label="Next slide"
-            className="h-6 w-6 border-0 bg-transparent dark:bg-transparent [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:text-sm [&>span]:font-bold"
+            className="h-6 w-6 border-0 bg-transparent dark:bg-transparent p-0 text-sm font-bold"
           >
             ›
           </Button>

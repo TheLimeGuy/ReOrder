@@ -891,7 +891,7 @@ export function UploadTicketDocModal({
                       aria-label={`Remove ${entry.file.name}`}
                       onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
                       disabled={busy}
-                      className="border-0 bg-transparent text-gray-500 hover:text-red-600 dark:bg-transparent dark:hover:text-red-400 [&>span]:px-1.5 [&>span]:py-0.5 [&>span]:font-semibold"
+                      className="border-0 bg-transparent text-gray-500 hover:text-red-600 dark:bg-transparent dark:hover:text-red-400 px-1.5 py-0.5 font-semibold"
                       title="Remove file"
                     >
                       ×

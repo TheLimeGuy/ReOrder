@@ -52,7 +52,7 @@ export function QtyStepper({
           onClick={() => onChange(clampInt(value - 1))}
           disabled={disabled || value <= min}
           aria-label={`Decrease ${ariaLabel}`}
-          className={`${btnHeight} rounded-r-none border-r-0 [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:text-sm [&>span]:font-bold`}
+          className={`${btnHeight} rounded-r-none border-r-0 p-0 text-sm font-bold`}
         >
           −
         </Button>
@@ -105,7 +105,7 @@ export function QtyStepper({
           onClick={() => onChange(clampInt(value + 1))}
           disabled={disabled || (max !== undefined && value >= max)}
           aria-label={`Increase ${ariaLabel}`}
-          className={`${btnHeight} rounded-l-none border-l-0 [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0 [&>span]:text-sm [&>span]:font-bold`}
+          className={`${btnHeight} rounded-l-none border-l-0 p-0 text-sm font-bold`}
         >
           +
         </Button>

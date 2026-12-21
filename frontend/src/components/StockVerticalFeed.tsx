@@ -253,7 +253,7 @@ export function StockVerticalFeed({
           onClick={() => jumpToIndex(0)}
           aria-label="Go to top"
           title="Go to top"
-          className="absolute bottom-12 right-3 z-20 h-10 w-10 shadow-lg [&>span]:p-0"
+          className="absolute bottom-12 right-3 z-20 h-10 w-10 shadow-lg p-0"
         >
           <svg
             aria-hidden="true"
@@ -285,7 +285,7 @@ export function StockVerticalFeed({
             disabled={safeActiveIdx <= 0}
             onClick={() => jumpToIndex(safeActiveIdx - 1)}
             aria-label="Previous item"
-            className="h-7 w-8 [&>span]:p-0 [&>span]:font-bold"
+            className="h-7 w-8 p-0 font-bold"
           >
             ↑
           </Button>
@@ -296,7 +296,7 @@ export function StockVerticalFeed({
             disabled={safeActiveIdx >= entries.length - 1}
             onClick={() => jumpToIndex(safeActiveIdx + 1)}
             aria-label="Next item"
-            className="h-7 w-8 [&>span]:p-0 [&>span]:font-bold"
+            className="h-7 w-8 p-0 font-bold"
           >
             ↓
           </Button>

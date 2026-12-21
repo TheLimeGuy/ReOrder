@@ -197,7 +197,7 @@ export function PricingPage({ isDark, onToggleTheme }: PricingPageProps) {
               onClick={onToggleTheme}
               aria-label={isDark ? "Switch to light mode" : "Switch to AMOLED dark mode"}
               title={isDark ? "Switch to light mode" : "Switch to AMOLED dark mode"}
-              className="h-8 w-8 [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0"
+              className="h-8 w-8 p-0"
             >
               {isDark ? (
                 <svg
@@ -277,7 +277,7 @@ export function PricingPage({ isDark, onToggleTheme }: PricingPageProps) {
                       setDebouncedSearch("");
                       setPage(1);
                     }}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 border-0 bg-transparent dark:bg-transparent [&>span]:px-1.5 [&>span]:py-0.5"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 border-0 bg-transparent dark:bg-transparent px-1.5 py-0.5"
                   >
                     ×
                   </Button>
