@@ -4,6 +4,9 @@ import {
   Button,
   Label,
   Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
   Select,
   Spinner,
   TextInput,
@@ -242,8 +245,8 @@ export function StockImportDefaultsModal({
 
   return (
     <Modal show={open} onClose={() => !saving && onClose()} size="2xl">
-      <Modal.Header>Fincon Stock Import Defaults</Modal.Header>
-      <Modal.Body className="max-h-[75vh] space-y-5 overflow-y-auto">
+      <ModalHeader>Fincon Stock Import Defaults</ModalHeader>
+      <ModalBody className="max-h-[75vh] space-y-5 overflow-y-auto">
         {error && (
           <Alert color="failure" onDismiss={() => setError(null)}>
             {error}
@@ -282,7 +285,7 @@ export function StockImportDefaultsModal({
               </h3>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <div>
-                  <Label htmlFor="si-unit" value="UNIT (max 2)" />
+                  <Label htmlFor="si-unit">UNIT (max 2)</Label>
                   <TextInput
                     id="si-unit"
                     sizing="sm"
@@ -298,7 +301,7 @@ export function StockImportDefaultsModal({
                   />
                 </div>
                 <div>
-                  <Label htmlFor="si-group" value="GROUP (max 6)" />
+                  <Label htmlFor="si-group">GROUP (max 6)</Label>
                   <TextInput
                     id="si-group"
                     sizing="sm"
@@ -313,7 +316,7 @@ export function StockImportDefaultsModal({
                   />
                 </div>
                 <div>
-                  <Label htmlFor="si-cat" value="Default CATEGORY (max 3)" />
+                  <Label htmlFor="si-cat">Default CATEGORY (max 3)</Label>
                   <TextInput
                     id="si-cat"
                     sizing="sm"
@@ -335,7 +338,7 @@ export function StockImportDefaultsModal({
                   </datalist>
                 </div>
                 <div>
-                  <Label htmlFor="si-salacc" value="SALACC (max 6)" />
+                  <Label htmlFor="si-salacc">SALACC (max 6)</Label>
                   <TextInput
                     id="si-salacc"
                     sizing="sm"
@@ -350,7 +353,7 @@ export function StockImportDefaultsModal({
                   />
                 </div>
                 <div>
-                  <Label htmlFor="si-cstacc" value="CSTACC (max 6)" />
+                  <Label htmlFor="si-cstacc">CSTACC (max 6)</Label>
                   <TextInput
                     id="si-cstacc"
                     sizing="sm"
@@ -365,7 +368,7 @@ export function StockImportDefaultsModal({
                   />
                 </div>
                 <div>
-                  <Label htmlFor="si-binloc" value="BINLOC (max 25)" />
+                  <Label htmlFor="si-binloc">BINLOC (max 25)</Label>
                   <TextInput
                     id="si-binloc"
                     sizing="sm"
@@ -380,7 +383,7 @@ export function StockImportDefaultsModal({
                   />
                 </div>
                 <div>
-                  <Label htmlFor="si-warant" value="WARANT (months)" />
+                  <Label htmlFor="si-warant">WARANT (months)</Label>
                   <TextInput
                     id="si-warant"
                     sizing="sm"
@@ -413,7 +416,7 @@ export function StockImportDefaultsModal({
                   />
                 </div>
                 <div>
-                  <Label htmlFor="si-minmargin" value="MINMARGIN (%)" />
+                  <Label htmlFor="si-minmargin">MINMARGIN (%)</Label>
                   <TextInput
                     id="si-minmargin"
                     sizing="sm"
@@ -444,7 +447,7 @@ export function StockImportDefaultsModal({
                   />
                 </div>
                 <div>
-                  <Label htmlFor="si-markup" value="Retail Markup % (RETAILA-F)" />
+                  <Label htmlFor="si-markup">Retail Markup % (RETAILA-F)</Label>
                   <TextInput
                     id="si-markup"
                     sizing="sm"
@@ -546,7 +549,7 @@ export function StockImportDefaultsModal({
               {showAdvanced && (
                 <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div>
-                    <Label htmlFor="si-taxcode" value="TAXCODE (0-24)" />
+                    <Label htmlFor="si-taxcode">TAXCODE (0-24)</Label>
                     <TextInput
                       id="si-taxcode"
                       sizing="sm"
@@ -586,7 +589,7 @@ export function StockImportDefaultsModal({
                     />
                   </div>
                   <div>
-                    <Label htmlFor="si-pstruc" value="PSTRUC (0-50)" />
+                    <Label htmlFor="si-pstruc">PSTRUC (0-50)</Label>
                     <TextInput
                       id="si-pstruc"
                       sizing="sm"
@@ -626,7 +629,7 @@ export function StockImportDefaultsModal({
                     />
                   </div>
                   <div>
-                    <Label htmlFor="si-serialno" value="SERIALNO" />
+                    <Label htmlFor="si-serialno">SERIALNO</Label>
                     <Select
                       id="si-serialno"
                       sizing="sm"
@@ -643,7 +646,7 @@ export function StockImportDefaultsModal({
                     </Select>
                   </div>
                   <div>
-                    <Label htmlFor="si-itemtype" value="ITEMTYPE (0-5)" />
+                    <Label htmlFor="si-itemtype">ITEMTYPE (0-5)</Label>
                     <Select
                       id="si-itemtype"
                       sizing="sm"
@@ -663,7 +666,7 @@ export function StockImportDefaultsModal({
                     </Select>
                   </div>
                   <div>
-                    <Label htmlFor="si-negative" value="NEGATIVE" />
+                    <Label htmlFor="si-negative">NEGATIVE</Label>
                     <Select
                       id="si-negative"
                       sizing="sm"
@@ -680,7 +683,7 @@ export function StockImportDefaultsModal({
                     </Select>
                   </div>
                   <div>
-                    <Label htmlFor="si-pricelist" value="PRICELIST" />
+                    <Label htmlFor="si-pricelist">PRICELIST</Label>
                     <Select
                       id="si-pricelist"
                       sizing="sm"
@@ -697,7 +700,7 @@ export function StockImportDefaultsModal({
                     </Select>
                   </div>
                   <div>
-                    <Label htmlFor="si-seclevel" value="SECLEVEL (0-9)" />
+                    <Label htmlFor="si-seclevel">SECLEVEL (0-9)</Label>
                     <Select
                       id="si-seclevel"
                       sizing="sm"
@@ -712,7 +715,7 @@ export function StockImportDefaultsModal({
                     </Select>
                   </div>
                   <div>
-                    <Label htmlFor="si-weblist" value="WEBLIST" />
+                    <Label htmlFor="si-weblist">WEBLIST</Label>
                     <Select
                       id="si-weblist"
                       sizing="sm"
@@ -729,7 +732,7 @@ export function StockImportDefaultsModal({
                     </Select>
                   </div>
                   <div>
-                    <Label htmlFor="si-multiples" value="MULTIPLES" />
+                    <Label htmlFor="si-multiples">MULTIPLES</Label>
                     <Select
                       id="si-multiples"
                       sizing="sm"
@@ -746,7 +749,7 @@ export function StockImportDefaultsModal({
                     </Select>
                   </div>
                   <div>
-                    <Label htmlFor="si-pomultiple" value="POMULTIPLE" />
+                    <Label htmlFor="si-pomultiple">POMULTIPLE</Label>
                     <Select
                       id="si-pomultiple"
                       sizing="sm"
@@ -763,7 +766,7 @@ export function StockImportDefaultsModal({
                     </Select>
                   </div>
                   <div>
-                    <Label htmlFor="si-levytype" value="LEVYTYPE" />
+                    <Label htmlFor="si-levytype">LEVYTYPE</Label>
                     <Select
                       id="si-levytype"
                       sizing="sm"
@@ -784,15 +787,15 @@ export function StockImportDefaultsModal({
             </div>
           </>
         )}
-      </Modal.Body>
-      <Modal.Footer>
+      </ModalBody>
+      <ModalFooter>
         <Button color="blue" onClick={() => void handleSave()} disabled={saving || loading}>
           {saving ? "Saving..." : "Save Defaults"}
         </Button>
         <Button color="light" onClick={onClose} disabled={saving}>
           Close
         </Button>
-      </Modal.Footer>
+      </ModalFooter>
     </Modal>
   );
 }

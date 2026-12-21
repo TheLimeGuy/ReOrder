@@ -1,4 +1,4 @@
-import { Badge, Button, Navbar, TextInput } from "flowbite-react";
+import { Badge, Button, ButtonGroup, Navbar, TextInput } from "flowbite-react";
 import { NavLink, useLocation } from "react-router-dom";
 import { SseConnectionStatus } from "../hooks/useDeviceSession";
 import { ViewMode } from "../types/stock";
@@ -97,7 +97,7 @@ export function AppHeader({
               : "Open menu and options"
           }
           title="Filters, sort, uploads & settings"
-          className="relative order-1 h-9 w-9 shrink-0 [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0"
+          className="relative order-1 h-9 w-9 shrink-0 p-0"
         >
           <svg
             aria-hidden="true"
@@ -155,7 +155,7 @@ export function AppHeader({
                 onClick={() => onSearchChange("")}
                 aria-label="Clear search"
                 title="Clear search"
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 border-0 bg-transparent dark:bg-transparent [&>span]:px-1.5 [&>span]:py-0.5 [&>span]:font-semibold"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 border-0 bg-transparent dark:bg-transparent px-1.5 py-0.5 font-semibold"
               >
                 ×
               </Button>
@@ -259,7 +259,7 @@ export function AppHeader({
           </nav>
 
           {(isReorderPage || isOrderDetailPage) && (
-            <Button.Group role="group" aria-label="View mode">
+            <ButtonGroup role="group" aria-label="View mode">
               <Button
                 type="button"
                 size="xs"
@@ -268,7 +268,7 @@ export function AppHeader({
                 aria-pressed={viewMode === "table"}
                 aria-label="Table view"
                 title="Switch to Table View"
-                className="[&>span]:gap-1 [&>span]:px-2 [&>span]:py-1"
+                className="gap-1 px-2 py-1"
               >
                 <svg
                   aria-hidden="true"
@@ -294,7 +294,7 @@ export function AppHeader({
                 aria-pressed={viewMode === "cards"}
                 aria-label="Cards view"
                 title="Switch to Card View"
-                className="[&>span]:gap-1 [&>span]:px-2 [&>span]:py-1"
+                className="gap-1 px-2 py-1"
               >
                 <svg
                   aria-hidden="true"
@@ -312,7 +312,7 @@ export function AppHeader({
                 </svg>
                 <span className="hidden md:inline">Cards</span>
               </Button>
-            </Button.Group>
+            </ButtonGroup>
           )}
 
           <div className="hidden md:flex md:items-center md:gap-1.5">
@@ -324,7 +324,7 @@ export function AppHeader({
                 onClick={onOpenFeedback}
                 aria-label="Send feedback"
                 title="Report a bug or request a feature"
-                className="h-8 w-8 [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0"
+                className="h-8 w-8 p-0"
               >
                 <svg
                   aria-hidden="true"
@@ -349,7 +349,7 @@ export function AppHeader({
               onClick={onToggleTheme}
               aria-label={isDark ? "Switch to light mode" : "Switch to AMOLED dark mode"}
               title={isDark ? "Switch to bright light colors" : "Switch to pure black dark colors"}
-              className="h-8 w-8 [&>span]:flex [&>span]:h-full [&>span]:w-full [&>span]:items-center [&>span]:justify-center [&>span]:p-0"
+              className="h-8 w-8 p-0"
             >
               {isDark ? (
                 <svg
@@ -414,7 +414,7 @@ export function AppHeader({
               color="blue"
               outline
               onClick={onClearSuppliers}
-              className="[&>span]:gap-1 [&>span]:px-2.5 [&>span]:py-0.5"
+              className="gap-1 px-2.5 py-0.5"
             >
               <span>Suppliers ({selectedSuppliers.length})</span>
               <span>×</span>
@@ -428,7 +428,7 @@ export function AppHeader({
               color="blue"
               outline
               onClick={onClearCategories}
-              className="[&>span]:gap-1 [&>span]:px-2.5 [&>span]:py-0.5"
+              className="gap-1 px-2.5 py-0.5"
             >
               <span>Categories ({selectedCategories.length})</span>
               <span>×</span>
@@ -442,7 +442,7 @@ export function AppHeader({
               color="blue"
               outline
               onClick={onClearInStockAtSupplierOnly}
-              className="[&>span]:gap-1 [&>span]:px-2.5 [&>span]:py-0.5"
+              className="gap-1 px-2.5 py-0.5"
             >
               <span>In stock at supplier</span>
               <span>×</span>
@@ -454,7 +454,7 @@ export function AppHeader({
             pill
             color="light"
             onClick={onClearAllFilters}
-            className="[&>span]:px-2.5 [&>span]:py-0.5"
+            className="px-2.5 py-0.5"
           >
             <span>Clear all</span>
           </Button>

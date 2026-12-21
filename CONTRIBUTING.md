@@ -72,7 +72,7 @@ Multi-issue releases use an automated **Prerequisite Merge Gate** enforced in [.
 ### Frontend Standard: Official Flowbite React + `amoledTheme.ts`
 
 - Closely follow official **Flowbite React** documentation using `flowbite-react` components (`Table`, `Select`, `Textarea`, `TextInput`, `Checkbox`, `Radio`, `FileInput`, `Button`, `Modal`, `Drawer`, `Badge`, `Alert`, etc.).
-- Centralize all light/dark/AMOLED theme overrides in [frontend/src/theme/amoledTheme.ts](frontend/src/theme/amoledTheme.ts) using `CustomFlowbiteTheme` rather than scattering ad-hoc color overrides across components.
+- Centralize all light/dark/AMOLED theme overrides in [frontend/src/theme/amoledTheme.ts](frontend/src/theme/amoledTheme.ts) using `createTheme` and `CustomFlowbiteTheme` from `flowbite-react/types` rather than scattering ad-hoc color overrides across components.
 - **Zero competing UI kits:** `@mui/*`, `@chakra-ui/*`, `antd`, `@headlessui/*`, and `@radix-ui/*` are banned.
 - **CI enforcement:** [frontend/eslint.config.js](frontend/eslint.config.js) enforces `no-restricted-imports` and `no-restricted-syntax` rules flagging raw `<table>`, `<select>`, `<textarea>`, `<input>`, and `<button>` elements (rare semantic/ARIA exceptions require a justified inline disable comment). `jsx-a11y` and `react-hooks` rules also run with `--max-warnings 0`.
 

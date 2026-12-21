@@ -5,11 +5,21 @@ import {
   Button,
   Checkbox,
   FileInput,
+  HelperText,
   Label,
   Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
   Select,
   Spinner,
+  TabItem,
   Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeadCell,
+  TableRow,
   Tabs,
   TextInput,
 } from "flowbite-react";
@@ -511,14 +521,14 @@ export function ImportSupplierProductsModal({
 
   return (
     <Modal show={open} onClose={onClose} size="4xl">
-      <Modal.Header>Import supplier products</Modal.Header>
-      <Modal.Body>
+      <ModalHeader>Import supplier products</ModalHeader>
+      <ModalBody>
         <Tabs
           aria-label="Supplier product sources"
           variant="underline"
           onActiveTabChange={handleTabChange}
         >
-          <Tabs.Item active title={`XML & CSV Feeds (${feeds.length})`}>
+          <TabItem active title={`XML & CSV Feeds (${feeds.length})`}>
             <div className="space-y-5 pt-2">
               {error && (
                 <Alert color="failure" onDismiss={() => setError(null)}>
@@ -548,17 +558,19 @@ export function ImportSupplierProductsModal({
                 ) : (
                   <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-neutral-800">
                     <Table hoverable>
-                      <Table.Head>
-                        <Table.HeadCell>Supplier</Table.HeadCell>
-                        <Table.HeadCell>Source</Table.HeadCell>
-                        <Table.HeadCell>Format</Table.HeadCell>
-                        <Table.HeadCell>Items</Table.HeadCell>
-                        <Table.HeadCell>Details</Table.HeadCell>
-                        <Table.HeadCell>
-                          <span className="sr-only">Actions</span>
-                        </Table.HeadCell>
-                      </Table.Head>
-                      <Table.Body className="divide-y divide-gray-200 dark:divide-neutral-800">
+                      <TableHead>
+                        <TableRow>
+                          <TableHeadCell>Supplier</TableHeadCell>
+                          <TableHeadCell>Source</TableHeadCell>
+                          <TableHeadCell>Format</TableHeadCell>
+                          <TableHeadCell>Items</TableHeadCell>
+                          <TableHeadCell>Details</TableHeadCell>
+                          <TableHeadCell>
+                            <span className="sr-only">Actions</span>
+                          </TableHeadCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody className="divide-y divide-gray-200 dark:divide-neutral-800">
                         {feeds.map((feed) => {
                           const detectedSummary = formatDetectedColumns(feed.detectedColumns);
                           const feedFormat = (feed.format ?? "xml").toUpperCase();
@@ -567,19 +579,19 @@ export function ImportSupplierProductsModal({
                             ? statusBadgeMeta(true, feed.status ?? "ok")
                             : null;
                           return (
-                            <Table.Row
+                            <TableRow
                               key={feed.feedId}
                               className="bg-white dark:border-neutral-800 dark:bg-black"
                             >
-                              <Table.Cell className="whitespace-nowrap">
+                              <TableCell className="whitespace-nowrap">
                                 <div className="font-semibold text-gray-900 dark:text-neutral-100">
                                   {feed.supplierName}
                                 </div>
                                 <div className="font-mono text-xs text-gray-500 dark:text-neutral-400">
                                   {feed.name}
                                 </div>
-                              </Table.Cell>
-                              <Table.Cell>
+                              </TableCell>
+                              <TableCell>
                                 <Badge
                                   color={
                                     isApi ? "indigo" : feed.source === "local" ? "info" : "purple"
@@ -588,8 +600,8 @@ export function ImportSupplierProductsModal({
                                 >
                                   {feed.source}
                                 </Badge>
-                              </Table.Cell>
-                              <Table.Cell>
+                              </TableCell>
+                              <TableCell>
                                 <Badge
                                   color={
                                     feedFormat === "CSV"
@@ -602,11 +614,11 @@ export function ImportSupplierProductsModal({
                                 >
                                   {feedFormat}
                                 </Badge>
-                              </Table.Cell>
-                              <Table.Cell className="whitespace-nowrap">
+                              </TableCell>
+                              <TableCell className="whitespace-nowrap">
                                 {feed.itemCount.toLocaleString()}
-                              </Table.Cell>
-                              <Table.Cell>
+                              </TableCell>
+                              <TableCell>
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   {apiStatus && (
                                     <Badge color={apiStatus.color} size="xs">
@@ -639,8 +651,8 @@ export function ImportSupplierProductsModal({
                                     {feed.lastError}
                                   </div>
                                 )}
-                              </Table.Cell>
-                              <Table.Cell>
+                              </TableCell>
+                              <TableCell>
                                 {feed.source !== "local" && !isApi && (
                                   <Button
                                     size="xs"
@@ -651,11 +663,11 @@ export function ImportSupplierProductsModal({
                                     Remove
                                   </Button>
                                 )}
-                              </Table.Cell>
-                            </Table.Row>
+                              </TableCell>
+                            </TableRow>
                           );
                         })}
-                      </Table.Body>
+                      </TableBody>
                     </Table>
                   </div>
                 )}
@@ -663,11 +675,9 @@ export function ImportSupplierProductsModal({
 
               <div className="grid grid-cols-1 gap-4 border-t border-gray-200 pt-4 dark:border-neutral-800 md:grid-cols-2">
                 <div>
-                  <Label
-                    htmlFor="xml-supplier-override"
-                    value="Supplier name (optional override)"
-                    className="mb-1 block"
-                  />
+                  <Label htmlFor="xml-supplier-override" className="mb-1 block">
+                    Supplier name (optional override)
+                  </Label>
                   <TextInput
                     id="xml-supplier-override"
                     placeholder="Auto-detected if blank"
@@ -678,11 +688,9 @@ export function ImportSupplierProductsModal({
                 </div>
 
                 <div>
-                  <Label
-                    htmlFor="xml-file-upload"
-                    value="Upload supplier .xml or .csv file(s)"
-                    className="mb-1 block"
-                  />
+                  <Label htmlFor="xml-file-upload" className="mb-1 block">
+                    Upload supplier .xml or .csv file(s)
+                  </Label>
                   <FileInput
                     id="xml-file-upload"
                     accept=".xml,.csv,text/csv,application/xml,text/xml"
@@ -700,7 +708,7 @@ export function ImportSupplierProductsModal({
                 onSubmit={handleUrlImport}
                 className="space-y-2 border-t border-gray-200 pt-4 dark:border-neutral-800"
               >
-                <Label htmlFor="xml-url-input" value="Import from Feed URL (XML or CSV)" />
+                <Label htmlFor="xml-url-input">Import from Feed URL (XML or CSV)</Label>
                 <div className="flex gap-2">
                   <TextInput
                     id="xml-url-input"
@@ -717,9 +725,9 @@ export function ImportSupplierProductsModal({
                 </div>
               </form>
             </div>
-          </Tabs.Item>
+          </TabItem>
 
-          <Tabs.Item title={connectorsTabTitle}>
+          <TabItem title={connectorsTabTitle}>
             <div className="space-y-5 pt-2">
               {connectorError && (
                 <Alert color="failure" onDismiss={() => setConnectorError(null)}>
@@ -772,24 +780,26 @@ export function ImportSupplierProductsModal({
                 ) : (
                   <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-neutral-800">
                     <Table hoverable>
-                      <Table.Head>
-                        <Table.HeadCell>Connector</Table.HeadCell>
-                        <Table.HeadCell>Status</Table.HeadCell>
-                        <Table.HeadCell>Auth</Table.HeadCell>
-                        <Table.HeadCell>Items</Table.HeadCell>
-                        <Table.HeadCell>Last Refresh</Table.HeadCell>
-                        <Table.HeadCell>Actions</Table.HeadCell>
-                      </Table.Head>
-                      <Table.Body className="divide-y divide-gray-200 dark:divide-neutral-800">
+                      <TableHead>
+                        <TableRow>
+                          <TableHeadCell>Connector</TableHeadCell>
+                          <TableHeadCell>Status</TableHeadCell>
+                          <TableHeadCell>Auth</TableHeadCell>
+                          <TableHeadCell>Items</TableHeadCell>
+                          <TableHeadCell>Last Refresh</TableHeadCell>
+                          <TableHeadCell>Actions</TableHeadCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody className="divide-y divide-gray-200 dark:divide-neutral-800">
                         {connectors.map((conn) => {
                           const meta = statusBadgeMeta(conn.enabled, conn.status);
                           const isRefreshing = refreshingConnectorId === conn.id;
                           return (
-                            <Table.Row
+                            <TableRow
                               key={conn.id}
                               className="bg-white dark:border-neutral-800 dark:bg-black"
                             >
-                              <Table.Cell>
+                              <TableCell>
                                 <div className="font-semibold text-gray-900 dark:text-neutral-100">
                                   {conn.name}
                                 </div>
@@ -799,8 +809,8 @@ export function ImportSupplierProductsModal({
                                 <div className="max-w-xs truncate font-mono text-[11px] text-gray-500 dark:text-neutral-400">
                                   {formatEndpointDisplay(conn.endpointUrl)}
                                 </div>
-                              </Table.Cell>
-                              <Table.Cell>
+                              </TableCell>
+                              <TableCell>
                                 <div className="flex flex-col items-start gap-1">
                                   <Badge color={meta.color} size="xs">
                                     {meta.label}
@@ -811,8 +821,8 @@ export function ImportSupplierProductsModal({
                                     </span>
                                   )}
                                 </div>
-                              </Table.Cell>
-                              <Table.Cell>
+                              </TableCell>
+                              <TableCell>
                                 <div className="flex flex-col items-start gap-1">
                                   {conn.authMode === "none" ? (
                                     <Badge color="gray" size="xs">
@@ -833,19 +843,19 @@ export function ImportSupplierProductsModal({
                                     </span>
                                   )}
                                 </div>
-                              </Table.Cell>
-                              <Table.Cell className="whitespace-nowrap">
+                              </TableCell>
+                              <TableCell className="whitespace-nowrap">
                                 {conn.itemCount.toLocaleString()}
-                              </Table.Cell>
-                              <Table.Cell className="whitespace-nowrap text-xs">
+                              </TableCell>
+                              <TableCell className="whitespace-nowrap text-xs">
                                 <div>{formatRefreshTime(conn.lastRefreshAt)}</div>
                                 <div className="mt-1">
                                   <Badge color="gray" size="xs">
                                     TTL {conn.cacheTtlSeconds}s
                                   </Badge>
                                 </div>
-                              </Table.Cell>
-                              <Table.Cell>
+                              </TableCell>
+                              <TableCell>
                                 <div className="flex flex-wrap gap-1.5">
                                   <Button
                                     size="xs"
@@ -893,11 +903,11 @@ export function ImportSupplierProductsModal({
                                     Delete
                                   </Button>
                                 </div>
-                              </Table.Cell>
-                            </Table.Row>
+                              </TableCell>
+                            </TableRow>
                           );
                         })}
-                      </Table.Body>
+                      </TableBody>
                     </Table>
                   </div>
                 )}
@@ -920,7 +930,9 @@ export function ImportSupplierProductsModal({
 
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   <div>
-                    <Label htmlFor="conn-name" value="Connector Name" className="mb-1 block" />
+                    <Label htmlFor="conn-name" className="mb-1 block">
+                      Connector Name
+                    </Label>
                     <TextInput
                       id="conn-name"
                       placeholder="e.g. Syntech Live API"
@@ -933,7 +945,9 @@ export function ImportSupplierProductsModal({
                     />
                   </div>
                   <div>
-                    <Label htmlFor="conn-supplier" value="Supplier Name" className="mb-1 block" />
+                    <Label htmlFor="conn-supplier" className="mb-1 block">
+                      Supplier Name
+                    </Label>
                     <TextInput
                       id="conn-supplier"
                       placeholder="e.g. Syntech"
@@ -946,7 +960,9 @@ export function ImportSupplierProductsModal({
                     />
                   </div>
                   <div className="md:col-span-2">
-                    <Label htmlFor="conn-url" value="Endpoint URL" className="mb-1 block" />
+                    <Label htmlFor="conn-url" className="mb-1 block">
+                      Endpoint URL
+                    </Label>
                     <TextInput
                       id="conn-url"
                       type="url"
@@ -960,11 +976,9 @@ export function ImportSupplierProductsModal({
                     />
                   </div>
                   <div>
-                    <Label
-                      htmlFor="conn-items-path"
-                      value="Items JSON Path (optional)"
-                      className="mb-1 block"
-                    />
+                    <Label htmlFor="conn-items-path" className="mb-1 block">
+                      Items JSON Path (optional)
+                    </Label>
                     <TextInput
                       id="conn-items-path"
                       placeholder="e.g. data.items (blank if top-level array)"
@@ -976,7 +990,9 @@ export function ImportSupplierProductsModal({
                     />
                   </div>
                   <div>
-                    <Label htmlFor="conn-ttl" value="Cache TTL (seconds)" className="mb-1 block" />
+                    <Label htmlFor="conn-ttl" className="mb-1 block">
+                      Cache TTL (seconds)
+                    </Label>
                     <TextInput
                       id="conn-ttl"
                       type="number"
@@ -993,7 +1009,9 @@ export function ImportSupplierProductsModal({
                     />
                   </div>
                   <div>
-                    <Label htmlFor="conn-auth-mode" value="Auth Mode" className="mb-1 block" />
+                    <Label htmlFor="conn-auth-mode" className="mb-1 block">
+                      Auth Mode
+                    </Label>
                     <Select
                       id="conn-auth-mode"
                       value={connectorForm.authMode}
@@ -1013,11 +1031,9 @@ export function ImportSupplierProductsModal({
                   </div>
                   {connectorForm.authMode !== "none" && (
                     <div>
-                      <Label
-                        htmlFor="conn-auth-env"
-                        value="Auth Environment Variable Name"
-                        className="mb-1 block"
-                      />
+                      <Label htmlFor="conn-auth-env" className="mb-1 block">
+                        Auth Environment Variable Name
+                      </Label>
                       <TextInput
                         id="conn-auth-env"
                         placeholder="SUPPLIER_API_SYNTECH_TOKEN"
@@ -1029,21 +1045,19 @@ export function ImportSupplierProductsModal({
                           }))
                         }
                         disabled={savingConnector}
-                        helperText={
-                          connectorForm.authMode === "basic"
-                            ? "Server env var value format: username:password"
-                            : "Referenced by name only; secret value stays on the server."
-                        }
                       />
+                      <HelperText>
+                        {connectorForm.authMode === "basic"
+                          ? "Server env var value format: username:password"
+                          : "Referenced by name only; secret value stays on the server."}
+                      </HelperText>
                     </div>
                   )}
                   {connectorForm.authMode === "api_key_header" && (
                     <div>
-                      <Label
-                        htmlFor="conn-auth-header"
-                        value="API Key Header Name"
-                        className="mb-1 block"
-                      />
+                      <Label htmlFor="conn-auth-header" className="mb-1 block">
+                        API Key Header Name
+                      </Label>
                       <TextInput
                         id="conn-auth-header"
                         placeholder="X-API-Key"
@@ -1070,7 +1084,7 @@ export function ImportSupplierProductsModal({
                       }
                       disabled={savingConnector}
                     />
-                    <Label htmlFor="conn-enabled" value="Connector enabled" />
+                    <Label htmlFor="conn-enabled">Connector enabled</Label>
                   </div>
                   <Button
                     type="button"
@@ -1086,11 +1100,9 @@ export function ImportSupplierProductsModal({
                   <div className="grid grid-cols-1 gap-3 border-t border-gray-200 pt-3 dark:border-neutral-800 md:grid-cols-3">
                     {MAPPING_FIELDS.map((field) => (
                       <div key={field.key}>
-                        <Label
-                          htmlFor={`conn-map-${field.key}`}
-                          value={field.label}
-                          className="mb-1 block text-xs"
-                        />
+                        <Label htmlFor={`conn-map-${field.key}`} className="mb-1 block text-xs">
+                          {field.label}
+                        </Label>
                         <TextInput
                           id={`conn-map-${field.key}`}
                           sizing="sm"
@@ -1128,14 +1140,14 @@ export function ImportSupplierProductsModal({
                 </div>
               </form>
             </div>
-          </Tabs.Item>
+          </TabItem>
         </Tabs>
-      </Modal.Body>
-      <Modal.Footer>
+      </ModalBody>
+      <ModalFooter>
         <Button color="light" onClick={onClose}>
           Close
         </Button>
-      </Modal.Footer>
+      </ModalFooter>
 
       <ConfirmDatasetResetModal
         open={pendingAction !== null}

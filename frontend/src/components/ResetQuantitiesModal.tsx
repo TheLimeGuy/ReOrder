@@ -1,5 +1,13 @@
 import { FormEvent, useRef, useState } from "react";
-import { Button, Label, Modal, TextInput } from "flowbite-react";
+import {
+  Button,
+  Label,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  TextInput,
+} from "flowbite-react";
 
 interface ResetQuantitiesModalProps {
   open: boolean;
@@ -43,9 +51,9 @@ export function ResetQuantitiesModal({
 
   return (
     <Modal show={open} onClose={onClose} size="md" initialFocus={inputRef}>
-      <Modal.Header>Reset Recommended Quantities</Modal.Header>
+      <ModalHeader>Reset Recommended Quantities</ModalHeader>
       <form onSubmit={handleSubmit}>
-        <Modal.Body className="space-y-4">
+        <ModalBody className="space-y-4">
           <div className="rounded-lg border border-red-200 bg-red-50/70 p-3 text-sm text-red-900 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
             <p className="font-semibold">
               This will revert all manually edited quantities back to system-calculated defaults.
@@ -95,15 +103,15 @@ export function ResetQuantitiesModal({
               </p>
             )}
           </div>
-        </Modal.Body>
-        <Modal.Footer className="justify-end">
+        </ModalBody>
+        <ModalFooter className="justify-end">
           <Button color="light" type="button" onClick={onClose}>
             Cancel
           </Button>
           <Button color="failure" type="submit" disabled={!isConfirmed}>
             Reset All Quantities
           </Button>
-        </Modal.Footer>
+        </ModalFooter>
       </form>
     </Modal>
   );

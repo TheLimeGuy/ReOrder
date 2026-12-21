@@ -1,5 +1,14 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Button, Checkbox, Label, Modal, TextInput } from "flowbite-react";
+import {
+  Button,
+  Checkbox,
+  Label,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  TextInput,
+} from "flowbite-react";
 import { useOptionalAuth } from "../hooks/useAuth";
 import { AddToCartItemInput, DoubleOrderConfirmPayload, ItemPendingStatus } from "../types/orders";
 
@@ -71,9 +80,9 @@ export function DoubleOrderConfirmModal({
 
   return (
     <Modal show={open} onClose={onClose} size="lg" initialFocus={-1}>
-      <Modal.Header>Double-Order Confirmation Required</Modal.Header>
+      <ModalHeader>Double-Order Confirmation Required</ModalHeader>
       <form onSubmit={handleSubmit}>
-        <Modal.Body className="space-y-4">
+        <ModalBody className="space-y-4">
           <div className="rounded-lg border border-amber-300 bg-amber-50/80 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
             <p className="font-semibold">One or more items are already In Cart or On Order.</p>
             <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">
@@ -204,15 +213,15 @@ export function DoubleOrderConfirmModal({
               </p>
             )}
           </div>
-        </Modal.Body>
-        <Modal.Footer className="justify-end">
+        </ModalBody>
+        <ModalFooter className="justify-end">
           <Button color="light" type="button" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
           <Button color="warning" type="submit" disabled={!canSubmit}>
             {busy ? "Adding..." : "Confirm Double Order"}
           </Button>
-        </Modal.Footer>
+        </ModalFooter>
       </form>
     </Modal>
   );

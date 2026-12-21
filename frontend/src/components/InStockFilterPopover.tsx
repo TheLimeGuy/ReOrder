@@ -115,7 +115,7 @@ export function InStockFilterPopover({
       aria-expanded={open}
       aria-haspopup="dialog"
       title={checked ? "Filter In Stock (In stock at supplier)" : "Filter In Stock"}
-      className="ml-1.5 border-0 bg-transparent dark:bg-transparent [&>span]:gap-1 [&>span]:px-1 [&>span]:py-0.5 [&>span]:text-[11px]"
+      className="ml-1.5 border-0 bg-transparent dark:bg-transparent gap-1 px-1 py-0.5 text-[11px]"
     >
       <svg
         aria-hidden="true"

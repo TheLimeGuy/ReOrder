@@ -1,11 +1,12 @@
-import type { CustomFlowbiteTheme } from "flowbite-react";
+import { createTheme } from "flowbite-react";
+import type { CustomFlowbiteTheme } from "flowbite-react/types";
 
 /**
  * Centralized Flowbite React theme overrides for Light mode and true AMOLED
  * black (#000000) / near-black elevated surfaces in dark mode, replacing
  * default slate/gray-800 backgrounds and scattered ad-hoc component overrides.
  */
-export const amoledTheme: CustomFlowbiteTheme = {
+export const amoledTheme = createTheme<CustomFlowbiteTheme>({
   card: {
     root: {
       base: "flex rounded-lg border border-gray-200 bg-white shadow-md dark:border-neutral-800 dark:bg-neutral-950",
@@ -81,27 +82,19 @@ export const amoledTheme: CustomFlowbiteTheme = {
     },
   },
   fileInput: {
-    field: {
-      input: {
-        colors: {
-          gray: "border-gray-300 bg-gray-50 text-gray-900 focus:border-cyan-500 focus:ring-cyan-500 dark:border-neutral-800 dark:bg-black dark:text-neutral-300 dark:placeholder-neutral-500 dark:focus:border-blue-500 dark:focus:ring-blue-500",
-        },
-      },
+    colors: {
+      gray: "border-gray-300 bg-gray-50 text-gray-900 focus:border-cyan-500 focus:ring-cyan-500 dark:border-neutral-800 dark:bg-black dark:text-neutral-300 dark:placeholder-neutral-500 dark:focus:border-blue-500 dark:focus:ring-blue-500",
     },
   },
   checkbox: {
-    root: {
-      base: "h-4 w-4 rounded border border-gray-300 bg-gray-100 focus:ring-2 dark:border-neutral-700 dark:bg-neutral-900",
-      color: {
-        default:
-          "text-blue-600 focus:ring-blue-500 dark:ring-offset-neutral-950 dark:focus:ring-blue-600",
-      },
+    base: "h-4 w-4 appearance-none rounded border border-gray-300 bg-gray-100 bg-[length:0.55em_0.55em] bg-center bg-no-repeat checked:border-transparent checked:bg-current checked:bg-check-icon focus:outline-none focus:ring-2 focus:ring-offset-2 dark:border-neutral-700 dark:bg-neutral-900",
+    color: {
+      default:
+        "text-blue-600 focus:ring-blue-500 dark:ring-offset-neutral-950 dark:focus:ring-blue-600",
     },
   },
   radio: {
-    root: {
-      base: "h-4 w-4 border border-gray-300 text-blue-600 focus:ring-2 focus:ring-blue-500 dark:border-neutral-700 dark:bg-neutral-900 dark:focus:bg-blue-600 dark:focus:ring-blue-600",
-    },
+    base: "h-4 w-4 appearance-none rounded-full border border-gray-300 bg-gray-100 bg-[length:1em_1em] bg-center bg-no-repeat checked:border-transparent checked:bg-current checked:bg-dot-icon text-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:border-neutral-700 dark:bg-neutral-900 dark:focus:bg-blue-600 dark:focus:ring-blue-600",
   },
   toggleSwitch: {
     root: {
@@ -175,6 +168,15 @@ export const amoledTheme: CustomFlowbiteTheme = {
     base: "w-full overflow-hidden rounded-full bg-gray-200 dark:bg-neutral-800",
   },
   button: {
+    // flowbite-react 0.12 moved padding to the root with fixed heights (h-8..h-[52px]);
+    // use h-auto and restore the compact content-sized padding from the 0.10 inner span.
+    size: {
+      xs: "h-auto px-2 py-1 text-xs",
+      sm: "h-auto px-3 py-1.5 text-sm",
+      md: "h-auto px-4 py-2 text-sm",
+      lg: "h-auto px-5 py-2.5 text-base",
+      xl: "h-auto px-6 py-3 text-base",
+    },
     color: {
       light:
         "border border-gray-300 bg-white text-gray-900 focus:ring-4 focus:ring-cyan-300 enabled:hover:bg-gray-100 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100 dark:focus:ring-neutral-700 dark:enabled:hover:border-neutral-700 dark:enabled:hover:bg-neutral-800",
@@ -251,4 +253,4 @@ export const amoledTheme: CustomFlowbiteTheme = {
       base: "px-2.5 py-2 dark:bg-black/40",
     },
   },
-};
+});

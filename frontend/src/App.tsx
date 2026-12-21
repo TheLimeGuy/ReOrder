@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button, Flowbite, Spinner } from "flowbite-react";
+import { Alert, Button, Spinner, ThemeProvider } from "flowbite-react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AppHeader } from "./components/AppHeader";
 import type { DoubleOrderPreviewItem } from "./components/DoubleOrderConfirmModal";
@@ -1733,7 +1733,7 @@ function AuthenticatedWorkspace({
           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
           aria-label="Go to top"
           title="Go to top"
-          className="fixed bottom-5 right-5 z-30 h-10 w-10 shadow-lg [&>span]:p-0"
+          className="fixed bottom-5 right-5 z-30 h-10 w-10 shadow-lg p-0"
         >
           <svg
             aria-hidden="true"
@@ -1812,10 +1812,10 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <Flowbite theme={{ theme: amoledTheme }}>
+    <ThemeProvider theme={amoledTheme}>
       <AuthProvider>
         <AppRoutes />
       </AuthProvider>
-    </Flowbite>
+    </ThemeProvider>
   );
 }
