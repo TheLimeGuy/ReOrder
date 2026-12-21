@@ -16,7 +16,7 @@ import defusedxml.ElementTree as ET
 from defusedxml import DefusedXmlException
 from fastapi import HTTPException
 from pypdf import PdfReader
-from pypdf.errors import DependencyError, FileNotDecryptedError, PyPdfError
+from pypdf.errors import DependencyError, DeprecationError, FileNotDecryptedError, PyPdfError
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, selectinload
@@ -2004,7 +2004,16 @@ def _validate_and_inspect_upload(
             # without cryptography) cannot be inspected server-side; allow upload
             # and let parsing fall back to manual entry without crashing.
             return ext, canonical_mime
-        except (PyPdfError, ValueError, TypeError, KeyError, IndexError, RecursionError, zlib.error) as exc:
+        except (
+            PyPdfError,
+            DeprecationError,
+            ValueError,
+            TypeError,
+            KeyError,
+            IndexError,
+            RecursionError,
+            zlib.error,
+        ) as exc:
             raise HTTPException(
                 status_code=400,
                 detail="Invalid or corrupt PDF content",

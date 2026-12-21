@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useState } from "react";
 import {
   buildNewSupplierEntries,
   buildTableEntries,
@@ -48,66 +48,62 @@ export function useMergedStockEntries({
   newItemQtyOverrides,
   sortRevision,
 }: UseMergedStockEntriesParams): TableEntry[] {
-  const newItemQtyOverridesRef = useRef(newItemQtyOverrides);
-  newItemQtyOverridesRef.current = newItemQtyOverrides;
-
-  const snapshotRef = useRef<SortOrderSnapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<SortOrderSnapshot | null>(null);
   const effectiveRevision = sortRevision ?? items;
+  const shouldUseSnapshot = hasExplicitSort && newSupplierItems.length > 0;
+  const snapshotMatches =
+    shouldUseSnapshot &&
+    snapshot !== null &&
+    snapshot.sortRevision === effectiveRevision &&
+    snapshot.groupSimilar === groupSimilar &&
+    snapshot.groupPlacement === groupPlacement &&
+    snapshot.newSupplierItems === newSupplierItems &&
+    snapshot.hasExplicitSort === hasExplicitSort &&
+    snapshot.sortKey === sortKey &&
+    snapshot.sortDir === sortDir;
 
-  return useMemo(() => {
-    const base = buildTableEntries(items, groupSimilar, groupPlacement);
+  const base = useMemo(
+    () => buildTableEntries(items, groupSimilar, groupPlacement),
+    [items, groupSimilar, groupPlacement]
+  );
 
-    if (!hasExplicitSort || newSupplierItems.length === 0) {
-      snapshotRef.current = null;
-      return mergeAndSortEntries(base, newSupplierItems, {
-        hasExplicitSort,
-        sortKey,
-        sortDir,
-        newItemQtyOverrides: newItemQtyOverridesRef.current,
-      });
+  const entries = useMemo(() => {
+    if (shouldUseSnapshot && snapshotMatches && snapshot) {
+      const combined: TableEntry[] = [...base, ...buildNewSupplierEntries(newSupplierItems)];
+      return reorderEntriesByKeys(combined, snapshot.orderedKeys);
     }
-
-    const prev = snapshotRef.current;
-    const shouldResort =
-      !prev ||
-      prev.sortRevision !== effectiveRevision ||
-      prev.groupSimilar !== groupSimilar ||
-      prev.groupPlacement !== groupPlacement ||
-      prev.newSupplierItems !== newSupplierItems ||
-      prev.hasExplicitSort !== hasExplicitSort ||
-      prev.sortKey !== sortKey ||
-      prev.sortDir !== sortDir;
-
-    if (shouldResort) {
-      const merged = mergeAndSortEntries(base, newSupplierItems, {
-        hasExplicitSort,
-        sortKey,
-        sortDir,
-        newItemQtyOverrides: newItemQtyOverridesRef.current,
-      });
-      snapshotRef.current = {
-        sortRevision: effectiveRevision,
-        groupSimilar,
-        groupPlacement,
-        newSupplierItems,
-        hasExplicitSort,
-        sortKey,
-        sortDir,
-        orderedKeys: merged.map(getTableEntryKey),
-      };
-      return merged;
-    }
-
-    const combined: TableEntry[] = [...base, ...buildNewSupplierEntries(newSupplierItems)];
-    return reorderEntriesByKeys(combined, prev.orderedKeys);
+    return mergeAndSortEntries(base, newSupplierItems, {
+      hasExplicitSort,
+      sortKey,
+      sortDir,
+      newItemQtyOverrides,
+    });
   }, [
-    items,
-    groupSimilar,
-    groupPlacement,
+    base,
+    shouldUseSnapshot,
+    snapshotMatches,
+    snapshot,
     newSupplierItems,
     hasExplicitSort,
     sortKey,
     sortDir,
-    effectiveRevision,
+    newItemQtyOverrides,
   ]);
+
+  if (!shouldUseSnapshot && snapshot !== null) {
+    setSnapshot(null);
+  } else if (shouldUseSnapshot && !snapshotMatches) {
+    setSnapshot({
+      sortRevision: effectiveRevision,
+      groupSimilar,
+      groupPlacement,
+      newSupplierItems,
+      hasExplicitSort,
+      sortKey,
+      sortDir,
+      orderedKeys: entries.map(getTableEntryKey),
+    });
+  }
+
+  return entries;
 }

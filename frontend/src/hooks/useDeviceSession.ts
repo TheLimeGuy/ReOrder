@@ -71,15 +71,26 @@ export function useDeviceSession({
   const [activeStockName, setActiveStockName] = useState<string | null>(null);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
   const [sseStatus, setSseStatus] = useState<SseConnectionStatus>("connecting");
+  const [prevEnabled, setPrevEnabled] = useState(enabled);
+
+  if (enabled !== prevEnabled) {
+    setPrevEnabled(enabled);
+    if (!enabled) {
+      setSseStatus("connecting");
+    }
+  }
 
   const onRemoteResetRef = useRef(onRemoteDatasetReset);
-  onRemoteResetRef.current = onRemoteDatasetReset;
   const onCartUpdatedRef = useRef(onCartUpdated);
-  onCartUpdatedRef.current = onCartUpdated;
   const onOrdersUpdatedRef = useRef(onOrdersUpdated);
-  onOrdersUpdatedRef.current = onOrdersUpdated;
   const onSupplierSettingsUpdatedRef = useRef(onSupplierSettingsUpdated);
-  onSupplierSettingsUpdatedRef.current = onSupplierSettingsUpdated;
+
+  useEffect(() => {
+    onRemoteResetRef.current = onRemoteDatasetReset;
+    onCartUpdatedRef.current = onCartUpdated;
+    onOrdersUpdatedRef.current = onOrdersUpdated;
+    onSupplierSettingsUpdatedRef.current = onSupplierSettingsUpdated;
+  }, [onRemoteDatasetReset, onCartUpdated, onOrdersUpdated, onSupplierSettingsUpdated]);
 
   const saveTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
@@ -175,14 +186,54 @@ export function useDeviceSession({
   useEffect(() => {
     if (!enabled) {
       hasInitializedRef.current = false;
-      setSseStatus("connecting");
       return;
     }
 
-    void fetchSessionSnapshot(false);
-
     let es: EventSource | null = null;
     let disposed = false;
+
+    const loadInitialSnapshot = async () => {
+      try {
+        const res = await apiFetch("/api/session");
+        if (!res.ok || disposed) return;
+        const snap: SessionStateResponse = await res.json();
+        if (disposed) return;
+        setActiveStockName(snap.activeStockName ?? null);
+
+        if (!hasInitializedRef.current) {
+          hasInitializedRef.current = true;
+          datasetEpochRef.current = snap.datasetEpoch;
+          setDatasetEpoch(snap.datasetEpoch);
+
+          const localPos = loadLocalPosition(snap.datasetEpoch);
+          setSavedPosition(snap.position ?? localPos);
+
+          try {
+            const rawLocal = localStorage.getItem(POSITION_STORAGE_KEY);
+            if (rawLocal) {
+              const parsed = JSON.parse(rawLocal) as Partial<DevicePosition> | null;
+              if (
+                parsed &&
+                typeof parsed === "object" &&
+                typeof parsed.epoch === "number" &&
+                parsed.epoch < snap.datasetEpoch
+              ) {
+                saveLocalPosition(null);
+                onRemoteResetRef.current(snap.datasetEpoch, snap.lastResetReason, {
+                  skipRefetch: true,
+                });
+              }
+            }
+          } catch {
+            // Ignore
+          }
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+
+    void loadInitialSnapshot();
 
     const connectSse = () => {
       if (disposed || typeof EventSource === "undefined") return;
@@ -373,7 +424,7 @@ export function useDeviceSession({
     savedPosition,
     activeStockName,
     resetNotice,
-    sseStatus,
+    sseStatus: enabled ? sseStatus : "connecting",
     dismissResetNotice,
     syncEpochFromResponse,
     acknowledgeLocalReset,

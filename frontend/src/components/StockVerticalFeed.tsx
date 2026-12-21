@@ -68,6 +68,7 @@ export function StockVerticalFeed({
 }: StockVerticalFeedProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [activeIdx, setActiveIdx] = useState(0);
+  const [prevEntriesLength, setPrevEntriesLength] = useState(entries.length);
   const [lightboxItem, setLightboxItem] = useState<LightboxItem | null>(null);
   const hasRestoredRef = useRef(false);
   const lastResetTokenRef = useRef(resetToken);
@@ -126,16 +127,16 @@ export function StockVerticalFeed({
     }
   }, [entries, savedPosition]);
 
-  // Clamp activeIdx if filters shrink entries
-  useEffect(() => {
+  if (entries.length !== prevEntriesLength) {
+    setPrevEntriesLength(entries.length);
     if (entries.length === 0) {
       setActiveIdx(0);
-      return;
-    }
-    if (activeIdx >= entries.length) {
+    } else if (activeIdx >= entries.length) {
       setActiveIdx(entries.length - 1);
     }
-  }, [entries.length, activeIdx]);
+  }
+
+  const safeActiveIdx = entries.length === 0 ? 0 : Math.min(activeIdx, entries.length - 1);
 
   const handleScroll = () => {
     if (rafRef.current !== null) return;
@@ -198,7 +199,7 @@ export function StockVerticalFeed({
       >
         {entries.map((entry, idx) => {
           const { entryKey } = getEntryMeta(entry);
-          const isRendered = Math.abs(idx - activeIdx) <= 2;
+          const isRendered = Math.abs(idx - safeActiveIdx) <= 2;
           return (
             <div
               key={entryKey}
@@ -243,7 +244,7 @@ export function StockVerticalFeed({
         })}
       </div>
 
-      {activeIdx > 0 && (
+      {safeActiveIdx > 0 && (
         <Button
           type="button"
           color="blue"
@@ -273,7 +274,7 @@ export function StockVerticalFeed({
 
       <div className="flex shrink-0 items-center justify-between gap-2 border-t border-gray-200 bg-white px-2.5 py-1.5 text-xs dark:border-neutral-800 dark:bg-neutral-950">
         <span className="font-mono font-semibold text-gray-700 dark:text-neutral-300">
-          {activeIdx + 1} / {entries.length}
+          {safeActiveIdx + 1} / {entries.length}
         </span>
 
         <div className="flex items-center gap-1.5">
@@ -281,8 +282,8 @@ export function StockVerticalFeed({
             type="button"
             size="xs"
             color="light"
-            disabled={activeIdx <= 0}
-            onClick={() => jumpToIndex(activeIdx - 1)}
+            disabled={safeActiveIdx <= 0}
+            onClick={() => jumpToIndex(safeActiveIdx - 1)}
             aria-label="Previous item"
             className="h-7 w-8 [&>span]:p-0 [&>span]:font-bold"
           >
@@ -292,8 +293,8 @@ export function StockVerticalFeed({
             type="button"
             size="xs"
             color="light"
-            disabled={activeIdx >= entries.length - 1}
-            onClick={() => jumpToIndex(activeIdx + 1)}
+            disabled={safeActiveIdx >= entries.length - 1}
+            onClick={() => jumpToIndex(safeActiveIdx + 1)}
             aria-label="Next item"
             className="h-7 w-8 [&>span]:p-0 [&>span]:font-bold"
           >

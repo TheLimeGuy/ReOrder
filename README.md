@@ -98,7 +98,7 @@ flowchart LR
 | **Docker Compose (SQLite)** | Lightweight single-host LAN | Docker Engine + Compose | `backend_data` (`/app/backend/data`) |
 | **Standalone Archive (`SERVE_FRONTEND=true`)** | Single-process install (no Docker/Vite) | Python 3.12+ | `backend/data/` |
 | **Windows Installer (`#102`)** | Zero-prerequisite desktop installs via GitHub Releases (`v*.*.*` or rolling `main-latest`) | None | `%LOCALAPPDATA%\ReOrder\data` (keeps app assets read-only) |
-| **Local Dev (Uvicorn + Vite)** | Active development & debugging | Python 3.12+ & Node 20+ | `backend/data/` |
+| **Local Dev (Uvicorn + Vite)** | Active development & debugging | Python 3.12+ & Node 22+ | `backend/data/` |
 
 ---
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert,
   Badge,
@@ -55,52 +55,60 @@ export function PricingPage({ isDark, onToggleTheme }: PricingPageProps) {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  const fetchPricing = useCallback(
-    async (signal?: AbortSignal) => {
-      setLoading(true);
-      setError(null);
-      const params = new URLSearchParams({
-        sort,
-        page: String(page),
-        page_size: String(pageSize),
-      });
-      if (debouncedSearch) {
-        params.set("q", debouncedSearch);
-      }
-      if (category) {
-        params.set("category", category);
-      }
-      if (inStockOnly) {
-        params.set("in_stock_only", "true");
-      }
+  const pricingQueryKey = `${debouncedSearch}\0${category}\0${String(inStockOnly)}\0${sort}\0${page}\0${pageSize}\0${reloadNonce}`;
+  const [prevPricingQueryKey, setPrevPricingQueryKey] = useState(pricingQueryKey);
 
-      try {
-        const res = await fetch(`/api/public/pricing/items?${params.toString()}`, { signal });
-        if (!res.ok) {
-          throw await extractApiError(res, `Failed to load price list (${res.status})`);
-        }
-        const json = (await res.json()) as PublicPricingResponse;
-        if (signal?.aborted) return;
-        setData(json);
-      } catch (err) {
-        if (signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) {
-          return;
-        }
-        setError(err instanceof Error ? err.message : "Failed to load price list");
-      } finally {
-        if (!signal?.aborted) {
-          setLoading(false);
-        }
-      }
-    },
-    [debouncedSearch, category, inStockOnly, sort, page, pageSize]
-  );
+  if (pricingQueryKey !== prevPricingQueryKey) {
+    setPrevPricingQueryKey(pricingQueryKey);
+    setLoading(true);
+    setError(null);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetchPricing(controller.signal);
+    const params = new URLSearchParams({
+      sort,
+      page: String(page),
+      page_size: String(pageSize),
+    });
+    if (debouncedSearch) {
+      params.set("q", debouncedSearch);
+    }
+    if (category) {
+      params.set("category", category);
+    }
+    if (inStockOnly) {
+      params.set("in_stock_only", "true");
+    }
+
+    fetch(`/api/public/pricing/items?${params.toString()}`, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) {
+          throw await extractApiError(res, `Failed to load price list (${res.status})`);
+        }
+        return (await res.json()) as PublicPricingResponse;
+      })
+      .then((json) => {
+        if (controller.signal.aborted) return;
+        setData(json);
+      })
+      .catch((err) => {
+        if (
+          controller.signal.aborted ||
+          (err instanceof DOMException && err.name === "AbortError")
+        ) {
+          return;
+        }
+        setError(err instanceof Error ? err.message : "Failed to load price list");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
+
     return () => controller.abort();
-  }, [fetchPricing, reloadNonce]);
+  }, [debouncedSearch, category, inStockOnly, sort, page, pageSize, reloadNonce]);
 
   const handleClearFilters = () => {
     setSearchInput("");

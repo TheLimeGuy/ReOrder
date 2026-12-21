@@ -26,7 +26,7 @@ Optionally install PostgreSQL driver support only if developing against PostgreS
 .venv/bin/pip install -r requirements-postgres.txt
 ```
 
-### 2. Frontend (Node.js 20+)
+### 2. Frontend (Node.js 22+)
 
 ```bash
 cd frontend

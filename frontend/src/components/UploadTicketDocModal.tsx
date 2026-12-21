@@ -91,6 +91,43 @@ const DOC_LABELS: Record<TicketDocType, string> = {
 
 const PRICE_TOLERANCE = 0.01;
 
+function computeHasPendingPartialDoc(
+  items: NonNullable<OrderTicket["items"]>,
+  docType: TicketDocType,
+  isRevision: boolean,
+  isCompareDoc: boolean
+): boolean {
+  if (isRevision || !isCompareDoc) return false;
+  return items.some((it) => {
+    const prior = docType === "quote" ? it.quotedQty : (it.salesOrderQty ?? null);
+    return prior !== null && prior !== undefined && prior < it.currentQty;
+  });
+}
+
+function buildDefaultReconcileMaps(
+  items: NonNullable<OrderTicket["items"]>,
+  docType: TicketDocType,
+  isRevision: boolean,
+  splitMode: "final" | "partial",
+  isCompareDoc: boolean,
+  hasPendingPartialDoc: boolean
+): { qtyMap: Record<number, number>; priceMap: Record<number, string> } {
+  const qtyMap: Record<number, number> = {};
+  const priceMap: Record<number, string> = {};
+  for (const it of items) {
+    const prior = docType === "quote" ? (it.quotedQty ?? 0) : (it.salesOrderQty ?? 0);
+    if (isCompareDoc && !isRevision && splitMode === "partial") {
+      qtyMap[it.id] = 0;
+    } else if (isCompareDoc && !isRevision && splitMode === "final" && hasPendingPartialDoc) {
+      qtyMap[it.id] = Math.max(0, it.currentQty - prior);
+    } else {
+      qtyMap[it.id] = it.currentQty;
+    }
+    priceMap[it.id] = "";
+  }
+  return { qtyMap, priceMap };
+}
+
 export function UploadTicketDocModal({
   open,
   onClose,
@@ -107,13 +144,46 @@ export function UploadTicketDocModal({
   const [label, setLabel] = useState("");
   const [uploadedBy, setUploadedBy] = useState("");
   const [notes, setNotes] = useState("");
-  const [poNumber, setPoNumber] = useState("");
+  const [poNumber, setPoNumber] = useState(ticket.poNumber ?? "");
   const [extractingPo, setExtractingPo] = useState(false);
   const [poHint, setPoHint] = useState<string | null>(null);
   const [splitMode, setSplitMode] = useState<"final" | "partial">("final");
   const [trackPartialQty, setTrackPartialQty] = useState(true);
-  const [qtyMap, setQtyMap] = useState<Record<number, number>>({});
-  const [priceMap, setPriceMap] = useState<Record<number, string>>({});
+  const items = useMemo(() => ticket.items ?? [], [ticket.items]);
+  const [qtyMap, setQtyMap] = useState<Record<number, number>>(() => {
+    const nextIsCompare = initialDocType === "quote" || initialDocType === "sales_order";
+    const nextHasPending = computeHasPendingPartialDoc(
+      items,
+      initialDocType,
+      initialIsRevision,
+      nextIsCompare
+    );
+    return buildDefaultReconcileMaps(
+      items,
+      initialDocType,
+      initialIsRevision,
+      "final",
+      nextIsCompare,
+      nextHasPending
+    ).qtyMap;
+  });
+  const [priceMap, setPriceMap] = useState<Record<number, string>>(() => {
+    const nextIsCompare = initialDocType === "quote" || initialDocType === "sales_order";
+    const nextHasPending = computeHasPendingPartialDoc(
+      items,
+      initialDocType,
+      initialIsRevision,
+      nextIsCompare
+    );
+    return buildDefaultReconcileMaps(
+      items,
+      initialDocType,
+      initialIsRevision,
+      "final",
+      nextIsCompare,
+      nextHasPending
+    ).priceMap;
+  });
   const [sourceMap, setSourceMap] = useState<Record<number, string>>({});
   const [reasonMap, setReasonMap] = useState<Record<number, string>>({});
   const [extraLines, setExtraLines] = useState<EditableExtraLine[]>([]);
@@ -126,17 +196,13 @@ export function UploadTicketDocModal({
   const [extraQtyDraftMap, setExtraQtyDraftMap] = useState<Record<string, string>>({});
   const extractAbortRef = useRef<AbortController | null>(null);
 
-  const items = useMemo(() => ticket.items ?? [], [ticket.items]);
   const isCompareDoc = docType === "quote" || docType === "sales_order";
   const showGrvReconcile = docType === "grv";
 
-  const hasPendingPartialDoc = useMemo(() => {
-    if (isRevision || !isCompareDoc) return false;
-    return items.some((it) => {
-      const prior = docType === "quote" ? it.quotedQty : (it.salesOrderQty ?? null);
-      return prior !== null && prior !== undefined && prior < it.currentQty;
-    });
-  }, [isRevision, isCompareDoc, docType, items]);
+  const hasPendingPartialDoc = useMemo(
+    () => computeHasPendingPartialDoc(items, docType, isRevision, isCompareDoc),
+    [isRevision, isCompareDoc, docType, items]
+  );
 
   const effectiveMode: QuoteReconciliationMode = useMemo(() => {
     if (!isCompareDoc || isRevision) return "replace";
@@ -144,46 +210,117 @@ export function UploadTicketDocModal({
     return hasPendingPartialDoc ? "finalize" : "replace";
   }, [isCompareDoc, isRevision, splitMode, hasPendingPartialDoc]);
 
-  useEffect(() => {
-    if (!open) return;
-    setDocType(initialDocType);
-    setIsRevision(initialIsRevision);
-    setSelectedFiles([]);
-    setLabel("");
-    setNotes("");
-    setPoNumber(ticket.poNumber ?? "");
-    setPoHint(null);
-    setSplitMode("final");
-    setTrackPartialQty(true);
-    setPreviewData(null);
-    setPreviewError(null);
-    setExtraLines([]);
-    setError(null);
-  }, [open, initialDocType, initialIsRevision, ticket.poNumber]);
+  const openResetKey = open
+    ? `${initialDocType}\0${String(initialIsRevision)}\0${ticket.poNumber ?? ""}`
+    : null;
+  const [prevOpenResetKey, setPrevOpenResetKey] = useState(openResetKey);
+  const [prevReconcileKey, setPrevReconcileKey] = useState({
+    open,
+    docType,
+    isRevision,
+    splitMode,
+    items,
+  });
 
-  useEffect(() => {
-    if (!open) return;
-    const nextQty: Record<number, number> = {};
-    const nextPrice: Record<number, string> = {};
-    for (const it of items) {
-      const prior = docType === "quote" ? (it.quotedQty ?? 0) : (it.salesOrderQty ?? 0);
-      if (isCompareDoc && !isRevision && splitMode === "partial") {
-        nextQty[it.id] = 0;
-      } else if (isCompareDoc && !isRevision && splitMode === "final" && hasPendingPartialDoc) {
-        nextQty[it.id] = Math.max(0, it.currentQty - prior);
-      } else {
-        nextQty[it.id] = it.currentQty;
-      }
-      nextPrice[it.id] = "";
+  const allowMultiple = isCompareDoc && !isRevision;
+  const previewActive = open && isCompareDoc && selectedFiles.length > 0;
+  const previewKey = previewActive
+    ? `${ticket.id}\0${docType}\0${String(isRevision)}\0${effectiveMode}\0${selectedFiles
+        .map((s) => s.key)
+        .join("\x1f")}`
+    : null;
+  const [prevPreviewKey, setPrevPreviewKey] = useState<string | null>(previewKey);
+
+  if (openResetKey !== prevOpenResetKey) {
+    setPrevOpenResetKey(openResetKey);
+    if (open) {
+      const nextIsCompare = initialDocType === "quote" || initialDocType === "sales_order";
+      const nextHasPending = computeHasPendingPartialDoc(
+        items,
+        initialDocType,
+        initialIsRevision,
+        nextIsCompare
+      );
+      const maps = buildDefaultReconcileMaps(
+        items,
+        initialDocType,
+        initialIsRevision,
+        "final",
+        nextIsCompare,
+        nextHasPending
+      );
+      setDocType(initialDocType);
+      setIsRevision(initialIsRevision);
+      setSelectedFiles([]);
+      setLabel("");
+      setNotes("");
+      setPoNumber(ticket.poNumber ?? "");
+      setPoHint(null);
+      setSplitMode("final");
+      setTrackPartialQty(true);
+      setPreviewData(null);
+      setPreviewError(null);
+      setPreviewLoading(false);
+      setPrevPreviewKey(null);
+      setExtraLines([]);
+      setError(null);
+      setQtyMap(maps.qtyMap);
+      setQtyDraftMap({});
+      setExtraQtyDraftMap({});
+      setPriceMap(maps.priceMap);
+      setSourceMap({});
+      setReasonMap({});
+      setPrevReconcileKey({
+        open: true,
+        docType: initialDocType,
+        isRevision: initialIsRevision,
+        splitMode: "final",
+        items,
+      });
     }
-    setQtyMap(nextQty);
-    setQtyDraftMap({});
-    setExtraQtyDraftMap({});
-    setPriceMap(nextPrice);
-    setSourceMap({});
-    setReasonMap({});
-    setExtraLines([]);
-  }, [open, docType, isRevision, splitMode, hasPendingPartialDoc, isCompareDoc, items]);
+  } else {
+    if (
+      open &&
+      (prevReconcileKey.open !== open ||
+        prevReconcileKey.docType !== docType ||
+        prevReconcileKey.isRevision !== isRevision ||
+        prevReconcileKey.splitMode !== splitMode ||
+        prevReconcileKey.items !== items)
+    ) {
+      setPrevReconcileKey({ open, docType, isRevision, splitMode, items });
+      const maps = buildDefaultReconcileMaps(
+        items,
+        docType,
+        isRevision,
+        splitMode,
+        isCompareDoc,
+        hasPendingPartialDoc
+      );
+      setQtyMap(maps.qtyMap);
+      setQtyDraftMap({});
+      setExtraQtyDraftMap({});
+      setPriceMap(maps.priceMap);
+      setSourceMap({});
+      setReasonMap({});
+      setExtraLines([]);
+    }
+
+    if (!allowMultiple && selectedFiles.length > 1) {
+      setSelectedFiles((prev) => prev.slice(0, 1));
+    }
+
+    if (previewKey !== prevPreviewKey) {
+      setPrevPreviewKey(previewKey);
+      if (previewKey === null) {
+        setPreviewData(null);
+        setPreviewError(null);
+        setPreviewLoading(false);
+      } else {
+        setPreviewLoading(true);
+        setPreviewError(null);
+      }
+    }
+  }
 
   useEffect(() => {
     if (!open) {
@@ -196,26 +333,14 @@ export function UploadTicketDocModal({
     };
   }, [open]);
 
-  const allowMultiple = isCompareDoc && !isRevision;
-
-  useEffect(() => {
-    if (!allowMultiple && selectedFiles.length > 1) {
-      setSelectedFiles((prev) => prev.slice(0, 1));
-    }
-  }, [allowMultiple, selectedFiles.length]);
-
   // Auto-run parse-preview when Quote or Sales Order file(s) are selected
   useEffect(() => {
     if (!open || !isCompareDoc || selectedFiles.length === 0) {
-      setPreviewData(null);
-      setPreviewError(null);
       return;
     }
 
     const controller = new AbortController();
     const runPreview = async () => {
-      setPreviewLoading(true);
-      setPreviewError(null);
       try {
         const form = new FormData();
         if (selectedFiles.length === 1) {

@@ -25,14 +25,11 @@ export function ProductImage({
   showPlaceholder = false,
 }: ProductImageProps) {
   const safeSrc = safeHttpUrl(src);
-  const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
 
-  useEffect(() => {
-    setFailed(false);
-    setLoaded(false);
-  }, [safeSrc]);
-
+  const failed = Boolean(safeSrc) && failedSrc === safeSrc;
+  const loaded = Boolean(safeSrc) && loadedSrc === safeSrc;
   const available = Boolean(safeSrc) && !failed;
 
   useEffect(() => {
@@ -95,8 +92,8 @@ export function ProductImage({
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
-          onLoad={() => setLoaded(true)}
-          onError={() => setFailed(true)}
+          onLoad={() => setLoadedSrc(safeSrc)}
+          onError={() => setFailedSrc(safeSrc)}
           className={`max-h-full max-w-full object-contain transition-opacity duration-200 ${
             loaded ? "opacity-100" : "opacity-0"
           }`}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "flowbite-react";
 
@@ -28,6 +28,7 @@ export function SupplierAutocompleteInput({
   compact = false,
 }: SupplierAutocompleteInputProps) {
   const [draft, setDraft] = useState(value);
+  const [prevValue, setPrevValue] = useState(value);
   const [isFocused, setIsFocused] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [dropdownStyle, setDropdownStyle] = useState<{
@@ -41,9 +42,11 @@ export function SupplierAutocompleteInput({
   // Prevent synchronous blur() after Enter/Escape/click selection from committing stale draft
   const skipNextBlurCommitRef = useRef(false);
 
-  useEffect(() => {
+  if (value !== prevValue) {
+    setPrevValue(value);
     setDraft(value);
-  }, [value]);
+    setActiveIndex(0);
+  }
 
   const isOverridden = originalSupplier !== undefined && value !== originalSupplier;
 
@@ -72,9 +75,7 @@ export function SupplierAutocompleteInput({
     suggestions.length > 0 &&
     !(suggestions.length === 1 && suggestions[0] === value && draft === value);
 
-  useEffect(() => {
-    setActiveIndex(0);
-  }, [draft]);
+  const safeActiveIndex = activeIndex < suggestions.length ? activeIndex : 0;
 
   useLayoutEffect(() => {
     if (!showSuggestions) return;
@@ -108,9 +109,11 @@ export function SupplierAutocompleteInput({
     const trimmed = nextValue.trim();
     if (!trimmed) {
       setDraft(value);
+      setActiveIndex(0);
       return;
     }
     setDraft(trimmed);
+    setActiveIndex(0);
     if (trimmed !== value) {
       onChange?.(itemNo, trimmed);
     }
@@ -127,8 +130,8 @@ export function SupplierAutocompleteInput({
         aria-autocomplete="list"
         aria-controls={showSuggestions ? listboxId : undefined}
         aria-activedescendant={
-          showSuggestions && suggestions[activeIndex]
-            ? `${listboxId}-opt-${activeIndex}`
+          showSuggestions && suggestions[safeActiveIndex]
+            ? `${listboxId}-opt-${safeActiveIndex}`
             : undefined
         }
         aria-label={`Supplier for ${itemNo}`}
@@ -150,6 +153,7 @@ export function SupplierAutocompleteInput({
         }}
         onChange={(e) => {
           setDraft(e.target.value);
+          setActiveIndex(0);
           setIsFocused(true);
         }}
         onKeyDown={(e) => {
@@ -162,7 +166,9 @@ export function SupplierAutocompleteInput({
           } else if (e.key === "Enter") {
             e.preventDefault();
             const chosen =
-              showSuggestions && suggestions[activeIndex] ? suggestions[activeIndex] : draft;
+              showSuggestions && suggestions[safeActiveIndex]
+                ? suggestions[safeActiveIndex]
+                : draft;
             skipNextBlurCommitRef.current = true;
             commit(chosen);
             setIsFocused(false);
@@ -171,6 +177,7 @@ export function SupplierAutocompleteInput({
             e.preventDefault();
             skipNextBlurCommitRef.current = true;
             setDraft(value);
+            setActiveIndex(0);
             setIsFocused(false);
             inputRef.current?.blur();
           }
@@ -211,7 +218,7 @@ export function SupplierAutocompleteInput({
                 key={sup}
                 id={`${listboxId}-opt-${idx}`}
                 role="option"
-                aria-selected={idx === activeIndex}
+                aria-selected={idx === safeActiveIndex}
               >
                 {/* eslint-disable-next-line no-restricted-syntax -- Full-width listbox option button requiring zero Flowbite Button chrome/focus ring conflicts */}
                 <button
@@ -228,7 +235,7 @@ export function SupplierAutocompleteInput({
                   }}
                   onMouseEnter={() => setActiveIndex(idx)}
                   className={`block w-full truncate px-2.5 py-1.5 text-left text-xs ${
-                    idx === activeIndex
+                    idx === safeActiveIndex
                       ? "bg-blue-50 font-medium text-blue-900 dark:bg-blue-950/60 dark:text-blue-200"
                       : "text-gray-800 hover:bg-gray-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
                   }`}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button, TextInput } from "flowbite-react";
 import { ClearQtyButton } from "./ClearQtyButton";
 
@@ -27,12 +27,7 @@ export function QtyStepper({
 }: QtyStepperProps) {
   const [draft, setDraft] = useState(String(value));
   const [focused, setFocused] = useState(false);
-
-  useEffect(() => {
-    if (!focused) {
-      setDraft(String(value));
-    }
-  }, [value, focused]);
+  const displayValue = focused ? draft : String(value);
 
   const clampInt = (n: number) => {
     const rounded = Math.round(n);
@@ -70,8 +65,11 @@ export function QtyStepper({
           step={1}
           disabled={disabled}
           aria-label={ariaLabel}
-          value={draft}
-          onFocus={() => setFocused(true)}
+          value={displayValue}
+          onFocus={() => {
+            setDraft(String(value));
+            setFocused(true);
+          }}
           onChange={(e) => {
             const raw = e.target.value;
             if (raw === "") {
