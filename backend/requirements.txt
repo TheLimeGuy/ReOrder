@@ -5,4 +5,4 @@ sqlalchemy>=2.0.36
 defusedxml>=0.7.1
 rapidfuzz>=3.14.7
 pypdf>=5.0.0
-httpx>=0.27.0
+httpx>=0.29.0
