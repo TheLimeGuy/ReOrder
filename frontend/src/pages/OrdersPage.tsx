@@ -130,7 +130,7 @@ export function OrdersPage({
         <div className="flex items-center justify-between gap-2">
           <Link
             to={`/orders/${ticket.id}`}
-            className="font-mono text-sm font-bold text-gray-900 after:absolute after:inset-0 focus:outline-none dark:text-neutral-100"
+            className="font-mono text-sm font-bold text-gray-900 after:absolute after:inset-0 focus:outline-hidden dark:text-neutral-100"
           >
             {ticket.ticketNumber}
           </Link>
@@ -305,7 +305,7 @@ export function OrdersPage({
             {dashboard.actionRequired.map((ar) => (
               <div
                 key={ar.id}
-                className="flex flex-col justify-between rounded-xl border border-red-300 bg-white p-3.5 shadow-sm dark:border-red-900 dark:bg-neutral-950"
+                className="flex flex-col justify-between rounded-xl border border-red-300 bg-white p-3.5 shadow-xs dark:border-red-900 dark:bg-neutral-950"
               >
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
@@ -410,7 +410,7 @@ export function OrdersPage({
                 navigate("/orders/all");
               }
             }}
-            className="cursor-pointer rounded-xl border-2 border-blue-300 bg-blue-50/40 p-3.5 shadow-sm transition hover:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-blue-800 dark:bg-blue-950/20"
+            className="cursor-pointer rounded-xl border-2 border-blue-300 bg-blue-50/40 p-3.5 shadow-xs transition hover:border-blue-500 focus:outline-hidden focus:ring-2 focus:ring-blue-500 dark:border-blue-800 dark:bg-blue-950/20"
           >
             <div className="text-xs font-bold uppercase text-blue-800 dark:text-blue-300">
               All Items On Order
@@ -439,7 +439,7 @@ export function OrdersPage({
                   navigate(`/orders/supplier/${encodeURIComponent(sup.supplierKey)}`);
                 }
               }}
-              className="cursor-pointer rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm transition hover:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950"
+              className="cursor-pointer rounded-xl border border-gray-200 bg-white p-3.5 shadow-xs transition hover:border-blue-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-950"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-xs font-bold uppercase text-gray-700 dark:text-neutral-300">

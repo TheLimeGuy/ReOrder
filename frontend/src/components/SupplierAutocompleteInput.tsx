@@ -184,7 +184,7 @@ export function SupplierAutocompleteInput({
         }}
         className={`${
           fullWidth ? "w-full" : compact ? "w-[112px]" : "w-[165px]"
-        } truncate rounded-lg border px-2 py-1 text-xs focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 ${
+        } truncate rounded-lg border px-2 py-1 text-xs focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500 ${
           isOverridden
             ? "border-blue-400 bg-blue-50/50 font-medium text-blue-900 dark:border-blue-600 dark:bg-blue-950/30 dark:text-blue-200"
             : "border-gray-300 bg-gray-50 text-gray-800 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200"

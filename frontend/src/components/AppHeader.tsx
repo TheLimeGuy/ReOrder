@@ -77,7 +77,7 @@ export function AppHeader({
         fluid
         rounded
         border
-        className="shadow-sm"
+        className="shadow-xs"
         theme={{
           root: {
             inner: {
@@ -192,7 +192,7 @@ export function AppHeader({
               className={({ isActive }) =>
                 `rounded-md px-2.5 py-1 text-xs font-medium transition ${
                   isActive
-                    ? "bg-white text-gray-900 shadow-sm dark:bg-neutral-800 dark:text-white"
+                    ? "bg-white text-gray-900 shadow-xs dark:bg-neutral-800 dark:text-white"
                     : "text-gray-600 hover:text-gray-900 dark:text-neutral-400 dark:hover:text-neutral-200"
                 }`
               }
@@ -204,7 +204,7 @@ export function AppHeader({
               className={({ isActive }) =>
                 `inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
                   isActive
-                    ? "bg-white text-gray-900 shadow-sm dark:bg-neutral-800 dark:text-white"
+                    ? "bg-white text-gray-900 shadow-xs dark:bg-neutral-800 dark:text-white"
                     : "text-gray-600 hover:text-gray-900 dark:text-neutral-400 dark:hover:text-neutral-200"
                 }`
               }
@@ -224,7 +224,7 @@ export function AppHeader({
               className={({ isActive }) =>
                 `inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
                   isActive
-                    ? "bg-white text-gray-900 shadow-sm dark:bg-neutral-800 dark:text-white"
+                    ? "bg-white text-gray-900 shadow-xs dark:bg-neutral-800 dark:text-white"
                     : "text-gray-600 hover:text-gray-900 dark:text-neutral-400 dark:hover:text-neutral-200"
                 }`
               }
@@ -249,7 +249,7 @@ export function AppHeader({
               className={({ isActive }) =>
                 `rounded-md px-2.5 py-1 text-xs font-medium transition ${
                   isActive
-                    ? "bg-white text-gray-900 shadow-sm dark:bg-neutral-800 dark:text-white"
+                    ? "bg-white text-gray-900 shadow-xs dark:bg-neutral-800 dark:text-white"
                     : "text-gray-600 hover:text-gray-900 dark:text-neutral-400 dark:hover:text-neutral-200"
                 }`
               }

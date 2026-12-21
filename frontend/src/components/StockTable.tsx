@@ -873,7 +873,7 @@ export function StockTable({
           </div>
         </div>
       )}
-      <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-black">
+      <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-xs dark:border-neutral-800 dark:bg-black">
         <Table hoverable>
           <TableHead>
             <TableRow>
@@ -982,7 +982,7 @@ export function StockTable({
               })}
             </TableRow>
           </TableHead>
-          <TableBody className="divide-y dark:divide-neutral-800">
+          <TableBody className="divide-y divide-gray-200 dark:divide-neutral-800">
             {pageEntries.length === 0 ? (
               <TableRow>
                 <TableCell

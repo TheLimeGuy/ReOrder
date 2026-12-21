@@ -147,7 +147,7 @@ export function PricingPage({ isDark, onToggleTheme }: PricingPageProps) {
   return (
     <div className="min-h-screen w-full bg-gray-50 px-2.5 py-2.5 text-gray-900 dark:bg-black dark:text-neutral-100 sm:px-5 sm:py-4">
       <div className="mx-auto max-w-7xl space-y-4">
-        <Navbar fluid rounded border className="shadow-sm">
+        <Navbar fluid rounded border className="shadow-xs">
           <div className="flex min-w-0 items-center gap-2.5">
             <h1 className="truncate text-base font-bold text-gray-900 dark:text-neutral-100 sm:text-lg">
               Product Price List

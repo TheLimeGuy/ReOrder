@@ -158,7 +158,7 @@ export function StockCardGrid({
       )}
 
       {pageEntries.length === 0 ? (
-        <div className="rounded-lg border border-gray-200 bg-white py-10 text-center text-sm text-gray-500 shadow-sm dark:border-neutral-800 dark:bg-black dark:text-neutral-400">
+        <div className="rounded-lg border border-gray-200 bg-white py-10 text-center text-sm text-gray-500 shadow-xs dark:border-neutral-800 dark:bg-black dark:text-neutral-400">
           {searchingNewItems
             ? "Searching supplier XML feeds..."
             : "No stock items match the current filters."}

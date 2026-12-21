@@ -353,7 +353,7 @@ export function OrderDetailPage({
   if (aggregate) {
     return (
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-xs dark:border-neutral-800 dark:bg-neutral-950">
           <div>
             <Link
               to="/orders"
@@ -408,7 +408,7 @@ export function OrderDetailPage({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+      <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-xs dark:border-neutral-800 dark:bg-neutral-950">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <Link
@@ -1052,7 +1052,7 @@ export function OrderDetailPage({
 
       {/* Unexpected / Extra Document Lines */}
       {isStandard && (ticket.unexpectedLines?.length ?? 0) > 0 && (
-        <div className="rounded-xl border border-amber-200 bg-white p-4 shadow-sm dark:border-amber-900/60 dark:bg-neutral-950">
+        <div className="rounded-xl border border-amber-200 bg-white p-4 shadow-xs dark:border-amber-900/60 dark:bg-neutral-950">
           <h2 className="mb-2 text-xs font-semibold uppercase text-amber-800 dark:text-amber-300">
             Unexpected / Extra Document Lines ({ticket.unexpectedLines?.length ?? 0})
           </h2>
@@ -1099,7 +1099,7 @@ export function OrderDetailPage({
 
       {/* Event Audit Log */}
       {ticket.events && ticket.events.length > 0 && (
-        <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+        <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-xs dark:border-neutral-800 dark:bg-neutral-950">
           <h2 className="mb-2 text-xs font-semibold uppercase text-gray-500 dark:text-neutral-400">
             Ticket Activity Log
           </h2>

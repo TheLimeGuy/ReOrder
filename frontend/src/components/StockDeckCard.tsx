@@ -240,21 +240,21 @@ export function StockDeckCard({
             overlays={
               <>
                 <div className="pointer-events-none absolute left-2 top-2 flex items-center gap-1">
-                  <Badge color="gray" size="xs" className="shadow-sm">
+                  <Badge color="gray" size="xs" className="shadow-xs">
                     {item.cat}
                   </Badge>
                   {hasDeck && (
                     <Badge
                       color={isOriginalSlide ? "info" : "purple"}
                       size="xs"
-                      className="shadow-sm"
+                      className="shadow-xs"
                     >
                       {isOriginalSlide ? "Original" : "Variant"}
                     </Badge>
                   )}
                 </div>
                 <div className="pointer-events-none absolute right-2 top-2">
-                  <Badge color={getStockBadgeColor(item.inStock)} size="xs" className="shadow-sm">
+                  <Badge color={getStockBadgeColor(item.inStock)} size="xs" className="shadow-xs">
                     Stock: {formatNumber(item.inStock)}
                   </Badge>
                 </div>
@@ -588,20 +588,20 @@ export function StockDeckCard({
           overlays={
             <>
               <div className="pointer-events-none absolute left-2 top-2 flex items-center gap-1">
-                <Badge color="teal" size="xs" className="shadow-sm">
+                <Badge color="teal" size="xs" className="shadow-xs">
                   Supplier Alt
                 </Badge>
-                <Badge color="gray" size="xs" className="shadow-sm">
+                <Badge color="gray" size="xs" className="shadow-xs">
                   {match.supplierName}
                 </Badge>
               </div>
               <div className="pointer-events-none absolute right-2 top-2">
                 {match.stockQty === null ? (
-                  <Badge color="gray" size="xs" className="shadow-sm">
+                  <Badge color="gray" size="xs" className="shadow-xs">
                     N/A
                   </Badge>
                 ) : (
-                  <Badge color={getStockBadgeColor(match.stockQty)} size="xs" className="shadow-sm">
+                  <Badge color={getStockBadgeColor(match.stockQty)} size="xs" className="shadow-xs">
                     Sup Stk: {match.stockQty}
                   </Badge>
                 )}

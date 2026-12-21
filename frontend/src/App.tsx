@@ -1342,7 +1342,7 @@ function AuthenticatedWorkspace({
                       <Spinner size="xl" />
                     </div>
                   ) : missingStockFile && !data ? (
-                    <div className="mx-auto my-8 max-w-xl rounded-xl border border-gray-200 bg-white p-6 text-center shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+                    <div className="mx-auto my-8 max-w-xl rounded-xl border border-gray-200 bg-white p-6 text-center shadow-xs dark:border-neutral-800 dark:bg-neutral-950">
                       <h1 className="text-lg font-bold text-gray-900 dark:text-neutral-100">
                         No Stock File Loaded
                       </h1>
@@ -1373,7 +1373,7 @@ function AuthenticatedWorkspace({
                       </div>
                     </div>
                   ) : !data ? (
-                    <div className="mx-auto my-8 max-w-xl rounded-xl border border-gray-200 bg-white p-6 text-center shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+                    <div className="mx-auto my-8 max-w-xl rounded-xl border border-gray-200 bg-white p-6 text-center shadow-xs dark:border-neutral-800 dark:bg-neutral-950">
                       <p className="text-sm text-gray-700 dark:text-neutral-300">
                         Unable to load stock data.
                       </p>
@@ -1612,7 +1612,7 @@ function AuthenticatedWorkspace({
               <Route
                 path="*"
                 element={
-                  <div className="mx-auto my-12 max-w-md rounded-xl border border-gray-200 bg-white p-6 text-center shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
+                  <div className="mx-auto my-12 max-w-md rounded-xl border border-gray-200 bg-white p-6 text-center shadow-xs dark:border-neutral-800 dark:bg-neutral-950">
                     <h1 className="text-lg font-bold text-gray-900 dark:text-neutral-100">
                       Page Not Found
                     </h1>

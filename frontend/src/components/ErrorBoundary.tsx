@@ -37,7 +37,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     }
 
     return (
-      <div className="mx-auto my-12 max-w-lg rounded-xl border border-red-200 bg-white p-6 text-center shadow-sm dark:border-red-900/60 dark:bg-neutral-950">
+      <div className="mx-auto my-12 max-w-lg rounded-xl border border-red-200 bg-white p-6 text-center shadow-xs dark:border-red-900/60 dark:bg-neutral-950">
         <h1 className="text-lg font-bold text-red-700 dark:text-red-300">Something went wrong</h1>
         <p className="mt-2 text-sm text-gray-700 dark:text-neutral-300">
           {this.state.message || "An unexpected error occurred while rendering."}
