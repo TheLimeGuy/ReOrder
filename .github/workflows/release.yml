@@ -190,7 +190,7 @@ jobs:
           python packaging/windows/smoke_test.py --installer "dist/installer/ReOrder-Setup-${GITHUB_REF_NAME}-win-x64.exe" --checksums dist/installer/SHA256SUMS.txt --bundle-dir dist/ReOrder
 
       - name: Upload versioned Windows installer artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: reorder-windows-installer-release
           path: |
