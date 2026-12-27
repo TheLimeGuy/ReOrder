@@ -1,8 +1,11 @@
 import io
 import zipfile
 
+import pytest
+
 from app.reorder import (
     _percentile,
+    _resolve_recommended_qty,
     analyze_stock,
     compute_outlier_adjusted_average,
     export_reorder_csv,
@@ -293,3 +296,48 @@ def test_reorder_edge_cases_single_month_zero_negative_duplicate_and_missing_col
     assert res_min["items"][0]["averageSales"] == 0
     assert res_min["items"][0]["cost"] == 0.0
     assert res_min["items"][0]["margin"] == 0.0
+
+
+def test_resolve_recommended_qty_and_analyze_stock_scale_with_cover_months() -> None:
+    # Concrete examples from #176
+    assert _resolve_recommended_qty({"averageSales": 1, "inStock": 0}, cover_months=0.25) == 0
+    assert _resolve_recommended_qty({"averageSales": 3, "inStock": 0}, cover_months=0.75) == 2
+    assert _resolve_recommended_qty({"averageSales": 18, "inStock": 12}, cover_months=0.5) == 0
+
+    # Scaling across cover_months values
+    item = {"averageSales": 10, "inStock": 1}
+    assert _resolve_recommended_qty(item, cover_months=0.25) == 2  # 2.5 - 1 = 1.5 -> 2
+    assert _resolve_recommended_qty(item, cover_months=0.5) == 4  # 5 - 1 = 4
+    assert _resolve_recommended_qty(item, cover_months=0.75) == 6  # 7.5 - 1 = 6.5 -> 6 (banker's rounding)
+    assert _resolve_recommended_qty(item, cover_months=1.0) == 9  # 10 - 1 = 9
+
+    # Explicit recommendedQty takes precedence over cover_months fallback
+    assert _resolve_recommended_qty({"recommendedQty": 5, "averageSales": 10, "inStock": 1}, cover_months=0.25) == 5
+
+    # Invalid cover_months rejected when fallback is used
+    for bad in (0.0, -0.5, float("nan"), float("inf"), True):
+        with pytest.raises(ValueError, match="cover_months"):
+            _resolve_recommended_qty({"averageSales": 10, "inStock": 0}, cover_months=bad)  # type: ignore[arg-type]
+
+    # analyze_stock with cover_months != 1.0
+    csv_text = (
+        '"ITEMNO","DESCRIPTION","PERIOD 1","PERIOD 2","IN STOCK","COST","SUPPLIER"\n'
+        '"C1","LOW COVER ITEM",4,4,2,10,"SUP1"\n'
+        '"C2","NEEDED AT HALF",4,4,1,10,"SUP1"\n'
+    )
+    df = load_stock_dataframe(csv_text.encode("cp1252"))
+    res_half = analyze_stock(df, needs_order_only=False, cover_months=0.5)
+    by_no = {it["itemNo"]: it for it in res_half["items"]}
+    assert by_no["C1"]["needsOrder"] is False  # 2 < 4 * 0.5 (2.0) is False
+    assert by_no["C2"]["needsOrder"] is True  # 1 < 4 * 0.5 (2.0) is True
+    assert _resolve_recommended_qty(by_no["C1"], cover_months=0.5) == 0
+    assert _resolve_recommended_qty(by_no["C2"], cover_months=0.5) == 1
+    assert res_half["reorderCount"] == 1
+
+    res_full = analyze_stock(df, needs_order_only=False, cover_months=1.0)
+    by_no_full = {it["itemNo"]: it for it in res_full["items"]}
+    assert by_no_full["C1"]["needsOrder"] is True
+    assert by_no_full["C2"]["needsOrder"] is True
+    assert _resolve_recommended_qty(by_no_full["C1"], cover_months=1.0) == 2
+    assert _resolve_recommended_qty(by_no_full["C2"], cover_months=1.0) == 3
+    assert res_full["reorderCount"] == 2

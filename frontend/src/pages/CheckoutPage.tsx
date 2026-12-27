@@ -18,6 +18,7 @@ import { PendingOrderBadges } from "../components/PendingOrderBadges";
 import { QtyStepper } from "../components/QtyStepper";
 import { SupplierDeliveryPanel } from "../components/SupplierDeliveryPanel";
 import { downloadBlobEndpoint } from "../hooks/useSharedCartAndOrders";
+import { computeRecommendedQty } from "../lib/stockViewHelpers";
 import {
   AddToCartItemInput,
   AddToOrderResponse,
@@ -116,7 +117,7 @@ export function CheckoutPage({
 
     for (const s of stockItems) {
       if (!s.needsOrder) continue;
-      const rec = Math.max(0, Math.round(s.averageSales - s.inStock));
+      const rec = computeRecommendedQty(s.averageSales, s.inStock, coverMonths);
       if (rec <= 0) continue;
       const pending = getPendingStatus(s.itemNo, s.itemNo);
       const totalQueued = pending.inCartQty + pending.onOrderQty;
@@ -146,7 +147,7 @@ export function CheckoutPage({
     );
 
     return { omitted, overItems };
-  }, [stockItems, cart.items, getPendingStatus]);
+  }, [stockItems, cart.items, getPendingStatus, coverMonths]);
 
   const handleCheckout = async (supplierKey: string) => {
     setCheckingOutKey(supplierKey);

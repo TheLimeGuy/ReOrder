@@ -14,7 +14,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
-from fastapi import Cookie, HTTPException, Request, status
+from fastapi import Cookie, Depends, HTTPException, Request, status
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, selectinload
 
@@ -607,3 +607,13 @@ def require_auth(
             )
         db.expunge(user)
         return user
+
+
+def require_admin(current_user: User = Depends(require_auth)) -> User:
+    """FastAPI dependency enforcing that the authenticated user has admin privileges."""
+    if not current_user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin privileges required",
+        )
+    return current_user

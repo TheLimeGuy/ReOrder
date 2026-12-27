@@ -81,6 +81,10 @@ def test_dockerfiles_and_nginx_meet_hardening_criteria() -> None:
     assert "proxy_buffering off;" in nginx_conf
     assert "proxy_pass http://backend:8000;" in nginx_conf
     assert "chunked_transfer_encoding off" not in nginx_conf
+    assert 'add_header X-Content-Type-Options "nosniff" always;' in nginx_conf
+    assert 'add_header X-Frame-Options "DENY" always;' in nginx_conf
+    assert 'add_header Referrer-Policy "no-referrer" always;' in nginx_conf
+    assert f'add_header Content-Security-Policy "{main_module._CSP_POLICY}" always;' in nginx_conf
 
 
 def test_compose_defines_postgres_backend_frontend_and_volumes() -> None:

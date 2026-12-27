@@ -1423,3 +1423,219 @@ def test_status_transition_guards_cancel_booked_in_and_resolve_ar() -> None:
     assert client.post(f"/api/orders/{ar_id_2}/cancel", json={"reason": "No longer needed"}).status_code == 200
     res_cancelled = client.post(f"/api/orders/{ar_id_2}/resolve", json={"note": "Should fail"})
     assert res_cancelled.status_code == 400
+
+
+def test_rescan_preserves_manual_grv_received_qty_on_unmatched_pdf() -> None:
+    client = make_authenticated_client()
+    assert client.post("/api/cart/items", json={"items": [_sample_item("GRV-MAN-1", qty=6)]}).status_code == 200
+    tid = client.post("/api/cart/checkout/syntech").json()["ticket"]["id"]
+    item_id = client.get(f"/api/orders/{tid}").json()["items"][0]["id"]
+
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "po", "is_revision": "false", "po_number": "PO-GRV-MAN-1"},
+            files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
+        ).status_code
+        == 200
+    )
+    # Re-scan with only PO present mentions GRV in error message
+    no_scan = client.post(f"/api/orders/{tid}/documents/rescan")
+    assert no_scan.status_code == 400
+    assert "GRV" in no_scan.json()["detail"]
+
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "quote", "is_revision": "false"},
+            files={"file": ("quote.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "sales_order", "is_revision": "false"},
+            files={"file": ("so.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
+        ).status_code
+        == 200
+    )
+
+    unmatched_grv_csv = b"SKU,Description,Qty,Unit Price\nUNMATCHED-SKU,Other Item,1,10.00\n"
+    grv = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "grv",
+            "is_revision": "false",
+            "reconciliation_json": json.dumps([{"itemId": item_id, "receivedQty": 6}]),
+        },
+        files={"file": ("grv.csv", unmatched_grv_csv, "text/csv")},
+    )
+    assert grv.status_code == 200
+    assert grv.json()["status"] == "booked_in"
+    assert grv.json()["items"][0]["receivedQty"] == 6
+
+    rescan = client.post(f"/api/orders/{tid}/documents/rescan")
+    assert rescan.status_code == 200
+    body = rescan.json()
+    assert body["items"][0]["receivedQty"] == 6
+    rescan_events = [e for e in body["events"] if e["eventType"] == "documents_rescanned"]
+    assert rescan_events
+    assert "GRV" in rescan_events[-1]["summary"]
+
+
+def test_grv_over_delivery_creates_qty_overage_and_preserves_quote_shortfall() -> None:
+    client = make_authenticated_client()
+    assert client.post("/api/cart/items", json={"items": [_sample_item("GRV-OV-1", qty=10)]}).status_code == 200
+    tid = client.post("/api/cart/checkout/syntech").json()["ticket"]["id"]
+    item_id = client.get(f"/api/orders/{tid}").json()["items"][0]["id"]
+
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "po", "is_revision": "false", "po_number": "PO-GRV-OV-1"},
+            files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={
+                "doc_type": "quote",
+                "is_revision": "false",
+                "reconciliation_json": json.dumps([{"itemId": item_id, "quotedQty": 6}]),
+            },
+            files={"file": ("quote.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "sales_order", "is_revision": "false"},
+            files={"file": ("so.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
+        ).status_code
+        == 200
+    )
+
+    grv = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "grv",
+            "is_revision": "false",
+            "reconciliation_json": json.dumps([{"itemId": item_id, "receivedQty": 12}]),
+        },
+        files={"file": ("grv.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
+    )
+    assert grv.status_code == 200
+    body = grv.json()
+    assert body["status"] == "booked_in"
+    assert body["items"][0]["receivedQty"] == 12
+    assert body["items"][0]["shortfallQty"] == 4
+    overages = [d for d in body["discrepancies"] if d["docType"] == "grv" and d["discrepancyType"] == "qty_overage"]
+    assert len(overages) == 1
+    assert overages[0]["expectedQty"] == 6
+    assert overages[0]["actualQty"] == 12
+
+    # Separate ticket: GRV short-delivery preserves prior quote shortfall cumulatively
+    assert client.post("/api/cart/items", json={"items": [_sample_item("GRV-SH-1", qty=10)]}).status_code == 200
+    tid2 = client.post("/api/cart/checkout/syntech").json()["ticket"]["id"]
+    item_id2 = client.get(f"/api/orders/{tid2}").json()["items"][0]["id"]
+    for doc_type, rec in (
+        ("po", None),
+        ("quote", [{"itemId": item_id2, "quotedQty": 6}]),
+        ("sales_order", None),
+        ("grv", [{"itemId": item_id2, "receivedQty": 4}]),
+    ):
+        data = {"doc_type": doc_type, "is_revision": "false"}
+        if doc_type == "po":
+            data["po_number"] = "PO-GRV-SH-1"
+        if rec is not None:
+            data["reconciliation_json"] = json.dumps(rec)
+        assert (
+            client.post(
+                f"/api/orders/{tid2}/documents",
+                data=data,
+                files={"file": (f"{doc_type}.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
+            ).status_code
+            == 200
+        )
+    assert client.get(f"/api/orders/{tid2}").json()["items"][0]["shortfallQty"] == 6
+
+
+def test_quote_shortfall_ar_preserves_is_new_item_and_quote_received_status() -> None:
+    client = make_authenticated_client()
+    new_item = _sample_item("NEW-AR-1", qty=10, unit_price=100.0)
+    new_item["isNewItem"] = True
+    assert client.post("/api/cart/items", json={"items": [new_item]}).status_code == 200
+    tid = client.post("/api/cart/checkout/syntech").json()["ticket"]["id"]
+    item_id = client.get(f"/api/orders/{tid}").json()["items"][0]["id"]
+
+    assert (
+        client.post(
+            f"/api/orders/{tid}/documents",
+            data={"doc_type": "po", "is_revision": "false", "po_number": "PO-NEW-AR-1"},
+            files={"file": ("po.pdf", MINIMAL_PDF_BYTES, "application/pdf")},
+        ).status_code
+        == 200
+    )
+
+    quote_csv = b"SKU,Description,Qty,Unit Price\nNEW-AR-1,Test Item NEW-AR-1,6,120.00\n"
+    q = client.post(
+        f"/api/orders/{tid}/documents",
+        data={
+            "doc_type": "quote",
+            "is_revision": "false",
+            "reconciliation_json": json.dumps([{"itemId": item_id, "quotedQty": 6, "quotedUnitPrice": 120.0}]),
+        },
+        files={"file": ("quote.csv", quote_csv, "text/csv")},
+    )
+    assert q.status_code == 200
+    q_body = q.json()
+    ar_id = q_body["createdActionTicketId"]
+    assert ar_id is not None
+
+    ar = client.get(f"/api/orders/{ar_id}").json()
+    assert ar["status"] == "quote_received"
+    assert ar["items"][0]["isNewItem"] is True
+
+    # Escalate discrepancy also preserves isNewItem
+    disc_id = q_body["discrepancies"][0]["id"]
+    esc = client.post(f"/api/orders/{tid}/discrepancies/escalate", json={"discrepancyIds": [disc_id]})
+    assert esc.status_code == 200
+    esc_ar_id = esc.json()["createdActionTicketId"]
+    esc_ar = client.get(f"/api/orders/{esc_ar_id}").json()
+    assert esc_ar["items"][0]["isNewItem"] is True
+
+    # Re-add shortfall to cart preserves isNewItem
+    readd = client.post(f"/api/orders/{ar_id}/readd-to-cart")
+    assert readd.status_code == 200
+    cart_items = client.get("/api/cart").json()["items"]
+    assert len(cart_items) == 1
+    assert cart_items[0]["sku"] == "NEW-AR-1"
+    assert cart_items[0]["isNewItem"] is True
+
+
+def test_add_cart_to_ticket_rejects_max_qty_overflow() -> None:
+    client = make_authenticated_client()
+    assert (
+        client.post(
+            "/api/cart/items", json={"items": [_sample_item("BIG-1", supplier="Mustek", qty=600_000)]}
+        ).status_code
+        == 200
+    )
+    tid = client.post("/api/cart/checkout/mustek").json()["ticket"]["id"]
+
+    assert (
+        client.post(
+            "/api/cart/items", json={"items": [_sample_item("BIG-1", supplier="Mustek", qty=600_000)]}
+        ).status_code
+        == 200
+    )
+    overflow = client.post(f"/api/cart/add-to-order/mustek/{tid}")
+    assert overflow.status_code == 400
+    assert "exceeds maximum" in overflow.json()["detail"].lower()
+
+    ticket = client.get(f"/api/orders/{tid}").json()
+    assert ticket["items"][0]["currentQty"] == 600_000
