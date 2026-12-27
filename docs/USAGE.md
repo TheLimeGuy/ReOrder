@@ -49,6 +49,7 @@ Start with the three synthetic files in the repository:
    - ReOrder saves it as `backend/data/active_stock.bin`, updates `activeStockName` in `backend/data/device_state.json`, and bumps `datasetEpoch` so all open browsers stay in sync.
 3. Click **Supplier Feeds** in the drawer and upload both `examples/supplier-feed.sample.xml` and `examples/distributor-stocklist.sample.csv`.
    - Both files are stored under `backend/data/feeds/` and automatically parsed into the unified supplier item schema.
+4. *(Optional)* **REST/JSON Supplier API Connectors:** Open the **REST API Connectors** tab inside **Supplier Feeds** to configure live JSON endpoints using `SUPPLIER_API_*` environment variables for credentials. See [SUPPLIER_FEEDS.md](SUPPLIER_FEEDS.md) for schema, mapping, and file-size limit details.
 
 ### Option B — Place Files Directly on Disk (Local / Standalone)
 
@@ -106,7 +107,9 @@ Navigate to **Cart** (`/checkout`):
 - Download exports directly from the cart (or from an existing order ticket):
   - **PO CSV** (bulk or per supplier) for creating purchase orders.
   - **Fincon Stock Import CSV** (54-column schema, all-supplier or per supplier) for importing new SKUs into Fincon Accounting—cell values are neutralized against CSV formula injection.
+- **Free-Delivery Minimums & Urgent Top-Up Suggestions:** Expand the delivery panel on a supplier card to set or clear that supplier's free-delivery threshold (`PUT /api/suppliers/delivery-minimums/{supplierKey}`). ReOrder tracks progress toward the threshold and suggests low-cover items from the full catalog to top up the order.
 - Click **Checkout** for a supplier to create a persistent **Order Ticket** (or append items to an open ticket for the same supplier).
+- For details on `STOCKLEVELINFO.TXT` columns, the 54-column Fincon Stock Import CSV schema, and same-brand duplicate routing, see [FINCON_INTEGRATION.md](FINCON_INTEGRATION.md).
 
 ---
 
@@ -129,7 +132,26 @@ Open any ticket (`/orders/:ticketId`) to move it through the full purchasing lif
 
 ---
 
-## 7. Cleaning Up Sample Data
+## 7. Public Customer Price List (`/pricing`) & Pricing Settings
+
+ReOrder exposes an unauthenticated customer-safe price list at `/pricing` backed by `GET /api/public/pricing/items`:
+
+- **Customer browsing (no login required):** Displays only public fields (`sku`, `description`, `category`, `imageUrl`, `availability`, and `priceInclVat` in `ZAR`). Internal `cost`, `margin`, `supplier`, and sales history are never exposed. Supports search, category filtering, sorting (`description`, `sku`, `category`, `price_asc`, `price_desc`), `In stock only`, Cards/Table views, and pagination (`12`/`24`/`48`/`96`).
+- **Staff Pricing Settings:** While signed in, click **Pricing Settings** on `/pricing` to configure `VAT %`, `Default Margin %`, per-category margin overrides, and rounding mode (`exact`, `nearest_1`, `nearest_5`, or `dot_99`). Settings persist in `backend/data/pricing_settings.json`.
+
+---
+
+## 8. In-App Feedback Reporting
+
+Signed-in users can click the **Send Feedback** button (header on desktop, or **Menu & Options** drawer on mobile) to submit a bug report or feature request (`POST /api/feedback`):
+
+- Optionally attach safe UI context (`route`, `viewMode`, and `datasetEpoch`).
+- Submissions persist in the configured database (`feedback_submissions` in SQLite or PostgreSQL) and are rate-limited to `5` requests per `300` seconds per IP/user.
+- When both `GITHUB_FEEDBACK_TOKEN` and `GITHUB_FEEDBACK_REPO` are configured on the backend, ReOrder also forwards submissions to GitHub Issues.
+
+---
+
+## 9. Cleaning Up Sample Data
 
 When you are ready to switch to real files:
 
