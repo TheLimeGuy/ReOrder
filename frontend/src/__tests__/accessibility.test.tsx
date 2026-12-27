@@ -399,11 +399,14 @@ describe("WCAG AA accessibility across lightbox, table headers, popovers, combob
           loadedFeeds: [
             {
               feedId: "feed-1",
+              name: "Syntech",
               supplierName: "Syntech",
-              fileName: "syntech.xml",
+              source: "upload",
+              format: "xml",
               itemCount: 10,
-              loadedAt: "2026-12-20T00:00:00Z",
-              sourceType: "upload",
+              hasStock: true,
+              hasPrice: true,
+              hasImages: false,
             },
           ],
         });
@@ -440,7 +443,7 @@ describe("WCAG AA accessibility across lightbox, table headers, popovers, combob
     await user.click(screen.getByLabelText("FD"));
     await user.keyboard("{Escape}");
 
-    const searchInput = screen.getByRole("searchbox");
+    const searchInput = screen.getByLabelText("Search item number or description");
     await user.type(searchInput, "PSD34G16002");
 
     expect(
