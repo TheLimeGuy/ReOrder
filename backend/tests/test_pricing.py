@@ -667,3 +667,41 @@ def test_pricing_catalog_cache_hits_and_invalidates(tmp_path: Path, monkeypatch:
         xml_registry._feeds.clear()
         xml_registry._feeds.update(orig_feeds)
         pricing_module.invalidate_pricing_catalog_cache()
+
+
+def test_query_public_pricing_items_does_not_mutate_cached_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stock_file, feeds_dir = _setup_catalog_and_feeds(tmp_path, monkeypatch)
+    orig_feeds = dict(xml_registry._feeds)
+    try:
+        pricing_module.invalidate_pricing_catalog_cache()
+        xml_registry._feeds.clear()
+
+        pricing_module.query_public_pricing_items(
+            sort="description",
+            page_size=50,
+            default_stock_file=stock_file,
+            feeds_dir=feeds_dir,
+        )
+        assert len(pricing_module._pricing_catalog_cache) == 1
+        cached_items, _cached_cats, _vat = next(iter(pricing_module._pricing_catalog_cache.values()))
+        original_order = [it["sku"] for it in cached_items]
+        original_ids = [id(it) for it in cached_items]
+
+        for sort_mode in ("sku", "category", "price_asc", "price_desc", "description"):
+            res = pricing_module.query_public_pricing_items(
+                sort=sort_mode,
+                page_size=50,
+                default_stock_file=stock_file,
+                feeds_dir=feeds_dir,
+            )
+            assert len(res["items"]) == len(original_order)
+            after_items, _after_cats, _after_vat = next(iter(pricing_module._pricing_catalog_cache.values()))
+            assert after_items is cached_items
+            assert [it["sku"] for it in after_items] == original_order
+            assert [id(it) for it in after_items] == original_ids
+    finally:
+        xml_registry._feeds.clear()
+        xml_registry._feeds.update(orig_feeds)
+        pricing_module.invalidate_pricing_catalog_cache()

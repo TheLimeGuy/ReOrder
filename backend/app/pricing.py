@@ -635,7 +635,7 @@ def query_public_pricing_items(
     settings: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Filter, sort, and paginate the customer-safe public pricing catalog."""
-    items, categories, vat_pct = _build_public_pricing_catalog_cached(
+    items, categories, vat_pct = build_public_pricing_catalog(
         stock_bytes=stock_bytes,
         default_stock_file=default_stock_file,
         feeds_dir=feeds_dir,
