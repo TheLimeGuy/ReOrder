@@ -35,6 +35,7 @@ from app.auth import (
     get_cors_origins,
     is_cookie_secure,
     login_rate_limiter,
+    require_admin,
     require_auth,
     require_csrf,
     revoke_auth_session,
@@ -676,7 +677,7 @@ def get_dictionary() -> dict[str, Any]:
     return load_dictionary()
 
 
-@protected_router.put("/dictionary")
+@protected_router.put("/dictionary", dependencies=[Depends(require_admin)])
 def update_dictionary(payload: DictionaryUpdateRequest) -> dict[str, Any]:
     updates = payload.model_dump(exclude_unset=True, exclude={"sizePattern"})
     with dictionary_lock:
@@ -937,7 +938,7 @@ def list_connectors() -> dict[str, Any]:
     return {"connectors": supplier_connectors.connector_manager.list_connectors()}
 
 
-@protected_router.post("/connectors", status_code=201)
+@protected_router.post("/connectors", status_code=201, dependencies=[Depends(require_admin)])
 def create_connector(payload: SupplierConnectorRequest) -> dict[str, Any]:
     try:
         connector = supplier_connectors.connector_manager.create_connector(payload.model_dump())
@@ -951,7 +952,7 @@ def create_connector(payload: SupplierConnectorRequest) -> dict[str, Any]:
     }
 
 
-@protected_router.put("/connectors/{connector_id}")
+@protected_router.put("/connectors/{connector_id}", dependencies=[Depends(require_admin)])
 def update_connector(connector_id: str, payload: SupplierConnectorRequest) -> dict[str, Any]:
     try:
         connector, invalidated = supplier_connectors.connector_manager.update_connector(
@@ -977,7 +978,7 @@ def update_connector(connector_id: str, payload: SupplierConnectorRequest) -> di
     }
 
 
-@protected_router.delete("/connectors/{connector_id}")
+@protected_router.delete("/connectors/{connector_id}", dependencies=[Depends(require_admin)])
 def delete_connector(connector_id: str) -> dict[str, Any]:
     try:
         deleted = supplier_connectors.connector_manager.delete_connector(connector_id)
@@ -996,7 +997,7 @@ def delete_connector(connector_id: str) -> dict[str, Any]:
     }
 
 
-@protected_router.post("/connectors/{connector_id}/refresh")
+@protected_router.post("/connectors/{connector_id}/refresh", dependencies=[Depends(require_admin)])
 async def refresh_connector(
     connector_id: str,
     force: bool = Query(default=True),
@@ -1359,7 +1360,7 @@ def get_stock_import_defaults() -> dict[str, Any]:
     }
 
 
-@protected_router.put("/stock-import/defaults")
+@protected_router.put("/stock-import/defaults", dependencies=[Depends(require_admin)])
 def update_stock_import_defaults(payload: StockImportDefaultsRequest) -> dict[str, Any]:
     saved = stock_import.save_stock_import_defaults(payload.model_dump())
     return {"defaults": saved}
@@ -1382,7 +1383,7 @@ def get_pricing_settings() -> dict[str, Any]:
     }
 
 
-@protected_router.put("/pricing/settings")
+@protected_router.put("/pricing/settings", dependencies=[Depends(require_admin)])
 def update_pricing_settings(payload: PricingSettingsRequest) -> dict[str, Any]:
     saved = pricing.save_pricing_settings(payload.model_dump())
     return {"settings": saved}

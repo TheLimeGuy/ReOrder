@@ -711,3 +711,91 @@ def test_server_bound_actor_identity_ignores_spoofed_names(
     assert esc_data["events"][0]["actorName"] == "Sarah"
     ar_ticket = client.get(f"/api/orders/{esc_data['createdActionTicketId']}").json()
     assert ar_ticket["events"][0]["actorName"] == "Sarah"
+
+
+def test_admin_role_enforced_on_config_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))],
+    )
+    monkeypatch.setattr(main_module.xml_registry, "sync_local_directory", lambda _d: [])
+
+    admin_client = make_authenticated_client(
+        username="admin_cfg",
+        password="AdminPassword!123",
+        is_admin=True,
+    )
+    viewer_client = make_authenticated_client(
+        username="viewer_cfg",
+        password="ViewerPassword!123",
+        is_admin=False,
+    )
+
+    connector_payload = {
+        "name": "Viewer Test API",
+        "supplierName": "TestSup",
+        "connectorType": "rest_json",
+        "enabled": True,
+        "endpointUrl": "https://api.supplier.example/v1/products",
+        "itemsPath": "items",
+        "fieldMapping": {"sku": "code", "description": "title"},
+    }
+
+    # Admin can create a connector (201) and mutate global config (200)
+    dict_ok = admin_client.put("/api/dictionary", json={"synonyms": {"blk": "black"}})
+    assert dict_ok.status_code == 200
+
+    pricing_ok = admin_client.put(
+        "/api/pricing/settings",
+        json={"vatPct": 15.0, "defaultMarginPct": 20.0, "categoryMargins": {}, "roundingMode": "exact"},
+    )
+    assert pricing_ok.status_code == 200
+
+    stock_ok = admin_client.put(
+        "/api/stock-import/defaults",
+        json={"taxcode": 1, "pstruc": 1},
+    )
+    assert stock_ok.status_code == 200
+
+    conn_create = admin_client.post("/api/connectors", json=connector_payload)
+    assert conn_create.status_code == 201, conn_create.text
+    connector_id = conn_create.json()["connector"]["id"]
+
+    conn_update = admin_client.put(
+        f"/api/connectors/{connector_id}",
+        json={**connector_payload, "name": "Updated Admin API"},
+    )
+    assert conn_update.status_code == 200
+
+    # Non-admin receives HTTP 403 on all privileged global config & connector mutations
+    assert viewer_client.put("/api/dictionary", json={"synonyms": {"wht": "white"}}).status_code == 403
+    assert (
+        viewer_client.put(
+            "/api/pricing/settings",
+            json={"vatPct": 10.0, "defaultMarginPct": 5.0, "categoryMargins": {}, "roundingMode": "exact"},
+        ).status_code
+        == 403
+    )
+    assert (
+        viewer_client.put(
+            "/api/stock-import/defaults",
+            json={"taxcode": 2, "pstruc": 2},
+        ).status_code
+        == 403
+    )
+    assert viewer_client.post("/api/connectors", json=connector_payload).status_code == 403
+    assert viewer_client.put(f"/api/connectors/{connector_id}", json=connector_payload).status_code == 403
+    assert viewer_client.post(f"/api/connectors/{connector_id}/refresh").status_code == 403
+    assert viewer_client.delete(f"/api/connectors/{connector_id}").status_code == 403
+
+    # Non-admin still retains read access to GET endpoints
+    assert viewer_client.get("/api/dictionary").status_code == 200
+    assert viewer_client.get("/api/pricing/settings").status_code == 200
+    assert viewer_client.get("/api/stock-import/defaults").status_code == 200
+    assert viewer_client.get("/api/connectors").status_code == 200
+
+    # Admin can delete the connector (200)
+    assert admin_client.delete(f"/api/connectors/{connector_id}").status_code == 200
