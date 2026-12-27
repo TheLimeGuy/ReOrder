@@ -510,3 +510,15 @@ def test_stdlib_xlsx_shared_strings_and_security_rejections() -> None:
         )
     with pytest.raises(DocumentSecurityError):
         _read_xlsx_stdlib(xxe_buf.getvalue())
+
+
+def test_evaluate_item_discrepancies_zero_po_unit_price() -> None:
+    descs = evaluate_item_discrepancies(po_qty=5, po_unit_price=0.0, doc_qty=5, doc_unit_price=125.0)
+    assert len(descs) == 1
+    assert descs[0]["discrepancyType"] == "price_increase"
+    assert descs[0]["expectedUnitPrice"] == 0.0
+    assert descs[0]["actualUnitPrice"] == 125.0
+    assert descs[0]["priceDiff"] == 125.0
+    assert descs[0]["priceDiffPct"] is None
+
+    assert evaluate_item_discrepancies(po_qty=5, po_unit_price=0.0, doc_qty=5, doc_unit_price=0.0) == []

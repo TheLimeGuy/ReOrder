@@ -1344,19 +1344,33 @@ def evaluate_item_discrepancies(
                 }
             )
 
-    if doc_unit_price is not None and po_unit_price > 0 and (doc_qty is None or doc_qty > 0):
-        diff = round(doc_unit_price - po_unit_price, 2)
-        if abs(diff) > tolerance:
-            diff_pct = round((diff / po_unit_price) * 100.0, 2)
+    if doc_unit_price is not None and (doc_qty is None or doc_qty > 0):
+        if po_unit_price > 0:
+            diff = round(doc_unit_price - po_unit_price, 2)
+            if abs(diff) > tolerance:
+                diff_pct = round((diff / po_unit_price) * 100.0, 2)
+                discrepancies.append(
+                    {
+                        "discrepancyType": "price_increase" if diff > 0 else "price_decrease",
+                        "expectedQty": po_qty,
+                        "actualQty": doc_qty,
+                        "expectedUnitPrice": round(po_unit_price, 2),
+                        "actualUnitPrice": round(doc_unit_price, 2),
+                        "priceDiff": diff,
+                        "priceDiffPct": diff_pct,
+                    }
+                )
+        elif po_unit_price == 0 and doc_unit_price > tolerance:
+            diff = round(doc_unit_price, 2)
             discrepancies.append(
                 {
-                    "discrepancyType": "price_increase" if diff > 0 else "price_decrease",
+                    "discrepancyType": "price_increase",
                     "expectedQty": po_qty,
                     "actualQty": doc_qty,
-                    "expectedUnitPrice": round(po_unit_price, 2),
-                    "actualUnitPrice": round(doc_unit_price, 2),
+                    "expectedUnitPrice": 0.0,
+                    "actualUnitPrice": diff,
                     "priceDiff": diff,
-                    "priceDiffPct": diff_pct,
+                    "priceDiffPct": None,
                 }
             )
 
