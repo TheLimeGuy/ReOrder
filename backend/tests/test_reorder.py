@@ -293,3 +293,31 @@ def test_reorder_edge_cases_single_month_zero_negative_duplicate_and_missing_col
     assert res_min["items"][0]["averageSales"] == 0
     assert res_min["items"][0]["cost"] == 0.0
     assert res_min["items"][0]["margin"] == 0.0
+
+
+def test_load_stock_dataframe_utf8_bom_preserves_itemno_and_cost() -> None:
+    raw_csv = (
+        '"ITEMNO","DESCRIPTION","CAT","PERIOD 1","PERIOD 2","MARGIN","IN STOCK","COST","SUPPLIER"\n'
+        '"BOM-001","UTF-8 BOM TEST ITEM","CAT1",4,6,25.0,1,199.95,"SUP A"\n'
+        '"BOM-002","SECOND ITEM — DASH","CAT2",2,2,30.0,0,49.50,"SUP B"\n'
+    )
+    bom_bytes = b"\xef\xbb\xbf" + raw_csv.encode("utf-8")
+    plain_bytes = raw_csv.encode("cp1252", errors="replace")
+
+    table_bom = load_stock_dataframe(bom_bytes)
+    table_plain = load_stock_dataframe(plain_bytes)
+
+    assert len(table_bom.rows) == len(table_plain.rows) == 2
+    assert [r["ITEMNO"] for r in table_bom.rows] == ["BOM-001", "BOM-002"]
+    assert [r["COST"] for r in table_bom.rows] == [199.95, 49.5]
+
+    client = make_authenticated_client()
+    res = client.post(
+        "/api/analyze?needs_order_only=false",
+        files={"file": ("STOCKLEVELINFO.TXT", bom_bytes, "text/plain")},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["totalCount"] == 2
+    assert data["allItemNos"] == ["BOM-001", "BOM-002"]
+    assert data["items"][0]["cost"] == 199.95

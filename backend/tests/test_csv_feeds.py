@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 import app.main as main_module
-from app.csv_feeds import parse_csv_feed
+from app.csv_feeds import _detect_delimiter, _parse_csv_price, parse_csv_feed
 from app.description_matcher import (
     CatalogMatchContext,
     assign_similarity_groups,
@@ -75,7 +75,7 @@ def test_parse_mustek_format_csv() -> None:
     assert first["stockQty"] == 14
     assert first["price"] == 1855.0
     assert first["brand"] == "Eaton"
-    assert first["category"] == "Eaton"
+    assert first["category"] is None
     assert first["barcode"] == "3553340704277"
     assert first["imageUrl"] == "https://api.mustek.co.za/customer/PartImage.ashx?partnum=5E1200UI"
 
@@ -402,3 +402,28 @@ def test_brand_query_does_not_fuzzy_match_unrelated_words() -> None:
     # Unlisted typo still uses Levenshtein fallback
     typo_res = search_unmatched_supplier_items("mecerx", supplier_items, ctx)
     assert [it["sku"] for it in typo_res["items"]] == ["A2457N"]
+
+
+def test_csv_price_currency_anchoring_and_multiline_delimiter() -> None:
+    assert _parse_csv_price("3R4") is None
+    assert _parse_csv_price("12R") is None
+    assert _parse_csv_price("1R25") is None
+    assert _parse_csv_price("12r99") is None
+    assert _parse_csv_price("R 199.95") == 199.95
+    assert _parse_csv_price("R120.00") == 120.0
+    assert _parse_csv_price("ZAR 1,200.50") == 1200.5
+
+    multiline_semi_csv = 'SKU;Description;Price;Stock\nSKU1;"a,b\nc,d\ne,f";100;5\nSKU2;"plain,desc";200;3\n'
+    assert _detect_delimiter(multiline_semi_csv) == ";"
+
+
+def test_productline_is_brand_does_not_pollute_category() -> None:
+    csv_bytes = (
+        "ItemId,Description,QtyAvailable,Price,SupplierItemId,ProductLine,UPCBarcode\n"
+        "5E1200UI,Eaton 5E 1200VA Line Interactive UPS,14,1855.00,5E1200UI,Eaton,3553340704277\n"
+    ).encode("utf-8")
+    supplier_name, items, _ = parse_csv_feed(io.BytesIO(csv_bytes), filename="MustekStock.csv")
+    assert supplier_name == "Mustek"
+    assert len(items) == 1
+    assert items[0]["brand"] == "Eaton"
+    assert items[0]["category"] is None

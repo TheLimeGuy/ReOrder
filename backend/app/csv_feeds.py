@@ -131,8 +131,11 @@ _CAMEL_RE_1 = re.compile(r"([a-z0-9])([A-Z])")
 _CAMEL_RE_2 = re.compile(r"([A-Z]+)([A-Z][a-z])")
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 _BARCODE_RE = re.compile(r"^\d{8,14}$")
+_CURRENCY_WORDS_RE = re.compile(r"(?i)\b(?:zar|usd|eur|gbp|aud|cad|ex\.?\s*vat|excl\.?\s*vat|incl\.?\s*vat|vat)\b")
+_LEADING_CURRENCY_RE = re.compile(r"(?i)^\s*(?:[$€£¥]|r(?=\s*[\d.,]))\s*")
+_TRAILING_CURRENCY_RE = re.compile(r"\s*[$€£¥]\s*$")
 _CURRENCY_RE = re.compile(
-    r"(?i)(?:\b(?:zar|usd|eur|gbp|aud|cad|ex\.?\s*vat|excl\.?\s*vat|incl\.?\s*vat|vat)\b|[rR$€£¥])"
+    r"(?i)(?:\b(?:zar|usd|eur|gbp|aud|cad|ex\.?\s*vat|excl\.?\s*vat|incl\.?\s*vat|vat)\b|^\s*(?:[$€£¥]|r(?=\s*[\d.,]))|\s*[$€£¥]\s*$)"
 )
 _DATE_OR_VERSION_RE = re.compile(r"^(?:\d{4}[-_]?\d{2}[-_]?\d{2}|v\d+(?:\.\d+)*|\d+)$", re.I)
 
@@ -179,8 +182,10 @@ def _parse_csv_price(raw: str) -> float | None:
     s = raw.replace("\u00a0", " ").strip()
     if not s:
         return None
-    # Strip leading/trailing currency tokens/symbols
-    s = _CURRENCY_RE.sub("", s).strip()
+    # Strip leading/trailing currency tokens/symbols without stripping bare 'R' inside codes like '3R4' or '12R'
+    s = _CURRENCY_WORDS_RE.sub("", s).strip()
+    s = _LEADING_CURRENCY_RE.sub("", s)
+    s = _TRAILING_CURRENCY_RE.sub("", s).strip()
     s = s.strip(" \t,;:-")
     if not s:
         return None
@@ -260,9 +265,10 @@ def _decode_csv_bytes(raw: bytes) -> str:
 
 
 def _detect_delimiter(text: str) -> str:
-    non_empty_lines = [ln for ln in text.splitlines() if ln.strip()][:20]
-    if not non_empty_lines:
+    if not text or not text.strip():
         raise ValueError("CSV file has no content")
+
+    non_empty_lines = [ln for ln in text.splitlines() if ln.strip()][:20]
     sample = "\n".join(non_empty_lines)
 
     sniffed: str | None = None
@@ -274,23 +280,30 @@ def _detect_delimiter(text: str) -> str:
         pass
 
     best_delim: str | None = None
-    best_score = (-1, -1, -1)
+    best_score = (-1.0, -1, -1, -1)
 
     for delim in _CANDIDATE_DELIMITERS:
         try:
-            parsed = list(csv.reader(non_empty_lines[:15], delimiter=delim))
+            reader = csv.reader(io.StringIO(text), delimiter=delim)
+            parsed: list[list[str]] = []
+            for row in reader:
+                if any(c.strip() for c in row):
+                    parsed.append(row)
+                    if len(parsed) >= 15:
+                        break
         except csv.Error:
             continue
-        widths = [len(row) for row in parsed if any(c.strip() for c in row)]
+        widths = [len(row) for row in parsed]
         if not widths:
             continue
         counts = Counter(widths)
         modal_width, modal_freq = counts.most_common(1)[0]
         if modal_width < 2:
             continue
-        # Prefer sniffed delimiter when tied on consistency & width
+        # Prefer consistent row widths across parsed records (prevents quoted multiline fields from splitting on wrong delimiter)
+        consistency = round(modal_freq / len(widths), 4)
         is_sniffed = 1 if delim == sniffed else 0
-        score = (modal_freq, modal_width, is_sniffed)
+        score = (consistency, modal_freq, modal_width, is_sniffed)
         if score > best_score:
             best_score = score
             best_delim = delim
@@ -968,8 +981,9 @@ def parse_csv_feed(
 
         vendor_code = _cell(row, "vendorCode") or sku or None
         brand = _cell(row, "brand") or None
+        # Leave category unset when ProductLine was mapped to brand so description rules infer categories cleanly.
         raw_cat = _cell(row, "category")
-        category = raw_cat or (brand if productline_is_brand else None)
+        category = None if (productline_is_brand and not raw_cat) else (raw_cat or None)
 
         raw_barcode = _cell(row, "barcode")
         barcode = raw_barcode if raw_barcode and raw_barcode != "0" else None
