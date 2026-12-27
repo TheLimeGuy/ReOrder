@@ -1,0 +1,43 @@
+name: Feature Request
+description: Propose a new feature or enhancement aligned with ReOrder's engineering standards.
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Proposals should align with ReOrder's core release goals: zero-prerequisite deployment, Flowbite React docs compliance on the frontend, and minimal stdlib-first Python dependencies on the backend.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What workflow gap or limitation does this solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the desired behavior, API/UI surface, and any configuration changes.
+    validations:
+      required: true
+
+  - type: input
+    id: prerequisites
+    attributes:
+      label: Prerequisite Issues (Optional)
+      description: List any issue numbers that must merge to `main` first (e.g., `#86, #87`), or `None`.
+      placeholder: "None"
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: standards
+    attributes:
+      label: Engineering Standards Alignment
+      options:
+        - label: Frontend UI changes follow official Flowbite React docs and `frontend/src/theme/amoledTheme.ts` (no competing UI kits).
+        - label: Backend changes are Python stdlib-first and avoid adding unnecessary external dependencies.
+        - label: Sample data, screenshots, and tests use only synthetic/anonymized data.

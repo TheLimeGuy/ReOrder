@@ -1,0 +1,1113 @@
+{
+  "synonyms": {
+    "bk": "black",
+    "blk": "black",
+    "wh": "white",
+    "wht": "white",
+    "gry": "grey",
+    "gray": "grey",
+    "slv": "silver",
+    "bt": "bluetooth",
+    "adaptor": "adapter",
+    "mice": "mouse",
+    "hs": "headset",
+    "cab": "cable",
+    "cbl": "cable",
+    "kb": "keyboard",
+    "pwr": "power",
+    "dp": "displayport",
+    "dk": "desktop",
+    "nb": "notebook",
+    "batt": "battery",
+    "ext": "external",
+    "int": "internal",
+    "orig": "original",
+    "w11h": "win11home",
+    "win11h": "win11home",
+    "11home": "win11home",
+    "11h": "win11home",
+    "w11p": "win11pro",
+    "win11p": "win11pro",
+    "11pro": "win11pro",
+    "11p": "win11pro",
+    "w10p": "win10pro",
+    "gy": "grey",
+    "headsets": "headset",
+    "laptop": "notebook",
+    "pgi-1400": "1400",
+    "pgi1400": "1400",
+    "dbl": "double",
+    "microb": "micro-b",
+    "2.4g": "2.4ghz",
+    "poe+": "poe",
+    "fd": "flashdrive",
+    "pendrive": "flashdrive",
+    "thumbdrive": "flashdrive",
+    "blu": "blue",
+    "inkbottle": "ink",
+    "pg-445": "445",
+    "cl-446": "446",
+    "clr": "colour",
+    "ug": "ugreen",
+    "org": "original",
+    "enclosures": "enclosure",
+    "unshield": "unshielded",
+    "braid": "braided",
+    "2in1": "2-in-1",
+    "dvdrw": "dvd-rw",
+    "logi": "logitech",
+    "cordless": "wireless",
+    "mups": "ups",
+    "transmemory": "flashdrive",
+    "usb2.0": "usb2",
+    "usb3.0": "usb3",
+    "1440p": "qhd",
+    "2160p": "4k",
+    "uhd": "4k",
+    "corded": "wired",
+    "pci-e": "pcie",
+    "1080p": "fhd",
+    "240gb": "256gb",
+    "250gb": "256gb",
+    "480gb": "512gb",
+    "500gb": "512gb",
+    "960gb": "1tb",
+    "sata3": "sata",
+    "ironwolf": "nas",
+    "skyhawk": "surveillance",
+    "toploaders": "toploader",
+    "backpacks": "backpack",
+    "sleeves": "sleeve",
+    "microsdhc": "microsd",
+    "microsdxc": "microsd",
+    "on-line": "online",
+    "dsub": "vga",
+    "d-sub": "vga"
+  },
+  "typos": {
+    "logitec": "logitech",
+    "usiversal": "universal",
+    "ldinio": "ldnio",
+    "sandiskk": "sandisk",
+    "blutooth": "bluetooth",
+    "wireles": "wireless",
+    "adapotr": "adapter",
+    "reddragon": "redragon",
+    "catridge": "cartridge",
+    "benfe": "benfei",
+    "hikisemi": "hiksemi",
+    "genric": "generic",
+    "asdtrum": "astrum",
+    "astru": "astrum",
+    "astr": "astrum",
+    "inky": "ink",
+    "lightninng": "lightning",
+    "extention": "extension",
+    "3.o": "3.0",
+    "cjic42p": "sjic42p",
+    "lc-40": "gi-40",
+    "cl-40": "gi-40",
+    "gl-40": "gi-40",
+    "7-150u": "u7-150",
+    "hyniz": "hynix",
+    "expertb": "expertbook",
+    "xpbook": "expertbook",
+    "offlineups": "offline ups",
+    "3200hz": "3200mhz",
+    "hisekmi": "hiksemi",
+    ".240gb": "240gb",
+    ".250gb": "250gb",
+    ".256gb": "256gb",
+    ".480gb": "480gb",
+    ".500gb": "500gb",
+    ".512gb": "512gb",
+    ".960gb": "960gb",
+    ".1tb": "1tb",
+    ".2tb": "2tb",
+    "4800mz": "4800mhz",
+    "5600mz": "5600mhz",
+    "3200mz": "3200mhz",
+    "65wattt": "65w",
+    "micros": "microsd"
+  },
+  "phraseReplacements": {
+    "type c": "usb-c",
+    "type-c": "usb-c",
+    "usb c": "usb-c",
+    "usbc": "usb-c",
+    "usb a": "usb-a",
+    "type a": "usb-a",
+    "type-a": "usb-a",
+    "micro sd": "microsd",
+    "sd card": "sdcard",
+    "usb flash drive": "flashdrive",
+    "usb flashdrive": "flashdrive",
+    "flash drive": "flashdrive",
+    "flash disk": "flashdrive",
+    "thumb drive": "flashdrive",
+    "power bank": "powerbank",
+    "hard drive": "hdd",
+    "ink bottle": "ink",
+    "m to m": "male-to-male",
+    "mouse pad": "mousepad",
+    "range extender": "range-extender",
+    "label roll": "label-roll",
+    "maintenance box": "maintenance-box",
+    "cooler master": "coolermaster",
+    "team group": "teamgroup",
+    "tp link": "tp-link",
+    "win 11 pro": "win11pro",
+    "win 11 home": "win11home",
+    "windows 11 pro": "win11pro",
+    "windows 11 home": "win11home",
+    "11 pro": "win11pro",
+    "11 home": "win11home",
+    "to c": "to usb-c",
+    "to a": "to usb-a",
+    "usb mini": "mini-usb",
+    "usb a to mini": "usb-a to mini-usb",
+    "micro usb": "micro-usb",
+    "mini usb": "mini-usb",
+    "micro b": "micro-b",
+    "usb to type c": "usb-a to usb-c",
+    "usb to type-c": "usb-a to usb-c",
+    "usb to usb-c": "usb-a to usb-c",
+    "usb to usbc": "usb-a to usb-c",
+    "usb-a to type c": "usb-a to usb-c",
+    "usb-a to type-c": "usb-a to usb-c",
+    "usb a to c": "usb-a to usb-c",
+    "a to c": "usb-a to usb-c",
+    "c to c": "usb-c to usb-c",
+    "usb c to c": "usb-c to usb-c",
+    "type c to c": "usb-c to usb-c",
+    "type-c to c": "usb-c to usb-c",
+    "apple green": "green",
+    "jade green": "green",
+    "display port": "displayport",
+    "usb to lightning": "usb-a to lightning",
+    "usb/c": "usb-c",
+    "port connect": "port",
+    "hdmi to hdmi": "hdmi",
+    "130r ps": "130r pz",
+    "2.4&bt": "2.4ghz bluetooth",
+    "2.4 ghz": "2.4ghz",
+    "dell op": "dell optiplex",
+    "dell lat": "dell latitude",
+    "to lighting": "to lightning",
+    "dual drive type c": "dual-drive",
+    "dual drive type-c": "dual-drive",
+    "dual drive usb-c": "dual-drive",
+    "dual usb/c": "dual-drive",
+    "dual usb-c": "dual-drive",
+    "dual drive": "dual-drive",
+    "3 in 1": "3-in-1",
+    "so dimm": "sodimm",
+    "deskset": "keyboard mouse combo",
+    "keyboard combo": "keyboard mouse combo",
+    "keyboard and mouse": "keyboard mouse combo",
+    "kb and mouse": "keyboard mouse combo",
+    "access point": "access-point",
+    "office 365": "microsoft 365",
+    "fast ethernet": "fast-ethernet",
+    "with ethernet support": "hec",
+    "with ethernet": "hec",
+    "cat 6": "cat6",
+    "cat 5e": "cat5e",
+    "cat 5": "cat5",
+    "patch lead": "cable",
+    "patch cord": "cable",
+    "solid state drive": "ssd",
+    "mini ups": "ups",
+    "usb 2.0": "usb2",
+    "usb 2": "usb2",
+    "usb 3.0": "usb3",
+    "1920*1080": "fhd",
+    "1920x1080": "fhd",
+    "2560*1440": "qhd",
+    "2560x1440": "qhd",
+    "3840*2160": "4k",
+    "3840x2160": "4k",
+    "1.0m": "1m",
+    "2.0m": "2m",
+    "3.0m": "3m",
+    "5.0m": "5m",
+    "10.0m": "10m",
+    "3200 mhz": "3200mhz",
+    "2666 mhz": "2666mhz",
+    "4800 mhz": "4800mhz",
+    "5600 mhz": "5600mhz",
+    "6000 mhz": "6000mhz",
+    "3200mt/s": "3200mhz",
+    "4800mt/s": "4800mhz",
+    "5600mt/s": "5600mhz",
+    "6000mt/s": "6000mhz",
+    "nb ddr4": "sodimm ddr4",
+    "nb ddr5": "sodimm ddr5",
+    "nb ddr3": "sodimm ddr3",
+    "notebook memory": "sodimm",
+    "desktop memory": "udimm",
+    "dk ddr4": "udimm ddr4",
+    "dk ddr5": "udimm ddr5",
+    "dk ddr3": "udimm ddr3",
+    "so-dimm": "sodimm",
+    "hdmi 2.0": "hdmi",
+    "hdmi 2.1": "hdmi",
+    "hdmi 1.4": "hdmi",
+    "non-ecc": "nonecc",
+    "hdmi v2.0": "hdmi",
+    "hdmi v2.1": "hdmi",
+    "usb 3.2 gen 1": "usb3.2",
+    "usb 3.2 gen1": "usb3.2",
+    "usb 3.1 gen 1": "usb3.1",
+    "2nd hand": "used",
+    "second hand": "used",
+    "ddr5 5600": "ddr5 5600mhz",
+    "ddr5 4800": "ddr5 4800mhz",
+    "ddr4 3200": "ddr4 3200mhz",
+    "ddr4 2666": "ddr4 2666mhz",
+    "23.8 inch": "24\"",
+    "23.8\"": "24\"",
+    "23.8''": "24\"",
+    "240gb/256gb": "256gb",
+    "480gb/512gb": "512gb",
+    "ac adapter": "ac-adapter",
+    "micro hdmi": "micro-hdmi",
+    "mini hdmi": "mini-hdmi",
+    "line interactive": "line-interactive",
+    "sata iii": "sata",
+    "sata 3": "sata",
+    "2.5 inch": "2.5\"",
+    "2.5''": "2.5\"",
+    "15.6 inch": "15.6\"",
+    "15.6''": "15.6\"",
+    "14 inch": "14\"",
+    "14''": "14\"",
+    "pcie gen4": "gen4",
+    "pcie 4.0": "gen4",
+    "pcie gen3": "gen3",
+    "pcie 3.0": "gen3",
+    "gen 3.0": "gen3",
+    "pcie gen5": "gen5",
+    "pcie 5.0": "gen5",
+    "wd purple": "wd surveillance",
+    "red plus": "nas",
+    "western digital": "wd",
+    "ups battery": "ups-battery",
+    "liquid cooler": "cooler",
+    "micro sdhc": "microsd",
+    "micro sdxc": "microsd",
+    "compact flash": "compactflash",
+    "ryzen 3": "r3",
+    "ryzen 5": "r5",
+    "ryzen 7": "r7",
+    "ryzen 9": "r9",
+    "ryzen-3": "r3",
+    "ryzen-5": "r5",
+    "ryzen-7": "r7",
+    "ryzen-9": "r9",
+    "full hd": "fhd"
+  },
+  "ignoredForGrouping": [
+    "300d",
+    "990",
+    "azura",
+    "black",
+    "blade",
+    "blue",
+    "bx500",
+    "classic",
+    "cruzer",
+    "cyan",
+    "datatraveler",
+    "e100",
+    "gaming",
+    "glide",
+    "green",
+    "grey",
+    "hiker",
+    "jetflash",
+    "lavender",
+    "luxe",
+    "magenta",
+    "nv3",
+    "olive",
+    "onyx",
+    "orange",
+    "p300",
+    "pink",
+    "purple",
+    "red",
+    "rose",
+    "saphir",
+    "silver",
+    "slider",
+    "storm",
+    "white",
+    "xporter",
+    "yellow"
+  ],
+  "sizePattern": "^\\.?\\d+(?:\\.\\d+)?(?:[-x]\\d+(?:\\.\\d+)?)?(?:mb|gb|tb|m|cm|mm|w|v|mah|\")$",
+  "categoryTypes": {
+    "FD": "flashdrive",
+    "HDD": "hdd",
+    "SSD": "ssd",
+    "MON": "monitor",
+    "MS": "mouse",
+    "MSW": "mouse",
+    "MSG": "mouse",
+    "NCS": "switch",
+    "TSM": "toner",
+    "TCN": "toner",
+    "THP": "toner",
+    "LAP": "notebook",
+    "DTP": "desktop",
+    "MB": "motherboard",
+    "PRB": "printer",
+    "PRC": "printer",
+    "PRE": "printer",
+    "PRH": "printer"
+  },
+  "supplierCategoryTypes": {
+    "flash drives": "flashdrive",
+    "flash drive": "flashdrive",
+    "storage/flash": "flashdrive",
+    "solid state drives": "ssd",
+    "internal-ssd": "ssd",
+    "internal ssd": "ssd",
+    "portable-ssd": "ssd",
+    "external hdd": "hdd",
+    "internal hdd": "hdd",
+    "micro sd card": "microsd",
+    "monitors": "monitor",
+    "mice": "mouse",
+    "wireless mouse": "mouse",
+    "notebooks": "notebook",
+    "routers": "router",
+    "switches": "switch",
+    "power banks": "powerbank",
+    "display cables": "cable",
+    "usb cables": "cable",
+    "network cables": "cable",
+    "backpacks": "backpack",
+    "sleeves": "sleeve",
+    "toploaders": "toploader",
+    "power supplies": "psu",
+    "liquid coolers": "cooler"
+  },
+  "exclusiveTypes": [
+    [
+      "sd",
+      "sdcard",
+      "sdhc",
+      "sdxc"
+    ],
+    [
+      "microsd",
+      "tf"
+    ],
+    [
+      "flash",
+      "flashdrive"
+    ],
+    [
+      "ssd",
+      "nvme",
+      "m.2"
+    ],
+    [
+      "hdd"
+    ],
+    [
+      "ddr3"
+    ],
+    [
+      "ddr4"
+    ],
+    [
+      "ddr5"
+    ],
+    [
+      "mouse",
+      "mice"
+    ],
+    [
+      "mousepad"
+    ],
+    [
+      "combo"
+    ],
+    [
+      "router"
+    ],
+    [
+      "mesh"
+    ],
+    [
+      "extender",
+      "range-extender"
+    ],
+    [
+      "cat6"
+    ],
+    [
+      "cat5",
+      "cat5e"
+    ],
+    [
+      "vga"
+    ],
+    [
+      "hdmi"
+    ],
+    [
+      "ethernet",
+      "lan"
+    ],
+    [
+      "printer",
+      "laser"
+    ],
+    [
+      "drum"
+    ],
+    [
+      "label-roll",
+      "labels"
+    ],
+    [
+      "toner",
+      "cartridge",
+      "ink",
+      "inkbottle"
+    ],
+    [
+      "maintenance-box"
+    ],
+    [
+      "win11pro"
+    ],
+    [
+      "win11home"
+    ],
+    [
+      "standard"
+    ],
+    [
+      "plus"
+    ],
+    [
+      "notebook"
+    ],
+    [
+      "desktop"
+    ],
+    [
+      "usb-c"
+    ],
+    [
+      "usb-a"
+    ],
+    [
+      "lightning"
+    ],
+    [
+      "micro-usb"
+    ],
+    [
+      "mini-usb"
+    ],
+    [
+      "lte"
+    ],
+    [
+      "sc-sc"
+    ],
+    [
+      "sc-lc"
+    ],
+    [
+      "lc-lc"
+    ],
+    [
+      "rx",
+      "receiver"
+    ],
+    [
+      "tx",
+      "transmitter"
+    ],
+    [
+      "micro-b"
+    ],
+    [
+      "latitude"
+    ],
+    [
+      "optiplex"
+    ],
+    [
+      "double"
+    ],
+    [
+      "single"
+    ],
+    [
+      "switch"
+    ],
+    [
+      "mifi"
+    ],
+    [
+      "indoor"
+    ],
+    [
+      "outdoor"
+    ],
+    [
+      "hydronaut"
+    ],
+    [
+      "kryonaut"
+    ],
+    [
+      "monitor"
+    ],
+    [
+      "ups"
+    ],
+    [
+      "lock"
+    ],
+    [
+      "stylus"
+    ],
+    [
+      "pcie"
+    ],
+    [
+      "access-point"
+    ],
+    [
+      "controller"
+    ],
+    [
+      "psu"
+    ],
+    [
+      "ac-adapter"
+    ],
+    [
+      "backpack"
+    ],
+    [
+      "sleeve"
+    ],
+    [
+      "toploader"
+    ],
+    [
+      "ups-battery"
+    ],
+    [
+      "cooler"
+    ],
+    [
+      "compactflash"
+    ],
+    [
+      "motherboard"
+    ],
+    [
+      "powerbank"
+    ],
+    [
+      "keyboard"
+    ],
+    [
+      "hub"
+    ]
+  ],
+  "strictTypes": [
+    [
+      "poe"
+    ],
+    [
+      "double"
+    ],
+    [
+      "single"
+    ],
+    [
+      "outdoor"
+    ],
+    [
+      "indoor"
+    ],
+    [
+      "rgb",
+      "argb"
+    ],
+    [
+      "lte"
+    ],
+    [
+      "xl"
+    ],
+    [
+      "generic",
+      "compatible"
+    ],
+    [
+      "original",
+      "oem"
+    ],
+    [
+      "wired"
+    ],
+    [
+      "wireless",
+      "2.4ghz"
+    ],
+    [
+      "bluetooth"
+    ],
+    [
+      "external",
+      "pocket",
+      "portable"
+    ],
+    [
+      "nvme",
+      "m.2"
+    ],
+    [
+      "business"
+    ],
+    [
+      "usb-c"
+    ],
+    [
+      "usb-a"
+    ],
+    [
+      "lightning"
+    ],
+    [
+      "micro-b"
+    ],
+    [
+      "mini-usb"
+    ],
+    [
+      "rx",
+      "receiver"
+    ],
+    [
+      "tx",
+      "transmitter"
+    ],
+    [
+      "sc-sc"
+    ],
+    [
+      "sc-lc"
+    ],
+    [
+      "lc-lc"
+    ],
+    [
+      "latitude"
+    ],
+    [
+      "optiplex"
+    ],
+    [
+      "hydronaut"
+    ],
+    [
+      "kryonaut"
+    ],
+    [
+      "ultra"
+    ],
+    [
+      "mifi"
+    ],
+    [
+      "otg"
+    ],
+    [
+      "metal"
+    ],
+    [
+      "clock"
+    ],
+    [
+      "smart"
+    ],
+    [
+      "managed"
+    ],
+    [
+      "unmanaged"
+    ],
+    [
+      "sodimm"
+    ],
+    [
+      "udimm"
+    ],
+    [
+      "rdimm"
+    ],
+    [
+      "ecc"
+    ],
+    [
+      "nonecc"
+    ],
+    [
+      "gigabit"
+    ],
+    [
+      "fast-ethernet"
+    ],
+    [
+      "gold"
+    ],
+    [
+      "platinum"
+    ],
+    [
+      "bronze"
+    ],
+    [
+      "dual-drive"
+    ],
+    [
+      "used",
+      "refurbished"
+    ],
+    [
+      "universal"
+    ],
+    [
+      "surveillance"
+    ],
+    [
+      "nas"
+    ],
+    [
+      "enterprise"
+    ],
+    [
+      "curved"
+    ],
+    [
+      "online"
+    ],
+    [
+      "line-interactive"
+    ],
+    [
+      "offline"
+    ],
+    [
+      "micro-hdmi"
+    ],
+    [
+      "mini-hdmi"
+    ],
+    [
+      "am4"
+    ],
+    [
+      "am5"
+    ],
+    [
+      "lga1700"
+    ],
+    [
+      "lga1851"
+    ],
+    [
+      "lga1200"
+    ],
+    [
+      "lga1151"
+    ],
+    [
+      "cpu-tier-3",
+      "r3"
+    ],
+    [
+      "cpu-tier-5",
+      "r5"
+    ],
+    [
+      "cpu-tier-7",
+      "r7"
+    ],
+    [
+      "cpu-tier-9",
+      "r9"
+    ]
+  ],
+  "brandTokens": [
+    "acer",
+    "adata",
+    "aerocool",
+    "amd",
+    "anker",
+    "antec",
+    "aoc",
+    "apc",
+    "apple",
+    "arktek",
+    "arora",
+    "astrum",
+    "asus",
+    "asustor",
+    "aten",
+    "belkin",
+    "benfei",
+    "bixolon",
+    "brother",
+    "canon",
+    "canyon",
+    "connex",
+    "coolermaster",
+    "corsair",
+    "cricut",
+    "crucial",
+    "cudy",
+    "d-link",
+    "dahua",
+    "decibell",
+    "deepcool",
+    "dell",
+    "dlink",
+    "doomax",
+    "dtech",
+    "dynabook",
+    "eaton",
+    "edcom",
+    "endorfy",
+    "epson",
+    "everki",
+    "fellowes",
+    "fsp",
+    "funko",
+    "futronic",
+    "geil",
+    "genius",
+    "gigabyte",
+    "gizzu",
+    "greenrich",
+    "hiksemi",
+    "hikvision",
+    "hoko",
+    "honor",
+    "hp",
+    "huawei",
+    "huntkey",
+    "hynix",
+    "intel",
+    "jabra",
+    "jbl",
+    "kaspersky",
+    "kingmax",
+    "kingspec",
+    "kingston",
+    "kioxia",
+    "klevv",
+    "lacie",
+    "ldnio",
+    "lenovo",
+    "lexar",
+    "lg",
+    "linkqnet",
+    "logitech",
+    "lorgar",
+    "maken",
+    "maxwell",
+    "mecer",
+    "mercusys",
+    "microlab",
+    "microsoft",
+    "mikrotik",
+    "molex",
+    "msi",
+    "netgear",
+    "netis",
+    "newland",
+    "niimbot",
+    "nvidia",
+    "orico",
+    "pantum",
+    "patriot",
+    "pcbuilder",
+    "philips",
+    "pny",
+    "port",
+    "proline",
+    "pxn",
+    "pylontech",
+    "rapoo",
+    "razer",
+    "rct",
+    "redragon",
+    "renewsys",
+    "ricoh",
+    "rogueware",
+    "samsung",
+    "sandisk",
+    "seagate",
+    "sma",
+    "snug",
+    "sony",
+    "sunsynk",
+    "synology",
+    "tapo",
+    "targus",
+    "teamgroup",
+    "tenda",
+    "thermaltake",
+    "titan",
+    "toshiba",
+    "tp-link",
+    "tplink",
+    "transcend",
+    "ubiquiti",
+    "ugreen",
+    "verbatim",
+    "volkano",
+    "wd",
+    "winx",
+    "xiaomi",
+    "zebra",
+    "zyxel"
+  ],
+  "neverGroup": [],
+  "alwaysGroup": [],
+  "descriptionTemplates": {
+    "DEFAULT": "{brand} {model} {specs} {color}",
+    "AC": "{brand} {model} {specs} {color}",
+    "ADA": "{connector} {wattage} ADAPTER {brand} {model}",
+    "ADC": "{connector} {ports} DOCK {brand} {model}",
+    "ADD": "{connector} {resolution} ADAPTER {brand} {model}",
+    "ADH": "{ports} {resolution} HDMI SPLITTER {brand} {model}",
+    "APP": "{brand} {model} {capacity} {color}",
+    "BAG": "{screenSize} {bagType} {brand} {model} {color}",
+    "BAT": "{brand} {model} {vaOrMah} BATTERY",
+    "BF": "{brand} {model} {mbForm} {lighting} {color}",
+    "BRA": "{screenSize} {model} MONITOR BRACKET {brand}",
+    "CAB": "{length} {connector} {color} {brand} CABLE",
+    "CAM": "{brand} {model} {resolution} WEBCAM",
+    "CAU": "{length} {connector} {color} {brand} CABLE",
+    "CBR": "{brand} {model} {color} INK",
+    "CCN": "{brand} {model} {color} CARTRIDGE",
+    "CEP": "{brand} {model} {color} INK",
+    "CHP": "{brand} {model} {color} INK",
+    "CHR": "{brand} {model} GAMING CHAIR {color}",
+    "CNC": "{length} {catCable} NETWORK CABLE {brand}",
+    "CON": "{connectivity} {brand} {model} CONTROLLER {color}",
+    "CPU": "{brand} {cpu} {cores} {clock} {socket}",
+    "CPW": "{length} {connector} POWER CABLE {brand}",
+    "CRE": "{usbVer} CARD READER {brand} {model}",
+    "CS": "{brand} {model} {mbForm} {lighting} {color}",
+    "CUC": "{connector} {length} {wattage} {brand} CABLE",
+    "CUL": "{connector} {length} {brand} CABLE",
+    "CUS": "{connector} {length} {wattage} {brand} CABLE",
+    "CVG": "{connector} {length} {resolution} CABLE {brand}",
+    "DSK": "{brand} {model} GAMING DESK",
+    "DTP": "{brand} {model} {cpu} {ram} {storage} {os}",
+    "DVD": "{model} {capacity} {specs}",
+    "ENC": "{encForm} {usbVer} ENCLOSURE {brand}",
+    "EXT": "{capacity} {hddForm} {brand} {model} EXTERNAL",
+    "FAN": "{fanSize} {lighting} {color} {brand} FAN",
+    "FCP": "{fanSize} {lighting} {coolerType} {brand} {model} {color}",
+    "FD": "{capacity} {usbVer} {brand} {model} FLASH DRIVE",
+    "GRA": "{gpuModel} {capacity} {brand} {model}",
+    "HDD": "{hddForm} {capacity} {brand} {workload} HDD",
+    "HS": "{connectivity} {brand} {model} {color} HEADSET",
+    "HSG": "{connectivity} {brand} {model} {color} GAMING HS",
+    "HSM": "{connectivity} {brand} {model} HEADSET",
+    "HUB": "{ports} {usbVer} HUB {length} {brand}",
+    "INV": "{wattage} {vaOrMah} INVERTER {brand} {model}",
+    "JOY": "{brand} {model} {connectivity} CONTROLLER",
+    "KB": "{connectivity} {brand} {model} {color} KB",
+    "KBC": "{connectivity} {brand} {model} KB MS COMBO",
+    "KBG": "{connectivity} {brand} {model} GAMING KB",
+    "LAC": "{screenSize} COOLING PAD {brand} {model}",
+    "LAP": "{brand} {model} {cpu} {ram} {storage} {screenSize} {os}",
+    "MB": "{brand} {chipset} {model} {socket} {mbForm}",
+    "MEM": "{ramForm} {ddrGen} {capacity} {ramSpeed} {brand}",
+    "MIC": "{connectivity} {brand} {model} MICROPHONE {color}",
+    "MLT": "{brand} {model} {resolution} MEDIA BOX",
+    "MON": "{screenSize} {resolution} {refresh} {curved} {brand} {model} MONITOR",
+    "MP": "{brand} {model} {color} MOUSEPAD",
+    "MS": "{connectivity} {brand} {model} {color} MOUSE",
+    "MSG": "{connectivity} {brand} {model} GAMING MOUSE",
+    "MSW": "{connectivity} {brand} {model} {color} MOUSE",
+    "NC": "{ncType} {wifiClass} {brand} {model}",
+    "NCR": "ROUTER {wifiClass} {brand} {model}",
+    "NCS": "{poe} {ports} {netSpeed} SWITCH {brand}",
+    "OPT": "{usbVer} EXTERNAL DVDRW {brand}",
+    "PAP": "{model} {specs}",
+    "PB3": "{brand} {model} {specs}",
+    "PBB": "{brand} {model} {cpu} {ram} {storage} {os}",
+    "PCI": "PCI-E {specs} CARD {brand} {model}",
+    "PNT": "{brand} {model} {connectivity} PRESENTER",
+    "POS": "{brand} {model} {specs} {color}",
+    "PR": "{filamentMat} {weightKg} {color} {brand} FILAMENT",
+    "PRB": "{brand} {model} {printerType} PRINTER",
+    "PRC": "{brand} {model} {printerType} PRINTER",
+    "PRE": "{brand} {model} {printerType} PRINTER",
+    "PRH": "{brand} {model} {printerType} PRINTER",
+    "PRO": "{brand} {model} {specs} PROJECTOR",
+    "PSL": "{wattage} {brand} {connector} POWER ADAPTOR",
+    "PSU": "{wattage} {brand} {model} {psuRating} {modular} PSU",
+    "REF": "{brand} {model} {cpu} {ram} {storage} {screenSize} {os}",
+    "SD": "{capacity} {cardType} {model} {brand}",
+    "SER": "{brand} {model} {specs}",
+    "SND": "{brand} {usbVer} SOUND ADAPTER",
+    "SP": "{connectivity} {brand} {model} {wattage} SPEAKER",
+    "SSD": "{ssdForm} {capacity} {ssdGen} {brand} {model} SSD",
+    "SUR": "SURGE PROTECTOR {brand} {length} {model}",
+    "SW": "{brand} {model} {specs}",
+    "SWM": "{brand} {model} {specs}",
+    "TAB": "{screenSize} {capacity} {brand} {model} TABLET",
+    "TCN": "{brand} {model} {color} TONER",
+    "THP": "{brand} {model} {color} TONER",
+    "TON": "{brand} {model} {color} TONER",
+    "TOO": "{brand} {model} {specs} TOOL",
+    "TSM": "{brand} {model} {color} TONER",
+    "UNI": "{brand} {model} {specs}",
+    "UPS": "{vaOrMah} {wattage} {model} {brand} {upsType}",
+    "USB": "{connector} {length} {brand} {model}"
+  },
+  "descriptionAbbreviations": {
+    "BLACK": "BK",
+    "WHITE": "WH",
+    "SILVER": "SLV",
+    "WIRELESS": "W/L",
+    "BLUETOOTH": "BT",
+    "KEYBOARD": "KB",
+    "MOUSE": "MS",
+    "HEADSET": "HS",
+    "FLASH DRIVE": "FD",
+    "ADAPTER": "ADA",
+    "ADAPTOR": "ADA",
+    "POWER ADAPTOR": "ADA",
+    "CABLE": "CAB",
+    "MONITOR": "MON",
+    "EXTERNAL": "EXT",
+    "CARTRIDGE": "CART",
+    "WIN 11 PRO": "11PRO",
+    "WIN 11 HOME": "11H",
+    "NETWORK": "NET",
+    "GAMING": "GMG",
+    "ENCLOSURE": "ENCL"
+  }
+}
