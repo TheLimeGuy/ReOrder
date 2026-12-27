@@ -17,6 +17,7 @@ import {
   buildTableEntries,
   computeGroupSalesSeries,
   computeItemOrderState,
+  computeRecommendedQty,
   formatNumber,
   getAltOverrideKey,
   getDaysSinceDate,
@@ -459,5 +460,34 @@ describe("stockViewHelpers", () => {
       buildSupplierTags(exactOosWithFuzzySibling.supplierMatches, exactOosWithFuzzySibling.cost)
         .isOutOfStockAtSupplier
     ).toBe(true);
+  });
+});
+
+describe("computeRecommendedQty coverMonths scaling (#176)", () => {
+  it("scales single item recommended quantities at 0.25, 0.5, 0.75, and 1.0", () => {
+    // Concrete issue examples
+    expect(computeRecommendedQty(1, 0, 0.25)).toBe(0);
+    expect(computeRecommendedQty(3, 0, 0.75)).toBe(2);
+
+    // General single-item progression
+    expect(computeRecommendedQty(10, 1, 0.25)).toBe(2); // 2.5 - 1 = 1.5 -> 2
+    expect(computeRecommendedQty(10, 1, 0.5)).toBe(4); // 5 - 1 = 4
+    expect(computeRecommendedQty(10, 1, 0.75)).toBe(7); // 7.5 - 1 = 6.5 -> 7
+    expect(computeRecommendedQty(10, 1, 1.0)).toBe(9); // 10 - 1 = 9
+  });
+
+  it("scales grouped totalAvg and totalStock across coverMonths values", () => {
+    // Issue example: GROUP AVG 18, Stk 12 at cover=0.5 -> 0
+    expect(computeRecommendedQty(18, 12, 0.5)).toBe(0);
+    expect(computeRecommendedQty(18, 12, 0.25)).toBe(0);
+    expect(computeRecommendedQty(18, 12, 0.75)).toBe(2); // 13.5 - 12 = 1.5 -> 2
+    expect(computeRecommendedQty(18, 12, 1.0)).toBe(6); // 18 - 12 = 6
+  });
+
+  it("guards against non-finite or non-positive coverMonths and never returns negative qty", () => {
+    expect(computeRecommendedQty(4, 10, 1)).toBe(0);
+    expect(computeRecommendedQty(4, 0, 0)).toBe(4);
+    expect(computeRecommendedQty(4, 0, -0.5)).toBe(4);
+    expect(computeRecommendedQty(4, 0, Number.NaN)).toBe(4);
   });
 });

@@ -1,6 +1,6 @@
 import { AddToCartItemInput, ItemPendingStatus } from "../types/orders";
 import { StockItem, SupplierMatch } from "../types/stock";
-import { resolveDistributorPriceForRow } from "./stockViewHelpers";
+import { computeRecommendedQty, resolveDistributorPriceForRow } from "./stockViewHelpers";
 
 export const MAX_FREE_DELIVERY_MIN = 100_000_000;
 
@@ -200,7 +200,7 @@ export function rankTopUpSuggestions(
 
     let targetQty: number;
     if (needsOrder) {
-      targetQty = Math.max(1, Math.round(averageSales * coverMonths - inStock));
+      targetQty = Math.max(1, computeRecommendedQty(averageSales, inStock, coverMonths));
     } else {
       const nextBuffer = Math.round(averageSales * (coverMonths + 1) - inStock);
       targetQty = nextBuffer > 0 ? nextBuffer : Math.max(1, Math.round(averageSales));
@@ -289,10 +289,10 @@ export function buildTopUpCartItem(
   coverMonths = 1
 ): AddToCartItemInput {
   const safeQty = Math.max(1, Math.round(orderedQty));
-  const safeCover = Number.isFinite(coverMonths) && coverMonths > 0 ? coverMonths : 1;
-  const calculatedRecommendedQty = Math.max(
-    0,
-    Math.round(candidate.item.averageSales * safeCover - candidate.item.inStock)
+  const calculatedRecommendedQty = computeRecommendedQty(
+    candidate.item.averageSales,
+    candidate.item.inStock,
+    coverMonths
   );
   return {
     itemNo: candidate.item.itemNo,
