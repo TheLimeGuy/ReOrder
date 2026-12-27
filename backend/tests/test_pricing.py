@@ -173,10 +173,13 @@ def test_vat_calculation_default_and_custom_rates() -> None:
         ("nearest_5", "117.50", "120.00"),
         ("dot_99", "0.00", "0.00"),
         ("dot_99", "0.25", "0.99"),
+        ("dot_99", "0.50", "0.99"),
         ("dot_99", "0.99", "0.99"),
         ("dot_99", "1.00", "0.99"),
         ("dot_99", "1.01", "1.99"),
+        ("dot_99", "99.99", "99.99"),
         ("dot_99", "100.00", "99.99"),
+        ("dot_99", "100.01", "100.99"),
         ("dot_99", "114.10", "114.99"),
         ("dot_99", "114.99", "114.99"),
         ("dot_99", "115.00", "114.99"),
@@ -263,9 +266,10 @@ def test_public_pricing_endpoint_unauthenticated_and_zero_leakage(
         assert by_sku["CAT-POR-1"]["priceInclVat"] is None
         assert by_sku["CAT-POR-1"]["availability"] == "out_of_stock"
 
-        # Feed-only items included with inferred category and sanitized imageUrl
+        # Feed-only items with supplier stock use consistent available_to_order label and sanitized imageUrl
         assert by_sku["FEED-KB-1"]["category"] == "KB"
-        assert by_sku["FEED-KB-1"]["availability"] == "in_stock"
+        assert by_sku["FEED-KB-1"]["availability"] == "available_to_order"
+        assert by_sku["FEED-KB-1"]["availability"] == by_sku["CAT-MON-1"]["availability"]
         assert by_sku["FEED-KB-1"]["imageUrl"] is None  # javascript: rejected
         assert by_sku["FEED-KB-1"]["priceInclVat"] == 1150.0  # 800 * 1.25 * 1.15
 
@@ -283,7 +287,7 @@ def test_public_pricing_endpoint_unauthenticated_and_zero_leakage(
         assert [it["sku"] for it in ssd_only["items"]] == ["CAT-SSD-1"]
 
         in_stock = unauth.get("/api/public/pricing/items?in_stock_only=true").json()
-        assert {it["sku"] for it in in_stock["items"]} == {"CAT-SSD-1", "CAT-UNC-1", "FEED-KB-1"}
+        assert {it["sku"] for it in in_stock["items"]} == {"CAT-SSD-1", "CAT-UNC-1"}
 
         price_asc = unauth.get("/api/public/pricing/items?sort=price_asc").json()
         assert price_asc["items"][0]["sku"] == "FEED-BAD-IMG"
@@ -490,3 +494,214 @@ def test_pricing_settings_path_respects_reorder_data_dir(tmp_path: Path, monkeyp
     monkeypatch.setenv("REORDER_DATA_DIR", str(custom_dir))
     monkeypatch.setattr(sys, "frozen", False, raising=False)
     assert paths_module.get_pricing_settings_path() == custom_dir.resolve() / "pricing_settings.json"
+
+
+# --- 4. Regression tests: SKU collision offer pairing & catalog caching (#172) ---
+
+
+def test_merge_feed_item_prefers_cheapest_in_stock_offer_without_mixing() -> None:
+    oos_cheaper = {
+        "sku": "ST4000VN006",
+        "description": "Seagate IronWolf 4TB NAS",
+        "category": "HDD",
+        "price": 2170.10,
+        "stockQty": 0,
+        "imageUrl": "https://cdn.example.com/ironwolf.jpg",
+    }
+    in_stock_costlier = {
+        "sku": "ST4000VN006",
+        "description": "Seagate IronWolf 4TB NAS",
+        "category": "HDD",
+        "price": 3398.00,
+        "stockQty": 3,
+        "imageUrl": None,
+    }
+    in_stock_mid = {
+        "sku": "ST4000VN006",
+        "description": "Seagate IronWolf 4TB NAS",
+        "category": "HDD",
+        "price": 3100.00,
+        "stockQty": 1,
+        "imageUrl": None,
+    }
+
+    # OOS cheaper followed by in-stock costlier => keeps in-stock pair (never mixes price/qty)
+    merged = pricing_module._merge_feed_item(None, oos_cheaper)
+    merged = pricing_module._merge_feed_item(merged, in_stock_costlier)
+    assert merged["price"] == 3398.00
+    assert merged["stockQty"] == 3
+    assert merged["imageUrl"] == "https://cdn.example.com/ironwolf.jpg"
+
+    # Reverse order yields the same winning offer pair
+    merged_rev = pricing_module._merge_feed_item(None, in_stock_costlier)
+    merged_rev = pricing_module._merge_feed_item(merged_rev, oos_cheaper)
+    assert merged_rev["price"] == 3398.00
+    assert merged_rev["stockQty"] == 3
+
+    # Multiple in-stock offers pick the cheapest in-stock offer (paired with its own qty)
+    merged_multi = pricing_module._merge_feed_item(merged_rev, in_stock_mid)
+    assert merged_multi["price"] == 3100.00
+    assert merged_multi["stockQty"] == 1
+
+    # Multiple OOS offers pick the lowest OOS price
+    oos_higher = {**oos_cheaper, "price": 2500.00, "stockQty": 0}
+    merged_oos = pricing_module._merge_feed_item(None, oos_higher)
+    merged_oos = pricing_module._merge_feed_item(merged_oos, oos_cheaper)
+    assert merged_oos["price"] == 2170.10
+    assert merged_oos["stockQty"] == 0
+
+    # Unpriced in-stock offer still beats OOS priced offer (never pairs OOS price with in-stock qty)
+    unpriced_in_stock = {**in_stock_costlier, "price": None, "stockQty": 4}
+    merged_unpriced = pricing_module._merge_feed_item(None, oos_cheaper)
+    merged_unpriced = pricing_module._merge_feed_item(merged_unpriced, unpriced_in_stock)
+    assert merged_unpriced["price"] is None
+    assert merged_unpriced["stockQty"] == 4
+
+
+def test_pricing_catalog_sku_collision_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    empty_stock = tmp_path / "STOCKLEVELINFO.TXT"
+    empty_stock.write_bytes(
+        b'"ITEMNO","DESCRIPTION","CAT","PERIOD 15","MARGIN","IN STOCK","COST","SUPPLIER","LAST PURCHASED","LAST SOLD"\r\n'
+    )
+    feeds_dir = tmp_path / "feeds_collision"
+    feeds_dir.mkdir()
+    (feeds_dir / "pinnacle.xml").write_bytes(
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b"<syntechstock><stock><product>"
+        b"<sku>ST4000VN006</sku><name>Seagate 4TB IronWolf</name>"
+        b"<price>2170.10</price><cptstock>0</cptstock><jhbstock>0</jhbstock><dbnstock>0</dbnstock>"
+        b"</product></stock></syntechstock>"
+    )
+    (feeds_dir / "syntech.xml").write_bytes(
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b"<syntechstock><stock><product>"
+        b"<sku>ST4000VN006</sku><name>Seagate 4TB IronWolf</name>"
+        b"<price>3398.00</price><cptstock>3</cptstock><jhbstock>0</jhbstock><dbnstock>0</dbnstock>"
+        b"</product></stock></syntechstock>"
+    )
+    monkeypatch.setattr(main_module, "DEFAULT_STOCK_FILE", empty_stock)
+    monkeypatch.setattr(main_module, "FEEDS_DIR", feeds_dir)
+    orig_feeds = dict(xml_registry._feeds)
+    try:
+        xml_registry._feeds.clear()
+        pricing_module.invalidate_pricing_catalog_cache()
+        res = TestClient(app).get("/api/public/pricing/items")
+        assert res.status_code == 200
+        items = res.json()["items"]
+        assert len(items) == 1
+        item = items[0]
+        assert item["sku"] == "ST4000VN006"
+        assert item["availability"] == "available_to_order"
+        # 3398.00 * 1.25 * 1.15 = 4884.625 -> 4884.63 (NOT 2170.10 * 1.25 * 1.15 = 3119.52)
+        assert item["priceInclVat"] == 4884.63
+    finally:
+        xml_registry._feeds.clear()
+        xml_registry._feeds.update(orig_feeds)
+        pricing_module.invalidate_pricing_catalog_cache()
+
+
+def test_pricing_catalog_cache_hits_and_invalidates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    stock_file, feeds_dir = _setup_catalog_and_feeds(tmp_path, monkeypatch)
+    orig_feeds = dict(xml_registry._feeds)
+    orig_resolve = pricing_module._resolve_raw_catalog_items
+    call_count = 0
+
+    def counting_resolve(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        nonlocal call_count
+        call_count += 1
+        return orig_resolve(*args, **kwargs)
+
+    monkeypatch.setattr(pricing_module, "_resolve_raw_catalog_items", counting_resolve)
+    try:
+        pricing_module.invalidate_pricing_catalog_cache()
+        client = TestClient(app)
+
+        first = client.get("/api/public/pricing/items?page_size=50")
+        assert first.status_code == 200
+        assert call_count == 1
+
+        # Second call with identical inputs hits cache without re-parsing
+        second = client.get("/api/public/pricing/items?page_size=50&sort=sku")
+        assert second.status_code == 200
+        assert call_count == 1
+        assert {it["sku"]: it for it in second.json()["items"]} == {it["sku"]: it for it in first.json()["items"]}
+
+        # Changing pricing_settings.json invalidates cache and updates prices
+        pricing_module.save_pricing_settings(
+            {
+                "vatPct": 15.0,
+                "defaultMarginPct": 50.0,
+                "categoryMargins": {},
+                "roundingMode": "exact",
+            }
+        )
+        third = client.get("/api/public/pricing/items?page_size=50")
+        assert third.status_code == 200
+        assert call_count == 2
+        ssd_after_settings = {it["sku"]: it for it in third.json()["items"]}["CAT-SSD-1"]
+        assert ssd_after_settings["priceInclVat"] == 1725.0  # 1000 * 1.50 * 1.15
+
+        # Changing stock file invalidates cache
+        stock_file.write_bytes(
+            _sample_stock_csv_bytes()
+            + b'\r\n"CAT-NEW-1","New SSD Drive","SSD",1,20.0,5,1000.00,"Secret","01/12/2026","10/12/2026"'
+        )
+        fourth = client.get("/api/public/pricing/items?page_size=50")
+        assert fourth.status_code == 200
+        assert call_count == 3
+        assert fourth.json()["totalItems"] == 7
+
+        # Adding a feed file invalidates cache
+        (feeds_dir / "extra_feed.xml").write_bytes(
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b"<syntechstock><stock><product>"
+            b"<sku>FEED-NEW-9</sku><name>Extra Feed Webcam</name>"
+            b"<price>400.00</price><cptstock>2</cptstock><jhbstock>0</jhbstock><dbnstock>0</dbnstock>"
+            b"</product></stock></syntechstock>"
+        )
+        fifth = client.get("/api/public/pricing/items?page_size=50")
+        assert fifth.status_code == 200
+        assert call_count == 4
+        assert fifth.json()["totalItems"] == 8
+    finally:
+        xml_registry._feeds.clear()
+        xml_registry._feeds.update(orig_feeds)
+        pricing_module.invalidate_pricing_catalog_cache()
+
+
+def test_query_public_pricing_items_does_not_mutate_cached_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stock_file, feeds_dir = _setup_catalog_and_feeds(tmp_path, monkeypatch)
+    orig_feeds = dict(xml_registry._feeds)
+    try:
+        pricing_module.invalidate_pricing_catalog_cache()
+        xml_registry._feeds.clear()
+
+        pricing_module.query_public_pricing_items(
+            sort="description",
+            page_size=50,
+            default_stock_file=stock_file,
+            feeds_dir=feeds_dir,
+        )
+        assert len(pricing_module._pricing_catalog_cache) == 1
+        cached_items, _cached_cats, _vat = next(iter(pricing_module._pricing_catalog_cache.values()))
+        original_order = [it["sku"] for it in cached_items]
+        original_ids = [id(it) for it in cached_items]
+
+        for sort_mode in ("sku", "category", "price_asc", "price_desc", "description"):
+            res = pricing_module.query_public_pricing_items(
+                sort=sort_mode,
+                page_size=50,
+                default_stock_file=stock_file,
+                feeds_dir=feeds_dir,
+            )
+            assert len(res["items"]) == len(original_order)
+            after_items, _after_cats, _after_vat = next(iter(pricing_module._pricing_catalog_cache.values()))
+            assert after_items is cached_items
+            assert [it["sku"] for it in after_items] == original_order
+            assert [id(it) for it in after_items] == original_ids
+    finally:
+        xml_registry._feeds.clear()
+        xml_registry._feeds.update(orig_feeds)
+        pricing_module.invalidate_pricing_catalog_cache()

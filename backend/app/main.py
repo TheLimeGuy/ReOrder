@@ -332,6 +332,7 @@ def _invalidate_default_analyze_cache(*, clear_supplier_index: bool = False) -> 
     with _default_analyze_lock:
         _default_cache_generation += 1
         _default_analyze_cache.clear()
+    pricing.invalidate_pricing_catalog_cache()
     if clear_supplier_index:
         invalidate_supplier_index_cache()
 
