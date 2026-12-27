@@ -249,6 +249,32 @@ export function PricingPage({ isDark, onToggleTheme }: PricingPageProps) {
           </div>
         </Navbar>
 
+        {user && (
+          <nav
+            aria-label="Mobile staff navigation"
+            className="flex items-center justify-around gap-1 rounded-lg border border-gray-300 bg-gray-100 p-1 sm:hidden dark:border-neutral-800 dark:bg-black"
+          >
+            <Link
+              to="/"
+              className="flex-1 rounded-md px-2.5 py-1.5 text-center text-xs font-medium text-gray-700 transition hover:bg-white hover:text-gray-900 dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-neutral-100"
+            >
+              Reorder
+            </Link>
+            <Link
+              to="/checkout"
+              className="flex-1 rounded-md px-2.5 py-1.5 text-center text-xs font-medium text-gray-700 transition hover:bg-white hover:text-gray-900 dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-neutral-100"
+            >
+              Checkout
+            </Link>
+            <Link
+              to="/orders"
+              className="flex-1 rounded-md px-2.5 py-1.5 text-center text-xs font-medium text-gray-700 transition hover:bg-white hover:text-gray-900 dark:text-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-neutral-100"
+            >
+              Orders
+            </Link>
+          </nav>
+        )}
+
         <Card>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-end">
             <div className="md:col-span-4">
