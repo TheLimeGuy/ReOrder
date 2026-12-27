@@ -368,10 +368,12 @@ def analyze_stock(
     }
 
 
-def _resolve_recommended_qty(item: dict[str, Any]) -> int:
+def _resolve_recommended_qty(item: dict[str, Any], cover_months: float = 1.0) -> int:
     """Return integer recommended quantity for an export item."""
     raw_qty = item.get("recommendedQty")
     if raw_qty is None or raw_qty == "":
+        if isinstance(cover_months, bool) or not math.isfinite(cover_months) or cover_months <= 0:
+            raise ValueError("cover_months must be a positive finite number")
         avg_raw = item.get("averageSales", 0)
         stock_raw = item.get("inStock", 0)
         if isinstance(avg_raw, bool) or isinstance(stock_raw, bool):
@@ -380,7 +382,7 @@ def _resolve_recommended_qty(item: dict[str, Any]) -> int:
         stock = float(0 if stock_raw is None or stock_raw == "" else stock_raw)
         if not math.isfinite(avg) or not math.isfinite(stock):
             raise ValueError("averageSales and inStock must be finite numbers")
-        return max(0, round(avg - stock))
+        return max(0, round(avg * cover_months - stock))
     if isinstance(raw_qty, bool):
         raise ValueError("recommendedQty must be numeric")
     val = float(raw_qty)
