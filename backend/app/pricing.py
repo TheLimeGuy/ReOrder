@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import copy
 import csv
+import hashlib
 import json
 import logging
 import math
 import threading
+from collections import OrderedDict
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -15,6 +17,7 @@ from typing import Any
 from fastapi import HTTPException
 
 import app.db as db_module
+import app.description_matcher as description_matcher
 from app.description_matcher import load_dictionary
 from app.description_templates import infer_fincon_category, sanitize_fincon_ascii
 from app.reorder import load_stock_dataframe
@@ -48,6 +51,18 @@ DEFAULT_PRICING_SETTINGS: dict[str, Any] = {
 }
 
 _pricing_lock = threading.RLock()
+_pricing_catalog_lock = threading.RLock()
+_pricing_catalog_cache: OrderedDict[tuple[Any, ...], tuple[list[dict[str, Any]], list[str], float]] = OrderedDict()
+_pricing_catalog_generation = 0
+_PRICING_CATALOG_CACHE_MAX = 4
+
+
+def invalidate_pricing_catalog_cache() -> None:
+    """Clear the cached public pricing catalog."""
+    global _pricing_catalog_generation
+    with _pricing_catalog_lock:
+        _pricing_catalog_generation += 1
+        _pricing_catalog_cache.clear()
 
 
 def normalize_category_key(raw: Any) -> str:
@@ -179,6 +194,7 @@ def save_pricing_settings(payload: dict[str, Any]) -> dict[str, Any]:
     encoded = (json.dumps(validated, indent=2, allow_nan=False) + "\n").encode("utf-8")
     with _pricing_lock:
         _atomic_write_bytes(db_module.PRICING_SETTINGS_PATH, encoded)
+    invalidate_pricing_catalog_cache()
     return validated
 
 
@@ -192,7 +208,14 @@ def resolve_margin_pct(category: str | None, settings: dict[str, Any]) -> float:
 
 
 def apply_rounding(price: Decimal, rounding_mode: str) -> Decimal:
-    """Apply the configured customer-facing rounding mode to a positive Decimal price."""
+    """Apply the configured customer-facing rounding mode to a positive Decimal price.
+
+    ``dot_99`` uses retail psychological pricing via ``ROUND_CEILING - 0.01``:
+    values in ``(0, 1.00]`` round to ``0.99``, exact integers ``n >= 1`` round
+    to ``(n - 1).99`` (e.g. ``100.00 -> 99.99``), and fractional values above
+    an integer round to ``n.99`` (e.g. ``100.01 -> 100.99``). This matches the
+    frontend preview in ``frontend/src/lib/pricingFormat.ts``.
+    """
     if rounding_mode == "exact":
         return price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     if rounding_mode == "nearest_1":
@@ -254,6 +277,29 @@ def calculate_customer_price(
     return float(rounded)
 
 
+def _offer_rank(price: float | None, stock_qty: int | None) -> tuple[int, float, int]:
+    """Rank supplier offers so an in-stock offer always beats OOS/unknown offers.
+
+    Tier order (lower is better):
+      0: in-stock with a positive price
+      1: in-stock without a price (avoids pairing an OOS price with in-stock qty)
+      2: unknown stock (``None``) with a positive price
+      3: out-of-stock (``0``) with a positive price
+      4: unknown stock without a price
+      5: out-of-stock without a price
+    Within the same tier, prefer the lowest price, then highest stock quantity.
+    """
+    in_stock = stock_qty is not None and stock_qty > 0
+    has_price = price is not None
+    if in_stock:
+        tier = 0 if has_price else 1
+    elif stock_qty is None:
+        tier = 2 if has_price else 4
+    else:
+        tier = 3 if has_price else 5
+    return (tier, price if price is not None else math.inf, -(stock_qty if stock_qty is not None else 0))
+
+
 def _merge_feed_item(target: dict[str, Any] | None, prod: dict[str, Any]) -> dict[str, Any]:
     raw_sku = str(prod.get("sku") or "").strip()
     raw_desc = str(prod.get("description") or "").strip()
@@ -296,13 +342,10 @@ def _merge_feed_item(target: dict[str, Any] | None, prod: dict[str, Any]) -> dic
         target["category"] = raw_cat
     if not target["imageUrl"] and image_url:
         target["imageUrl"] = image_url
-    if price_val is not None and (target["price"] is None or price_val < target["price"]):
+    # Keep (price, stockQty) paired from the winning offer instead of mixing min(price) and max(stockQty).
+    if _offer_rank(price_val, qty_val) < _offer_rank(target["price"], target["stockQty"]):
         target["price"] = price_val
-    if qty_val is not None:
-        if target["stockQty"] is None:
-            target["stockQty"] = qty_val
-        else:
-            target["stockQty"] = max(target["stockQty"], qty_val)
+        target["stockQty"] = qty_val
     return target
 
 
@@ -418,7 +461,7 @@ def _resolve_raw_catalog_items(
         )
         stock_qty = feed_meta["stockQty"]
         if stock_qty is not None and stock_qty > 0:
-            availability = "in_stock"
+            availability = "available_to_order"
         elif stock_qty is not None:
             availability = "out_of_stock"
         else:
@@ -459,22 +502,77 @@ def list_known_pricing_categories(
     return sorted(cats)
 
 
-def build_public_pricing_catalog(
+def _stock_signature(stock_bytes: bytes | None, default_stock_file: Path | None) -> tuple[Any, ...]:
+    if stock_bytes is not None:
+        return ("bytes", len(stock_bytes), hashlib.sha1(stock_bytes, usedforsecurity=False).hexdigest())
+    if default_stock_file is not None:
+        try:
+            stat = default_stock_file.stat()
+            return ("file", str(default_stock_file.resolve()), stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            return ("missing", str(default_stock_file))
+    return ("none",)
+
+
+def _dictionary_signature() -> str:
+    h = hashlib.sha1(usedforsecurity=False)
+    for path in (description_matcher.DICTIONARY_PATH, description_matcher.DICTIONARY_OVERRIDES_PATH):
+        try:
+            if path.exists():
+                h.update(path.read_bytes())
+            else:
+                h.update(b"none")
+        except OSError:
+            h.update(b"error")
+    return h.hexdigest()
+
+
+def _settings_signature(settings: dict[str, Any] | None) -> tuple[Any, ...]:
+    if settings is not None:
+        try:
+            return ("inline", json.dumps(settings, sort_keys=True, separators=(",", ":"), allow_nan=False))
+        except (TypeError, ValueError):
+            return ("inline_repr", repr(settings))
+    path: Path = db_module.PRICING_SETTINGS_PATH
+    try:
+        if path.exists():
+            raw = path.read_bytes()
+            return ("file", str(path.resolve()), hashlib.sha1(raw, usedforsecurity=False).hexdigest())
+    except OSError:
+        return ("error", str(path))
+    return ("default", str(path.resolve()))
+
+
+def _build_public_pricing_catalog_cached(
     *,
     stock_bytes: bytes | None = None,
     default_stock_file: Path | None = None,
     feeds_dir: Path | None = None,
     settings: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str], float]:
-    """
-    Build the strictly customer-safe priced catalog list, category list, and active VAT %.
-    Every item contains ONLY: sku, description, category, imageUrl, availability, priceInclVat.
-    """
+    """Return a cached (public_items, categories, vat_pct) tuple keyed on all input signatures."""
+    if feeds_dir is not None:
+        _, feeds_sig = xml_registry.sync_local_directory_with_version(feeds_dir)
+    else:
+        feeds_sig = xml_registry.version_key()
+
+    stock_sig = _stock_signature(stock_bytes, default_stock_file)
+    dict_sig = _dictionary_signature()
+    settings_sig = _settings_signature(settings)
+    cache_key = (stock_sig, feeds_sig, dict_sig, settings_sig)
+
+    with _pricing_catalog_lock:
+        cached = _pricing_catalog_cache.get(cache_key)
+        if cached is not None:
+            _pricing_catalog_cache.move_to_end(cache_key)
+            return cached
+        gen = _pricing_catalog_generation
+
     active_settings = settings if settings is not None else load_pricing_settings()
     raw_items = _resolve_raw_catalog_items(
         stock_bytes=stock_bytes,
         default_stock_file=default_stock_file,
-        feeds_dir=feeds_dir,
+        feeds_dir=None,
     )
 
     public_items: list[dict[str, Any]] = []
@@ -493,7 +591,34 @@ def build_public_pricing_catalog(
             }
         )
 
-    return public_items, sorted(categories), float(active_settings.get("vatPct", DEFAULT_VAT_PCT))
+    result = (public_items, sorted(categories), float(active_settings.get("vatPct", DEFAULT_VAT_PCT)))
+    with _pricing_catalog_lock:
+        if _pricing_catalog_generation == gen:
+            _pricing_catalog_cache[cache_key] = result
+            _pricing_catalog_cache.move_to_end(cache_key)
+            while len(_pricing_catalog_cache) > _PRICING_CATALOG_CACHE_MAX:
+                _pricing_catalog_cache.popitem(last=False)
+    return result
+
+
+def build_public_pricing_catalog(
+    *,
+    stock_bytes: bytes | None = None,
+    default_stock_file: Path | None = None,
+    feeds_dir: Path | None = None,
+    settings: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], list[str], float]:
+    """
+    Build the strictly customer-safe priced catalog list, category list, and active VAT %.
+    Every item contains ONLY: sku, description, category, imageUrl, availability, priceInclVat.
+    """
+    items, categories, vat_pct = _build_public_pricing_catalog_cached(
+        stock_bytes=stock_bytes,
+        default_stock_file=default_stock_file,
+        feeds_dir=feeds_dir,
+        settings=settings,
+    )
+    return list(items), list(categories), vat_pct
 
 
 def query_public_pricing_items(
@@ -510,7 +635,7 @@ def query_public_pricing_items(
     settings: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Filter, sort, and paginate the customer-safe public pricing catalog."""
-    items, categories, vat_pct = build_public_pricing_catalog(
+    items, categories, vat_pct = _build_public_pricing_catalog_cached(
         stock_bytes=stock_bytes,
         default_stock_file=default_stock_file,
         feeds_dir=feeds_dir,
