@@ -51,7 +51,29 @@ See [docs/USAGE.md](docs/USAGE.md) for the step-by-step walkthrough.
 2. Keep changes focused on the assigned scope. Do not refactor unrelated code or leave unused files behind.
 3. Follow the issue's **Acceptance Criteria** and **Required Test Cases**, keeping all tests isolated under `tmp_path` so `git status` stays clean after running tests.
 4. Open a pull request against `main` using the PR template ([.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md)) with `Closes #<N>` in the body and concise titles (`feat: ... (#N)`, `fix: ... (#N)`, `docs: ... (#N)`).
-5. Ensure all workflows pass: **CI**, **Security**, and **Docker** (`ci.yml`, `security.yml`, `docker.yml`).
+5. Ensure all workflows pass: **CI**, **Security**, **Docker**, and **Installer** (`ci.yml`, `security.yml`, `docker.yml`, `installer.yml`).
+
+### Branch Protection (`main`)
+
+The `main` branch (`refs/heads/main`) is protected by an active GitHub repository ruleset enforced for **all actors, including repository admins** (`bypass_actors: []`):
+
+- **No direct commits or pushes** — every change must land via a pull request targeting `main`.
+- **No force pushes** — non-fast-forward updates to `main` are blocked.
+- **No branch deletion** — deleting `main` is blocked.
+- **Required status checks** — all 11 checks below must pass before a pull request can merge:
+  - `Backend lint, format & tests (minimal deps)` ([.github/workflows/ci.yml](.github/workflows/ci.yml))
+  - `Frontend lint, format, typecheck, test & build` ([.github/workflows/ci.yml](.github/workflows/ci.yml))
+  - `Playwright E2E (SERVE_FRONTEND=true)` ([.github/workflows/ci.yml](.github/workflows/ci.yml))
+  - `Prerequisite Merge Gate` ([.github/workflows/ci.yml](.github/workflows/ci.yml))
+  - `Backend dependency audit (pip-audit)` ([.github/workflows/security.yml](.github/workflows/security.yml))
+  - `Frontend dependency audit (npm audit)` ([.github/workflows/security.yml](.github/workflows/security.yml))
+  - `Python SAST (bandit)` ([.github/workflows/security.yml](.github/workflows/security.yml))
+  - `Secret scanning (gitleaks)` ([.github/workflows/security.yml](.github/workflows/security.yml))
+  - `Build backend image` ([.github/workflows/docker.yml](.github/workflows/docker.yml))
+  - `Build frontend image` ([.github/workflows/docker.yml](.github/workflows/docker.yml))
+  - `Build & smoke-test Windows x64 installer` ([.github/workflows/installer.yml](.github/workflows/installer.yml))
+
+> Note: Protection targets `refs/heads/main` only, so the rolling `main-latest` pre-release tag (`refs/tags/main-latest`) updated by [.github/workflows/installer.yml](.github/workflows/installer.yml) remains unaffected.
 
 ### Prerequisite Merge Gate
 
