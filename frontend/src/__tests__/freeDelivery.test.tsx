@@ -697,4 +697,91 @@ describe("CheckoutPage free-delivery tracking and urgent top-up suggestions", ()
       expect(screen.getByText("Free delivery reached")).toBeInTheDocument();
     });
   });
+
+  it("scales CheckoutPage omitted-item recommended quantities by coverMonths (#176)", async () => {
+    const user = userEvent.setup();
+    const stockItems = [
+      makeStockItem({
+        itemNo: "COVER-LOW",
+        description: "Low Cover Item",
+        supplier: "Syntech",
+        inStock: 0,
+        averageSales: 1,
+        needsOrder: true,
+        cost: 100,
+      }),
+      makeStockItem({
+        itemNo: "COVER-MID",
+        description: "Mid Cover Item",
+        supplier: "Syntech",
+        inStock: 0,
+        averageSales: 3,
+        needsOrder: true,
+        cost: 100,
+      }),
+    ];
+
+    const emptyCart = buildCartFromItems([]);
+    const getPendingStatus = () => ({
+      inCartQty: 0,
+      onOrderQty: 0,
+      onOrderTickets: [],
+      isPending: false,
+    });
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <CheckoutPage
+          cart={emptyCart}
+          orders={EMPTY_ORDERS_RESPONSE}
+          stockItems={stockItems}
+          getPendingStatus={getPendingStatus}
+          coverMonths={0.25}
+          onUpdateQty={async () => {}}
+          onRemoveItem={async () => {}}
+          onClearCart={async () => {}}
+          onCheckoutSupplier={async () => {
+            throw new Error("unused");
+          }}
+          onAddToExistingOrder={async () => {
+            throw new Error("unused");
+          }}
+        />
+      </MemoryRouter>
+    );
+
+    // At coverMonths=0.25: COVER-LOW -> round(0.25)=0 (excluded), COVER-MID -> round(0.75)=1
+    await user.click(screen.getByRole("button", { name: "Show items" }));
+    expect(screen.queryByText("COVER-LOW")).not.toBeInTheDocument();
+    const midRow = screen.getByText("COVER-MID").closest("tr") as HTMLElement;
+    expect(midRow).toBeTruthy();
+    expect(within(midRow).getByText("1")).toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <CheckoutPage
+          cart={emptyCart}
+          orders={EMPTY_ORDERS_RESPONSE}
+          stockItems={stockItems}
+          getPendingStatus={getPendingStatus}
+          coverMonths={0.75}
+          onUpdateQty={async () => {}}
+          onRemoveItem={async () => {}}
+          onClearCart={async () => {}}
+          onCheckoutSupplier={async () => {
+            throw new Error("unused");
+          }}
+          onAddToExistingOrder={async () => {
+            throw new Error("unused");
+          }}
+        />
+      </MemoryRouter>
+    );
+
+    // At coverMonths=0.75: COVER-LOW -> round(0.75)=1, COVER-MID -> round(2.25)=2
+    const lowRowUpdated = screen.getByText("COVER-LOW").closest("tr") as HTMLElement;
+    const midRowUpdated = screen.getByText("COVER-MID").closest("tr") as HTMLElement;
+    expect(within(lowRowUpdated).getByText("1")).toBeInTheDocument();
+    expect(within(midRowUpdated).getByText("2")).toBeInTheDocument();
+  });
 });

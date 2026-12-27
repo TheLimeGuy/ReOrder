@@ -317,6 +317,17 @@ export function buildTableEntries(
   return naturalEntries;
 }
 
+export function computeRecommendedQty(
+  averageSales: number,
+  inStock: number,
+  coverMonths = 1
+): number {
+  const safeCover = Number.isFinite(coverMonths) && coverMonths > 0 ? coverMonths : 1;
+  const safeAvg = Number.isFinite(averageSales) ? averageSales : 0;
+  const safeStock = Number.isFinite(inStock) ? inStock : 0;
+  return Math.max(0, Math.round(safeAvg * safeCover - safeStock));
+}
+
 export function formatNumber(val: number): string {
   return Number.isInteger(val) ? String(val) : val.toFixed(2);
 }

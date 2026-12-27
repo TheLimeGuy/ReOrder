@@ -25,7 +25,7 @@ import {
   pruneStaleQtyOverrides,
   saveQtyOverrides,
 } from "./lib/qtyOverridesStorage";
-import { pickPrimaryMember } from "./lib/stockViewHelpers";
+import { computeRecommendedQty, pickPrimaryMember } from "./lib/stockViewHelpers";
 import { amoledTheme } from "./theme/amoledTheme";
 
 const CheckoutPage = lazy(() =>
@@ -654,6 +654,7 @@ function AuthenticatedWorkspace({
     selectedCategories,
     inStockAtSupplierOnly,
     groupSimilar,
+    coverMonths,
     supplierOverrides,
     sortKey,
     sortDir,
@@ -668,6 +669,7 @@ function AuthenticatedWorkspace({
     prevSortDeps.selectedCategories !== selectedCategories ||
     prevSortDeps.inStockAtSupplierOnly !== inStockAtSupplierOnly ||
     prevSortDeps.groupSimilar !== groupSimilar ||
+    prevSortDeps.coverMonths !== coverMonths ||
     prevSortDeps.supplierOverrides !== supplierOverrides ||
     prevSortDeps.sortKey !== sortKey ||
     prevSortDeps.sortDir !== sortDir ||
@@ -681,6 +683,7 @@ function AuthenticatedWorkspace({
       selectedCategories,
       inStockAtSupplierOnly,
       groupSimilar,
+      coverMonths,
       supplierOverrides,
       sortKey,
       sortDir,
@@ -777,7 +780,7 @@ function AuthenticatedWorkspace({
         if (members.length < 2) continue;
         const totalAvg = members.reduce((acc, m) => acc + m.averageSales, 0);
         const totalStock = members.reduce((acc, m) => acc + m.inStock, 0);
-        const totalRec = Math.max(0, Math.round(totalAvg - totalStock));
+        const totalRec = computeRecommendedQty(totalAvg, totalStock, coverMonths);
         const topMember = pickPrimaryMember(members);
 
         for (const m of members) {
@@ -789,7 +792,7 @@ function AuthenticatedWorkspace({
     const rows: StockRowItem[] = preparedItems.map((item) => {
       const defaultQty = groupAutoQty.has(item.itemNo)
         ? (groupAutoQty.get(item.itemNo) ?? 0)
-        : Math.max(0, Math.round(item.averageSales - item.inStock));
+        : computeRecommendedQty(item.averageSales, item.inStock, coverMonths);
       return {
         ...item,
         recommendedQty: defaultQty,
@@ -848,6 +851,7 @@ function AuthenticatedWorkspace({
     selectedCategories,
     inStockAtSupplierOnly,
     groupSimilar,
+    coverMonths,
     supplierOverrides,
     sortKey,
     sortDir,

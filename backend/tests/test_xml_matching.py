@@ -1766,3 +1766,94 @@ def test_syntech_attributes_alternate_pinnacle_tag_and_summary_scan() -> None:
     assert summary["hasStock"] is True
     assert summary["hasPrice"] is True
     assert summary["hasImages"] is True
+
+
+def test_pass3_itemno_in_description_matches_with_disjoint_descriptions() -> None:
+    cfg = load_dictionary()
+    catalog = [
+        {
+            "itemNo": "ZXQ9842",
+            "description": "ALPHA WIDGET UNIT",
+            "cat": "",
+            "supplier": "DistA",
+            "cost": 100.0,
+        },
+        {
+            "itemNo": "A12",
+            "description": "OMEGA THINGAMABOB",
+            "cat": "",
+            "supplier": "DistA",
+            "cost": 50.0,
+        },
+    ]
+    supplier_items = [
+        {
+            "supplierName": "DistA",
+            "sku": "SUP-COMPLETELY-OTHER",
+            "vendorCode": "V-OTHER-99",
+            "description": "BERYLLIUM GADGET REF ZXQ9842",
+            "price": 95.0,
+            "stockQty": 5,
+        },
+        {
+            "supplierName": "DistA",
+            "sku": "SUP-SHORT-CODE",
+            "vendorCode": "V-SHORT-1",
+            "description": "BERYLLIUM GADGET REF A12",
+            "price": 45.0,
+            "stockQty": 5,
+        },
+    ]
+
+    match_catalog_to_supplier_items(catalog, supplier_items, cfg)
+    by_id = {it["itemNo"]: {m["sku"]: m for m in it["supplierMatches"]} for it in catalog}
+
+    assert "SUP-COMPLETELY-OTHER" in by_id["ZXQ9842"]
+    assert by_id["ZXQ9842"]["SUP-COMPLETELY-OTHER"]["matchType"] == "fuzzy"
+    assert by_id["ZXQ9842"]["SUP-COMPLETELY-OTHER"]["matchScore"] == 95
+    # Short code (< 4 chars) must not match via Pass 3
+    assert "SUP-SHORT-CODE" not in by_id["A12"]
+
+
+def test_pass3_itemno_in_description_respects_conflicting_types_and_generic_codes() -> None:
+    cfg = load_dictionary()
+    catalog = [
+        {
+            "itemNo": "MKP7741",
+            "description": "ACME LAPTOP",
+            "cat": "",
+            "supplier": "DistA",
+            "cost": 5000.0,
+        },
+        {
+            "itemNo": "DDR4",
+            "description": "GENERIC ITEM",
+            "cat": "",
+            "supplier": "DistA",
+            "cost": 100.0,
+        },
+    ]
+    supplier_items = [
+        {
+            "supplierName": "DistA",
+            "sku": "SUP-BAG-7741",
+            "vendorCode": "V-BAG-7741",
+            "description": "CANVAS BACKPACK FITS MKP7741",
+            "price": 250.0,
+            "stockQty": 10,
+        },
+        {
+            "supplierName": "DistA",
+            "sku": "SUP-GEN-DDR4",
+            "vendorCode": "V-GEN-DDR4",
+            "description": "UNRELATED MODULE DDR4",
+            "price": 120.0,
+            "stockQty": 10,
+        },
+    ]
+
+    match_catalog_to_supplier_items(catalog, supplier_items, cfg)
+    by_id = {it["itemNo"]: {m["sku"]: m for m in it["supplierMatches"]} for it in catalog}
+
+    assert "SUP-BAG-7741" not in by_id["MKP7741"]
+    assert "SUP-GEN-DDR4" not in by_id["DDR4"]
