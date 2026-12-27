@@ -1541,3 +1541,52 @@ def test_analyze_stock_groups_oos_high_volume_with_non_reorder_in_stock_peer() -
     full_by_id = {it["itemNo"]: it for it in full_res["items"]}
     assert full_by_id["HV-OOS"]["groupId"] is not None
     assert full_by_id["HV-OOS"]["groupId"] == full_by_id["HV-OK"]["groupId"]
+
+
+def test_search_unmatched_supplier_items_chunks_past_fuzzy_excluded_rows() -> None:
+    cfg = load_dictionary()
+    limit = 10  # chunk_size = max(10 * 3, 150) = 150
+
+    # Catalog items that fuzzy-match (via itemNo-in-description) the first 160 supplier rows
+    catalog_items = [
+        {"itemNo": f"CATMOD{idx:03d}", "description": f"QUARTZ UNIT {idx:03d}", "cat": ""} for idx in range(160)
+    ]
+    ctx = CatalogMatchContext(catalog_items, cfg)
+
+    supplier_items: list[dict[str, object]] = []
+    # First 160 rows rank ahead (in stock, lower price) and will be fuzzy-excluded across chunk boundary
+    for idx in range(160):
+        supplier_items.append(
+            {
+                "supplierName": "DistA",
+                "sku": f"SUP-EX-{idx:03d}",
+                "vendorCode": f"V-EX-{idx:03d}",
+                "description": f"ZIRCONWIDGET REF CATMOD{idx:03d}",
+                "price": 10.0 + idx * 0.01,
+                "stockQty": 10,
+            }
+        )
+    # 12 genuinely unmatched rows ranked after the excluded rows
+    for idx in range(12):
+        supplier_items.append(
+            {
+                "supplierName": "DistA",
+                "sku": f"SUP-NEW-{idx:03d}",
+                "vendorCode": f"V-NEW-{idx:03d}",
+                "description": f"ZIRCONWIDGET MODEL UNMATCHED{idx:03d}",
+                "price": 100.0 + idx,
+                "stockQty": 10,
+            }
+        )
+
+    res = search_unmatched_supplier_items("ZIRCONWIDGET", supplier_items, ctx, limit=limit)
+    assert len(res["items"]) == limit
+    assert res["totalMatches"] == 12
+    assert res["truncated"] is True
+    assert all(it["sku"].startswith("SUP-NEW-") for it in res["items"])
+
+    # With fewer unmatched items than limit, totalMatches is exact and truncated is False
+    res_fewer = search_unmatched_supplier_items("ZIRCONWIDGET", supplier_items[:165], ctx, limit=limit)
+    assert len(res_fewer["items"]) == 5
+    assert res_fewer["totalMatches"] == 5
+    assert res_fewer["truncated"] is False

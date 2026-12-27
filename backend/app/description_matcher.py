@@ -1826,12 +1826,12 @@ def match_catalog_to_supplier_items(
                             exact_spec_sup_indices.add(j)
 
         # 3) ItemNo-in-supplier-description (for >= 4-char model/SKU codes containing a digit, excluding generic standards)
-        if ft_cat.is_sku_code_eligible_for_desc[i] and cand_indices:
+        if ft_cat.is_sku_code_eligible_for_desc[i]:
             desc_bucket = sup_desc_token_index.get(ft_cat.codes_lower[i])
             if desc_bucket:
                 cat_type = ft_cat.type_sets[i]
                 for j in desc_bucket:
-                    if j in matched_map or j not in cand_indices:
+                    if j in matched_map:
                         continue
                     if has_never and _norm_pair_upper(c_code, sup_codes_upper[j]) in never_pairs:
                         continue
@@ -2231,14 +2231,17 @@ def search_unmatched_supplier_items(
         present.sort(key=lambda pair: pair[0], reverse=reverse)
         stage1 = [entry for _, entry in present] + missing
 
-    pool_size = max(limit * 3, 150)
-    pool = stage1[:pool_size]
+    chunk_size = max(limit * 3, 150)
+    kept_pool: list[tuple[int, str, dict[str, Any]]] = []
+    for start in range(0, len(stage1), chunk_size):
+        chunk = stage1[start : start + chunk_size]
+        fuzzy_excluded = ctx.find_fuzzy_matched_indices([it for _, _, it in chunk], threshold=threshold)
+        for idx, entry in enumerate(chunk):
+            if idx not in fuzzy_excluded:
+                kept_pool.append(entry)
 
-    fuzzy_excluded = ctx.find_fuzzy_matched_indices([it for _, _, it in pool], threshold=threshold)
-    kept_pool = [(sc, sk, it) for idx, (sc, sk, it) in enumerate(pool) if idx not in fuzzy_excluded]
-    remaining_unscreened = max(0, len(stage1) - len(pool))
-    total_matches = len(kept_pool) + remaining_unscreened
-    truncated = len(kept_pool) > limit or remaining_unscreened > 0
+    total_matches = len(kept_pool)
+    truncated = total_matches > limit
 
     serialized = [
         {
