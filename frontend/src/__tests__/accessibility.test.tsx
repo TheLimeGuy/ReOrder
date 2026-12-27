@@ -294,7 +294,7 @@ describe("WCAG AA accessibility across lightbox, table headers, popovers, combob
     expect(screen.getByRole("button", { name: /Switch to AMOLED Dark Mode/i })).toBeInTheDocument();
   });
 
-  it("renders a <main> landmark on /, /checkout, /orders, /orders/:id, and /pricing", async () => {
+  it("renders a <main> landmark and single <h1> on /, /checkout, /orders, /orders/:id, and /pricing", async () => {
     const jsonResponse = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), {
         status,
@@ -372,9 +372,92 @@ describe("WCAG AA accessibility across lightbox, table headers, popovers, combob
 
       await waitFor(() => {
         expect(screen.getByRole("main")).toBeInTheDocument();
+        expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
       });
       unmount();
     }
+  });
+
+  it("shows an inline notice when a category filter pauses supplier-feed search and clears it on click", async () => {
+    const user = userEvent.setup();
+    const xmlSearchUrls: string[] = [];
+    const jsonResponse = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/auth/me") {
+        return jsonResponse({ id: 1, username: "staff", isAdmin: true });
+      }
+      if (url.startsWith("/api/default")) {
+        return jsonResponse({
+          ...makeAnalyzeResponse(),
+          categories: ["FD", "RAM"],
+          loadedFeeds: [
+            {
+              feedId: "feed-1",
+              supplierName: "Syntech",
+              fileName: "syntech.xml",
+              itemCount: 10,
+              loadedAt: "2026-12-20T00:00:00Z",
+              sourceType: "upload",
+            },
+          ],
+        });
+      }
+      if (url === "/api/session") {
+        return jsonResponse({
+          deviceId: "dev-1",
+          datasetEpoch: 1,
+          lastResetReason: null,
+          activeStockName: "STOCKLEVELINFO.TXT",
+          position: null,
+        });
+      }
+      if (url === "/api/cart") return jsonResponse(EMPTY_CART_RESPONSE);
+      if (url === "/api/orders") return jsonResponse(EMPTY_ORDERS_RESPONSE);
+      if (url.startsWith("/api/xml/search")) {
+        xmlSearchUrls.push(url);
+        return jsonResponse({ items: [], totalMatches: 0, truncated: false });
+      }
+      return jsonResponse({});
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <App />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Filter Cat" })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Filter Cat" }));
+    await user.click(screen.getByLabelText("FD"));
+    await user.keyboard("{Escape}");
+
+    const searchInput = screen.getByRole("searchbox");
+    await user.type(searchInput, "PSD34G16002");
+
+    expect(
+      await screen.findByText(/Supplier feed search for new items is paused/i)
+    ).toBeInTheDocument();
+    expect(xmlSearchUrls).toHaveLength(0);
+
+    await user.click(screen.getByRole("button", { name: "Clear category filter" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText(/Supplier feed search for new items is paused/i)
+      ).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(xmlSearchUrls.some((u) => u.includes("PSD34G16002"))).toBe(true);
+    });
   });
 
   it("amoledTheme overrides Alert dismiss button colors for dark mode", () => {

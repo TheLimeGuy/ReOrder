@@ -115,6 +115,10 @@ describe("Customer-facing pricing page & staff settings modal", () => {
     expect(screen.getByText("Price on request")).toBeInTheDocument();
     expect(screen.queryByText("Sign in to ReOrder")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pricing Settings" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Staff navigation" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("navigation", { name: "Mobile staff navigation" })
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Staff Login" })).toHaveAttribute("href", "/login");
 
     // Valid image rendered safely, unsafe javascript: image stripped
@@ -277,6 +281,23 @@ describe("Customer-facing pricing page & staff settings modal", () => {
     );
 
     expect(await screen.findByText("R1,380.00")).toBeInTheDocument();
+
+    const mobileNav = screen.getByRole("navigation", { name: "Mobile staff navigation" });
+    expect(mobileNav.className).toContain("sm:hidden");
+    expect(within(mobileNav).getByRole("link", { name: "Reorder" })).toHaveAttribute("href", "/");
+    expect(within(mobileNav).getByRole("link", { name: "Checkout" })).toHaveAttribute(
+      "href",
+      "/checkout"
+    );
+    expect(within(mobileNav).getByRole("link", { name: "Orders" })).toHaveAttribute(
+      "href",
+      "/orders"
+    );
+
+    const desktopNav = screen.getByRole("navigation", { name: "Staff navigation" });
+    expect(desktopNav.className).toContain("sm:inline-flex");
+    expect(within(desktopNav).getByRole("link", { name: "Reorder" })).toHaveAttribute("href", "/");
+
     const settingsBtn = screen.getByRole("button", { name: "Pricing Settings" });
     await user.click(settingsBtn);
 

@@ -264,6 +264,10 @@ export function OrdersPage({
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="text-lg font-bold text-gray-900 dark:text-neutral-100">Orders</h1>
+      </div>
+
       {ordersError && (
         <Alert color="failure">
           <div className="flex flex-wrap items-center justify-between gap-2">
