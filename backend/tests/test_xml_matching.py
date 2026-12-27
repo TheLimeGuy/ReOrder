@@ -1702,6 +1702,72 @@ def test_alternative_match_superset_upgrades_and_guardrails() -> None:
     assert "SUP-MON-27-100" not in by_id["MON-27-144"]
 
 
+def test_syntech_attributes_alternate_pinnacle_tag_and_summary_scan() -> None:
+    from app.xml_feeds import LoadedXmlFeed
+
+    syntech_xml = b"""<syntechstock>
+      <stock>
+        <product>
+          <sku>SYN-ATTR-1</sku>
+          <name>Test Monitor</name>
+          <price>2499.00</price>
+          <cptstock>3</cptstock>
+          <jhbstock>2</jhbstock>
+          <dbnstock>1</dbnstock>
+          <attributes>
+            <brand>DELL</brand>
+            <ean>5397184123456</ean>
+            <warranty>36 Months</warranty>
+          </attributes>
+        </product>
+      </stock>
+    </syntechstock>"""
+    sup_name, syn_items = parse_xml_feed(io.BytesIO(syntech_xml), "feedhandler.php.xml")
+    assert sup_name == "Syntech"
+    assert len(syn_items) == 1
+    assert syn_items[0]["brand"] == "DELL"
+    assert syn_items[0]["barcode"] == "5397184123456"
+    assert syn_items[0]["warranty"] == 36
+    assert syn_items[0]["stockQty"] == 6
+
+    pinnacle_alt_xml = b"""<Pinnacle>
+      <Product>
+        <StockCode>PIN-ALT-1</StockCode>
+        <ProdName>Pinnacle Alt Tag Item</ProdName>
+        <Brand>HP</Brand>
+        <ProdPriceExclVAT>150.50</ProdPriceExclVAT>
+        <ProdQty>9</ProdQty>
+      </Product>
+    </Pinnacle>"""
+    pin_sup, pin_items = parse_xml_feed(io.BytesIO(pinnacle_alt_xml), "www.pinnacle.co.za.xml")
+    assert pin_sup == "Pinnacle"
+    assert len(pin_items) == 1
+    assert pin_items[0]["sku"] == "PIN-ALT-1"
+    assert pin_items[0]["price"] == 150.5
+    assert pin_items[0]["stockQty"] == 9
+
+    items = [{"sku": f"EMPTY-{i}", "price": None, "stockQty": None, "imageUrl": None} for i in range(55)]
+    items.append(
+        {
+            "sku": "POP-55",
+            "price": 120.0,
+            "stockQty": 4,
+            "imageUrl": "https://example.com/item.jpg",
+        }
+    )
+    feed = LoadedXmlFeed(
+        feed_id="test:summary",
+        name="summary.xml",
+        supplier_name="TestSup",
+        source="upload",
+        items=items,
+    )
+    summary = feed.to_summary()
+    assert summary["hasStock"] is True
+    assert summary["hasPrice"] is True
+    assert summary["hasImages"] is True
+
+
 def test_pass3_itemno_in_description_matches_with_disjoint_descriptions() -> None:
     cfg = load_dictionary()
     catalog = [

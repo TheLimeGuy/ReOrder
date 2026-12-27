@@ -98,16 +98,22 @@ def _percentile(sorted_vals: list[float], pct: float) -> float:
 
 
 def load_stock_dataframe(file_bytes: bytes) -> StockTable:
-    """Decode a cp1252-encoded STOCKLEVELINFO CSV into a normalized StockTable."""
+    """Decode a cp1252 or UTF-8 (with optional BOM) STOCKLEVELINFO CSV into a normalized StockTable."""
     if not file_bytes or not file_bytes.strip():
         raise ValueError("CSV file is empty")
     if b"\x00" in file_bytes[:4096]:
         raise ValueError("File appears to be binary rather than CSV text")
 
-    try:
-        text = file_bytes.decode("cp1252")
-    except UnicodeDecodeError:
-        text = file_bytes.decode("cp1252", errors="replace")
+    if file_bytes.startswith(b"\xef\xbb\xbf"):
+        try:
+            text = file_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = file_bytes[3:].decode("cp1252", errors="replace")
+    else:
+        try:
+            text = file_bytes.decode("cp1252")
+        except UnicodeDecodeError:
+            text = file_bytes.decode("cp1252", errors="replace")
 
     if not text.strip():
         raise ValueError("CSV file is empty")

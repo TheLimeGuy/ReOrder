@@ -83,9 +83,9 @@ When cached connector data becomes stale, `GET /api/default` triggers a single-f
 
 | Area | Limit | Notes |
 | --- | --- | --- |
-| Single feed HTTP upload (`POST /api/xml/upload`) | `50 MiB` (`52,428,800 B`) | Files >50 MiB (such as full Asbis `itemList.xml` exports) return HTTP `413` on HTTP upload. Seed oversized local files directly into `backend/data/feeds/` (or via `docker compose cp` in Docker), where `sync_local_directory()` has no file-size cap. |
+| Single feed HTTP upload (`POST /api/xml/upload`) | `100 MiB` (`104,857,600 B`) | Aligned with `MAX_FEED_REQUEST_BYTES` and Nginx `client_max_body_size 100m` so large catalogs (such as full Asbis `itemList.xml` exports) upload via WebUI. Larger local files can be seeded directly into `backend/data/feeds/` (or via `docker compose cp` in Docker), where `sync_local_directory()` has no file-size cap. |
 | Feed upload batch | `10` files / `100 MiB` total | All files are validated in memory before any atomic disk write. |
-| Remote URL feed fetch (`POST /api/xml/url`) | `50 MiB`, max `3` redirects | SSRF-guarded (`10s` connect / `30s` read timeout). |
+| Remote URL feed fetch (`POST /api/xml/url`) | `100 MiB`, max `3` redirects | SSRF-guarded (`10s` connect / `30s` read timeout). |
 | XML parser | Depth `64`, `100,000` records | Rejects `<!DOCTYPE>`, entities, and external references. |
 | CSV/TSV feed parser | `100,000` rows, `256` cols, `2,000,000` cells | Enforced during adaptive parsing. |
 | REST API connector | `10 MiB` default (`1 KiB..50 MiB`), `100,000` items | Tunable via `SUPPLIER_CONNECTOR_MAX_BYTES`, `SUPPLIER_CONNECTOR_CONNECT_TIMEOUT`, and `SUPPLIER_CONNECTOR_READ_TIMEOUT`. |

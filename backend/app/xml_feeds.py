@@ -98,6 +98,26 @@ def _detect_supplier_from_root(root_tag: str, filename: str) -> tuple[str, str]:
     return "generic", stem or "Supplier"
 
 
+_WARRANTY_MONTHS_RE = re.compile(r"^\s*(\d+)")
+
+
+def _parse_warranty_months(raw: str) -> int | None:
+    if not raw:
+        return None
+    direct = _parse_int(raw)
+    if direct is not None:
+        return direct
+    match = _WARRANTY_MONTHS_RE.match(raw)
+    return int(match.group(1)) if match else None
+
+
+def _is_pinnacle_record(elem: XmlElement) -> bool:
+    for child in elem:
+        if _strip_ns(child.tag).lower() in {"stockcode", "prodname"}:
+            return True
+    return False
+
+
 def _parse_syntech_product(elem: XmlElement, supplier_name: str) -> dict[str, Any] | None:
     exact, lower_first = _extract_child_texts(elem)
     sku = _text_from_index(exact, lower_first, "sku")
@@ -114,12 +134,23 @@ def _parse_syntech_product(elem: XmlElement, supplier_name: str) -> dict[str, An
         or _parse_image_url(first_all_img)
         or _parse_image_url(_first_nested_text(elem, "additional_images", "additional_image"))
     )
+    brand = _text_from_index(exact, lower_first, "brand") or _first_nested_text(elem, "attributes", "brand") or None
+    barcode = (
+        _text_from_index(exact, lower_first, "ean", "upc", "barcode")
+        or _first_nested_text(elem, "attributes", "ean")
+        or _first_nested_text(elem, "attributes", "upc")
+        or _first_nested_text(elem, "attributes", "barcode")
+        or None
+    )
+    warranty_raw = _text_from_index(exact, lower_first, "warranty") or _first_nested_text(
+        elem, "attributes", "warranty"
+    )
     return {
         "supplierName": supplier_name,
         "sku": sku,
         "vendorCode": sku or None,
-        "brand": None,
-        "barcode": _text_from_index(exact, lower_first, "ean", "upc", "barcode") or None,
+        "brand": brand,
+        "barcode": barcode,
         "description": desc or sku,
         "price": _parse_float(_text_from_index(exact, lower_first, "price")),
         "stockQty": cpt + jhb + dbn,
@@ -132,7 +163,7 @@ def _parse_syntech_product(elem: XmlElement, supplier_name: str) -> dict[str, An
         "boxWidth": _parse_float(_text_from_index(exact, lower_first, "width")),
         "boxLength": _parse_float(_text_from_index(exact, lower_first, "length")),
         "boxHeight": _parse_float(_text_from_index(exact, lower_first, "height")),
-        "warranty": _parse_int(_text_from_index(exact, lower_first, "warranty")),
+        "warranty": _parse_warranty_months(warranty_raw),
     }
 
 
@@ -359,8 +390,10 @@ def parse_xml_feed(
             continue
         depth = max(0, depth - 1)
 
-        is_record = (record_tag is not None and tag == record_tag) or (
-            record_tag is None and tag.lower() in {"product", "productdto", "item"} and len(elem) > 0
+        is_record = (
+            (record_tag is not None and tag == record_tag)
+            or (feed_kind == "pinnacle" and depth == 1 and len(elem) > 0 and _is_pinnacle_record(elem))
+            or (record_tag is None and tag.lower() in {"product", "productdto", "item"} and len(elem) > 0)
         )
         if is_record:
             record_count += 1
@@ -370,8 +403,6 @@ def parse_xml_feed(
             if parsed is not None:
                 items.append(parsed)
             elem.clear()
-            if root_elem is not None:
-                root_elem.clear()
 
     return supplier_name or "Supplier", items
 
@@ -440,9 +471,9 @@ class LoadedXmlFeed:
     cache_ttl_seconds: int | None = None
 
     def to_summary(self) -> dict[str, Any]:
-        has_stock = any(it.get("stockQty") is not None for it in self.items[:50])
-        has_price = any(it.get("price") is not None for it in self.items[:50])
-        has_images = any(bool(it.get("imageUrl")) for it in self.items[:50])
+        has_stock = any(it.get("stockQty") is not None for it in self.items)
+        has_price = any(it.get("price") is not None for it in self.items)
+        has_images = any(bool(it.get("imageUrl")) for it in self.items)
         summary: dict[str, Any] = {
             "feedId": self.feed_id,
             "name": self.name,

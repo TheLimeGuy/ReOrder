@@ -405,8 +405,8 @@ Copy [`.env.example`](.env.example) to `.env` for Docker Compose, or export vari
 | Area | Limit | Notes |
 | --- | --- | --- |
 | Stock file (`POST /api/analyze`) | `50 MiB` | `cp1252` CSV with `PERIOD <N>` columns. |
-| Supplier feed upload (`POST /api/xml/upload`) | `50 MiB`/file, `100 MiB`/batch (max `10` files) | Oversized local feeds (e.g., >50 MiB XML catalogs) can be seeded directly into `backend/data/feeds/` (`docker compose cp` in Docker). |
-| Remote URL feed fetch (`POST /api/xml/url`) | `50 MiB`, max `3` redirects | SSRF-guarded. |
+| Supplier feed upload (`POST /api/xml/upload`) | `100 MiB`/file, `100 MiB`/batch (max `10` files) | Matches Nginx `client_max_body_size 100m`. Larger local feeds can be seeded directly into `backend/data/feeds/` (`docker compose cp` in Docker). |
+| Remote URL feed fetch (`POST /api/xml/url`) | `100 MiB`, max `3` redirects | SSRF-guarded. |
 | XML / CSV feed parsers | XML depth `64` / `100,000` records; CSV `100,000` rows / `256` cols / `2,000,000` cells | Rejects DTD/entities/external refs. |
 | Order document upload | `20 MiB`/file, `50 MiB`/batch (max `10` files) | PDF max `100` pages; XLSX sheet 1 / `10,000` rows; CSV `20,000` rows. |
 | REST/JSON API connectors | `10 MiB` default (`1 KiB..50 MiB`), `100,000` items | Tunable via `SUPPLIER_CONNECTOR_*` env vars. |

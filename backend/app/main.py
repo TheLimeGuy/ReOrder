@@ -77,7 +77,7 @@ from app.xml_feeds import xml_registry
 
 logger = logging.getLogger(__name__)
 
-MAX_FEED_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_FEED_UPLOAD_BYTES = 100 * 1024 * 1024
 MAX_FEED_BATCH_FILES = 10
 MAX_FEED_REQUEST_BYTES = 100 * 1024 * 1024
 MAX_STOCK_UPLOAD_BYTES = 50 * 1024 * 1024
