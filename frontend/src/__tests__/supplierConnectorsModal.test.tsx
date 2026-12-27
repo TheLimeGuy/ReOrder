@@ -272,4 +272,89 @@ describe("ImportSupplierProductsModal REST API Connectors tab", () => {
     );
     expect(await screen.findByText("Connector service unavailable")).toBeInTheDocument();
   });
+
+  it("gates refresh behind ConfirmDatasetResetModal when local overrides exist and skips reset when epoch is unchanged", async () => {
+    const user = userEvent.setup();
+    const onFeedsUpdated = vi.fn();
+    const onDatasetResetConfirmed = vi.fn();
+
+    let connectors: SupplierConnectorSummary[] = [
+      makeConnector(),
+      makeConnector({
+        id: "conn_disabled",
+        name: "Disabled Empty API",
+        enabled: false,
+        status: "idle",
+        itemCount: 0,
+        hasCachedItems: false,
+        lastRefreshAt: null,
+      }),
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = (init?.method ?? "GET").toUpperCase();
+
+      if (url === "/api/connectors" && method === "GET") {
+        return new Response(JSON.stringify({ connectors }), { status: 200 });
+      }
+      if (url === "/api/connectors/conn_disabled" && method === "DELETE") {
+        connectors = connectors.filter((c) => c.id !== "conn_disabled");
+        return new Response(
+          JSON.stringify({ deleted: true, connectors, feeds: [], datasetEpoch: 5 }),
+          { status: 200 }
+        );
+      }
+      if (url === "/api/connectors/conn_abc123/refresh" && method === "POST") {
+        return new Response(
+          JSON.stringify({
+            connector: connectors[0],
+            connectors,
+            feeds: [],
+            cached: false,
+            datasetEpoch: 6,
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    render(
+      <ImportSupplierProductsModal
+        open={true}
+        onClose={vi.fn()}
+        feeds={[]}
+        totalOverrideCount={3}
+        currentEpoch={5}
+        onFeedsUpdated={onFeedsUpdated}
+        onDatasetResetConfirmed={onDatasetResetConfirmed}
+      />
+    );
+
+    await user.click(screen.getByRole("tab", { name: /REST API Connectors/i }));
+    expect(await screen.findByText("Disabled Empty API")).toBeInTheDocument();
+
+    // Deleting a disabled connector with unchanged epoch (5) must NOT trigger reset or refetch
+    await user.click(screen.getByRole("button", { name: "Delete Disabled Empty API" }));
+    expect(await screen.findByText("Delete API Connector & Reset")).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText("RESET"), { target: { value: "RESET" } });
+    await user.click(screen.getByRole("button", { name: "Delete & Reset All" }));
+    await waitFor(() => {
+      expect(screen.getByText(/Deleted connector "Disabled Empty API"\./)).toBeInTheDocument();
+    });
+    expect(onDatasetResetConfirmed).not.toHaveBeenCalled();
+    expect(onFeedsUpdated).not.toHaveBeenCalled();
+
+    // Refreshing with local overrides opens ConfirmDatasetResetModal first
+    await user.click(screen.getByRole("button", { name: "Refresh Syntech REST API" }));
+    expect(await screen.findByText("Refresh API Connector & Reset")).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText("RESET"), { target: { value: "RESET" } });
+    await user.click(screen.getByRole("button", { name: "Refresh & Reset All" }));
+    await waitFor(() => {
+      expect(screen.getByText(/Refreshed "Syntech REST API"/)).toBeInTheDocument();
+    });
+    expect(onDatasetResetConfirmed).toHaveBeenCalledWith(6, "Supplier connector refreshed");
+    expect(onFeedsUpdated).toHaveBeenCalledTimes(1);
+  }, 15000);
 });

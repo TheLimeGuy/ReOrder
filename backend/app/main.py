@@ -980,19 +980,21 @@ def update_connector(connector_id: str, payload: SupplierConnectorRequest) -> di
 @protected_router.delete("/connectors/{connector_id}")
 def delete_connector(connector_id: str) -> dict[str, Any]:
     try:
-        deleted = supplier_connectors.connector_manager.delete_connector(connector_id)
+        deleted, data_changed = supplier_connectors.connector_manager.delete_connector(connector_id)
     except supplier_connectors.ConnectorConfigError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
     if not deleted:
         raise HTTPException(status_code=404, detail="Supplier connector not found")
     feeds = xml_registry.sync_local_directory(FEEDS_DIR)
-    _invalidate_default_analyze_cache(clear_supplier_index=True)
-    new_epoch = session_store.bump_dataset_epoch("Supplier connector removed")
+    epoch = session_store.current_epoch()
+    if data_changed:
+        _invalidate_default_analyze_cache(clear_supplier_index=True)
+        epoch = session_store.bump_dataset_epoch("Supplier connector removed")
     return {
         "deleted": True,
         "connectors": supplier_connectors.connector_manager.list_connectors(),
         "feeds": feeds,
-        "datasetEpoch": new_epoch,
+        "datasetEpoch": epoch,
     }
 
 

@@ -1075,23 +1075,27 @@ class SupplierConnectorManager:
             self._notify_changed()
         return serialized, data_invalidated
 
-    def delete_connector(self, connector_id: str) -> bool:
+    def delete_connector(self, connector_id: str) -> tuple[bool, bool]:
         cid = validate_connector_id(connector_id)
         with self._lock:
             self.sync_config()
-            if cid not in self._configs:
-                return False
+            existing = self._configs.get(cid)
+            if existing is None:
+                return False, False
+            was_enabled = existing.enabled
             next_configs = dict(self._configs)
             del next_configs[cid]
             self._save_configs_unlocked(next_configs)
             self._configs = next_configs
             state = self._states.pop(cid, None)
+            had_cached_items = bool(state is not None and (state.has_cached_items or state.item_count > 0))
             if state is not None:
                 state.generation += 1
             removed_feed = self._registry.remove_api_feed(cid)
+            data_changed = was_enabled or had_cached_items or removed_feed
         if removed_feed:
             self._notify_changed()
-        return True
+        return True, data_changed
 
     def _is_ttl_fresh_unlocked(self, cfg: SupplierConnectorConfig, state: ConnectorRuntimeState) -> bool:
         if state.last_attempt_monotonic is None:

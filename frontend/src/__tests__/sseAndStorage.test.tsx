@@ -65,6 +65,7 @@ describe("SSE lifecycle, wake throttling, localStorage hygiene, and fuzzy search
     const onRemoteDatasetReset = vi.fn();
     const onCartUpdated = vi.fn();
     const onOrdersUpdated = vi.fn();
+    const onSupplierSettingsUpdated = vi.fn();
 
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
@@ -84,6 +85,7 @@ describe("SSE lifecycle, wake throttling, localStorage hygiene, and fuzzy search
         onRemoteDatasetReset,
         onCartUpdated,
         onOrdersUpdated,
+        onSupplierSettingsUpdated,
       })
     );
 
@@ -98,6 +100,7 @@ describe("SSE lifecycle, wake throttling, localStorage hygiene, and fuzzy search
     });
     expect(result.current.sseStatus).toBe("connected");
     expect(onCartUpdated).not.toHaveBeenCalled();
+    expect(onSupplierSettingsUpdated).not.toHaveBeenCalled();
 
     // Simulate backend SSE drop
     act(() => {
@@ -124,6 +127,7 @@ describe("SSE lifecycle, wake throttling, localStorage hygiene, and fuzzy search
     });
     expect(onCartUpdated).toHaveBeenCalledTimes(1);
     expect(onOrdersUpdated).toHaveBeenCalledTimes(1);
+    expect(onSupplierSettingsUpdated).toHaveBeenCalledTimes(1);
   });
 
   it("throttles visibilitychange + focus wake fetches and ignores null JSON localStorage", async () => {
@@ -142,12 +146,14 @@ describe("SSE lifecycle, wake throttling, localStorage hygiene, and fuzzy search
     );
     const onCartUpdated = vi.fn();
     const onOrdersUpdated = vi.fn();
+    const onSupplierSettingsUpdated = vi.fn();
 
     renderHook(() =>
       useDeviceSession({
         onRemoteDatasetReset: vi.fn(),
         onCartUpdated,
         onOrdersUpdated,
+        onSupplierSettingsUpdated,
       })
     );
 
@@ -171,6 +177,7 @@ describe("SSE lifecycle, wake throttling, localStorage hygiene, and fuzzy search
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(onCartUpdated).toHaveBeenCalledTimes(1);
     expect(onOrdersUpdated).toHaveBeenCalledTimes(1);
+    expect(onSupplierSettingsUpdated).toHaveBeenCalledTimes(1);
   });
 
   it("filters prototype keys in sanitizeQtyMap and prunes stale newItem overrides", () => {
