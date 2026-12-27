@@ -1359,6 +1359,14 @@ def add_cart_to_ticket(
 
         if key in existing_by_key:
             existing = existing_by_key[key]
+            if (
+                existing.original_ordered_qty + row.ordered_qty > MAX_QTY
+                or existing.current_qty + row.ordered_qty > MAX_QTY
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Combined quantity for {row.sku} exceeds maximum ({MAX_QTY})",
+                )
             merged_line_count += 1
             existing.original_ordered_qty += row.ordered_qty
             existing.current_qty += row.ordered_qty
@@ -2309,6 +2317,7 @@ def upload_ticket_documents(
     # Validate reconciliation before writing files to disk
     items_by_id = {it.id: it for it in ticket.items}
     shortfall_entries: list[tuple[OrderTicketItem, int, str]] = []
+    grv_overage_entries: list[tuple[OrderTicketItem, int]] = []
     pending_doc_lines: list[dict[str, Any]] = []
     reconciled_item_ids: set[int] = set()
 
@@ -2505,16 +2514,18 @@ def upload_ticket_documents(
                     entry.get("receivedQty", item.current_qty),
                     f"Received quantity for {item.sku}",
                     min_val=0,
-                    max_val=item.current_qty,
+                    max_val=MAX_QTY,
                 )
                 item.received_qty = received_qty
                 if received_qty < item.current_qty:
                     diff = item.current_qty - received_qty
                     default_reason = "Not received on GRV" if received_qty == 0 else "Short-shipped on GRV"
                     reason = str(entry.get("reason") or default_reason).strip()
-                    item.shortfall_qty = diff
+                    item.shortfall_qty = (item.shortfall_qty or 0) + diff
                     item.shortfall_reason = reason
                     shortfall_entries.append((item, diff, reason))
+                elif received_qty > item.current_qty:
+                    grv_overage_entries.append((item, received_qty))
             else:
                 item.received_qty = item.current_qty
 
@@ -2614,6 +2625,28 @@ def upload_ticket_documents(
                 allow_omitted_zero=allow_omitted_zero,
             )
 
+        if grv_overage_entries:
+            grv_doc_id = first_uploaded_doc.id if first_uploaded_doc is not None else None
+            for ov_item, ov_qty in grv_overage_entries:
+                db.add(
+                    TicketDiscrepancy(
+                        ticket_id=ticket.id,
+                        ticket_item_id=ov_item.id,
+                        document_id=grv_doc_id,
+                        doc_type="grv",
+                        discrepancy_type="qty_overage",
+                        raw_sku=ov_item.sku,
+                        description=ov_item.description,
+                        expected_qty=ov_item.current_qty,
+                        actual_qty=ov_qty,
+                        expected_unit_price=round(float(ov_item.unit_price), 2),
+                        actual_unit_price=None,
+                        price_diff=None,
+                        price_diff_pct=None,
+                        note=f"Over-delivered on GRV (+{ov_qty - ov_item.current_qty})",
+                    )
+                )
+
         # Update stage (non-revisions only advance forward; revisions can roll back)
         if doc_type in DOC_TARGET_STATUS:
             if is_revision:
@@ -2625,7 +2658,7 @@ def upload_ticket_documents(
         if shortfall_entries:
             if doc_type == "quote":
                 action_reason = "quote_shortfall"
-                ar_status = "po_created"
+                ar_status = "quote_received"
             elif doc_type == "sales_order":
                 action_reason = "sales_order_shortfall"
                 ar_status = "dispatched"
@@ -2679,6 +2712,7 @@ def upload_ticket_documents(
                         original_ordered_qty=src_item.original_ordered_qty,
                         current_qty=diff,
                         calculated_recommended_qty=src_item.calculated_recommended_qty,
+                        is_new_item=src_item.is_new_item,
                         shortfall_qty=diff,
                         shortfall_reason=reason,
                     )
@@ -2917,6 +2951,7 @@ def escalate_ticket_discrepancies(
                             original_ordered_qty=src.original_ordered_qty,
                             current_qty=short_qty,
                             calculated_recommended_qty=src.calculated_recommended_qty,
+                            is_new_item=src.is_new_item,
                             shortfall_qty=short_qty if d.discrepancy_type in ("qty_shortfall", "missing_item") else 0,
                             shortfall_reason=reason_text,
                         )
@@ -2993,7 +3028,7 @@ def rescan_ticket_documents(db: Session, ticket_id: int, *, actor_name: str | No
     if not has_scannable:
         raise HTTPException(
             status_code=400,
-            detail="No Quote or Sales Order documents found on this ticket to scan",
+            detail="No Quote, Sales Order, or GRV documents found on this ticket to scan",
         )
 
     dict_cfg = load_dictionary()
@@ -3103,8 +3138,9 @@ def rescan_ticket_documents(db: Session, ticket_id: int, *, actor_name: str | No
                         and ln.ticket_item_id is not None
                     ):
                         grv_qty_by_item[ln.ticket_item_id] = grv_qty_by_item.get(ln.ticket_item_id, 0) + max(0, ln.qty)
-                for it in ticket.items:
-                    it.received_qty = grv_qty_by_item.get(it.id, 0)
+                if grv_qty_by_item:
+                    for it in ticket.items:
+                        it.received_qty = grv_qty_by_item.get(it.id, 0)
             else:
                 effective_mode = _resolve_doc_type_rescan_mode(ticket, active_docs, doc_type)
                 _recompute_doc_type_aggregates_and_discrepancies(
@@ -3122,7 +3158,7 @@ def rescan_ticket_documents(db: Session, ticket_id: int, *, actor_name: str | No
             event_type="documents_rescanned",
             from_status=ticket.status,
             to_status=ticket.status,
-            summary=f"Re-scanned {scanned_docs} Quote/Sales Order document(s) ({parsed_docs} parsed)",
+            summary=f"Re-scanned {scanned_docs} Quote/Sales Order/GRV document(s) ({parsed_docs} parsed)",
             actor_name=clean_actor,
         )
     )
@@ -3302,6 +3338,7 @@ def readd_shortfall_to_cart(db: Session, ticket_id: int, *, actor_name: str | No
             "imageUrl": _parse_http_url(it.image_url),
             "orderedQty": it.shortfall_qty or it.current_qty,
             "calculatedRecommendedQty": it.calculated_recommended_qty,
+            "isNewItem": it.is_new_item,
         }
         for it in ticket.items
         if (it.shortfall_qty or it.current_qty) > 0
