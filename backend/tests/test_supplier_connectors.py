@@ -792,3 +792,37 @@ def test_connector_mutations_clear_supplier_match_index(
     before = clear_calls
     assert client.delete(f"/api/connectors/{cid}").status_code == 200
     assert clear_calls > before
+
+
+def test_delete_disabled_empty_connector_does_not_bump_dataset_epoch(monkeypatch: pytest.MonkeyPatch) -> None:
+    _mock_public_dns(monkeypatch)
+    client = make_authenticated_client()
+
+    # Create a disabled connector with zero cached items
+    create_disabled = client.post(
+        "/api/connectors",
+        json=_base_connector_payload(name="Disabled Empty", enabled=False),
+    )
+    assert create_disabled.status_code == 201
+    disabled_id = create_disabled.json()["connector"]["id"]
+
+    epoch_before = session_store.current_epoch()
+    del_disabled = client.delete(f"/api/connectors/{disabled_id}")
+    assert del_disabled.status_code == 200
+    assert del_disabled.json()["deleted"] is True
+    assert del_disabled.json()["datasetEpoch"] == epoch_before
+    assert session_store.current_epoch() == epoch_before
+
+    # Deleting an enabled connector still bumps datasetEpoch
+    create_enabled = client.post(
+        "/api/connectors",
+        json=_base_connector_payload(name="Enabled Empty", enabled=True),
+    )
+    assert create_enabled.status_code == 201
+    enabled_id = create_enabled.json()["connector"]["id"]
+
+    del_enabled = client.delete(f"/api/connectors/{enabled_id}")
+    assert del_enabled.status_code == 200
+    assert del_enabled.json()["deleted"] is True
+    assert del_enabled.json()["datasetEpoch"] == epoch_before + 1
+    assert session_store.current_epoch() == epoch_before + 1

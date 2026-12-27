@@ -1656,6 +1656,7 @@ function AuthenticatedWorkspace({
             onClose={() => setImportModalOpen(false)}
             feeds={data?.loadedFeeds ?? []}
             totalOverrideCount={totalOverrideCount}
+            currentEpoch={datasetEpoch}
             onDatasetResetConfirmed={(epoch, reason) => {
               resetAllQuantitiesAndView(true);
               acknowledgeLocalReset(epoch, reason ?? "Supplier feeds updated");

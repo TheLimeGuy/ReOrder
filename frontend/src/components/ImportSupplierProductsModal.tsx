@@ -34,14 +34,36 @@ interface ImportSupplierProductsModalProps {
   feeds: XmlFeedSummary[];
   onFeedsUpdated: () => void;
   totalOverrideCount?: number;
+  currentEpoch?: number;
   onDatasetResetConfirmed?: (epoch?: number, reason?: string) => void;
+}
+
+interface ConnectorRequestPayload {
+  name: string;
+  supplierName: string;
+  connectorType: "rest_json";
+  enabled: boolean;
+  endpointUrl: string;
+  itemsPath: string;
+  fieldMapping: Record<string, string>;
+  authMode: ConnectorAuthMode;
+  authEnvVar: string | null;
+  authHeaderName: string | null;
+  cacheTtlSeconds: number;
 }
 
 type PendingXmlAction =
   | { type: "upload"; files: File[] }
   | { type: "url"; url: string }
   | { type: "remove"; feedId: string; feedName: string }
-  | { type: "delete_connector"; connectorId: string; connectorName: string };
+  | { type: "delete_connector"; connectorId: string; connectorName: string }
+  | { type: "refresh_connector"; connector: SupplierConnectorSummary }
+  | {
+      type: "update_connector";
+      connectorId: string;
+      connectorName: string;
+      payload: ConnectorRequestPayload;
+    };
 
 interface SavedXmlFileInfo {
   filename: string;
@@ -158,12 +180,39 @@ function statusBadgeMeta(
   return { color: "gray", label: "Idle" };
 }
 
+function connectorEditInvalidatesData(
+  existing: SupplierConnectorSummary | undefined,
+  next: ConnectorRequestPayload
+): boolean {
+  if (!existing) return true;
+  if (
+    existing.enabled !== next.enabled ||
+    existing.endpointUrl !== next.endpointUrl ||
+    existing.supplierName !== next.supplierName ||
+    existing.itemsPath !== next.itemsPath ||
+    existing.authMode !== next.authMode ||
+    (existing.authEnvVar ?? null) !== next.authEnvVar ||
+    (existing.authHeaderName ?? null) !== next.authHeaderName
+  ) {
+    return true;
+  }
+  const prevKeys = Object.keys(existing.fieldMapping).sort();
+  const nextKeys = Object.keys(next.fieldMapping).sort();
+  if (prevKeys.length !== nextKeys.length) return true;
+  for (let i = 0; i < prevKeys.length; i += 1) {
+    if (prevKeys[i] !== nextKeys[i]) return true;
+    if (existing.fieldMapping[prevKeys[i]] !== next.fieldMapping[nextKeys[i]]) return true;
+  }
+  return false;
+}
+
 export function ImportSupplierProductsModal({
   open,
   onClose,
   feeds,
   onFeedsUpdated,
   totalOverrideCount = 0,
+  currentEpoch,
   onDatasetResetConfirmed,
 }: ImportSupplierProductsModalProps) {
   const [url, setUrl] = useState("");
@@ -274,6 +323,67 @@ export function ImportSupplierProductsModal({
     setConnectorError(null);
   };
 
+  const didEpochBump = useCallback(
+    (nextEpoch?: number): boolean => {
+      if (typeof nextEpoch !== "number") return false;
+      if (typeof currentEpoch === "number") return nextEpoch > currentEpoch;
+      return true;
+    },
+    [currentEpoch]
+  );
+
+  const performSaveConnector = async (
+    payload: ConnectorRequestPayload,
+    editConnectorId: string | null
+  ): Promise<boolean> => {
+    setSavingConnector(true);
+    setConnectorError(null);
+    setConnectorNotice(null);
+    try {
+      const isEdit = editConnectorId !== null;
+      const targetUrl = isEdit
+        ? `/api/connectors/${encodeURIComponent(editConnectorId)}`
+        : "/api/connectors";
+      const res = await apiFetch(targetUrl, {
+        method: isEdit ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        throw await extractApiError(res, `${isEdit ? "Update" : "Create"} failed (${res.status})`);
+      }
+      const json: {
+        connectors?: SupplierConnectorSummary[];
+        connector?: SupplierConnectorSummary;
+        datasetEpoch?: number;
+      } = await res.json();
+      if (Array.isArray(json.connectors)) {
+        setConnectors(json.connectors);
+      } else {
+        await loadConnectors();
+      }
+      setConnectorsLoaded(true);
+      setConnectorNotice(
+        isEdit
+          ? `Updated connector "${json.connector?.name ?? payload.name}".`
+          : `Added connector "${json.connector?.name ?? payload.name}". Click Refresh to fetch items.`
+      );
+      setEditingConnectorId(null);
+      setConnectorForm(EMPTY_CONNECTOR_FORM);
+      setShowFieldMapping(false);
+      if (isEdit && didEpochBump(json.datasetEpoch)) {
+        onDatasetResetConfirmed?.(json.datasetEpoch, "Supplier connector updated");
+        onFeedsUpdated();
+      }
+      return true;
+    } catch (err) {
+      setConnectorError(err instanceof Error ? err.message : "Failed to save connector");
+      return false;
+    } finally {
+      setSavingConnector(false);
+    }
+  };
+
   const handleSaveConnector = async (e: FormEvent) => {
     e.preventDefault();
     const name = connectorForm.name.trim();
@@ -322,10 +432,10 @@ export function ImportSupplierProductsModal({
       }
     }
 
-    const payload = {
+    const payload: ConnectorRequestPayload = {
       name,
       supplierName: supName,
-      connectorType: "rest_json" as const,
+      connectorType: "rest_json",
       enabled: connectorForm.enabled,
       endpointUrl: endpoint,
       itemsPath: connectorForm.itemsPath.trim(),
@@ -339,51 +449,23 @@ export function ImportSupplierProductsModal({
       cacheTtlSeconds: ttlNum,
     };
 
-    setSavingConnector(true);
-    setConnectorError(null);
-    setConnectorNotice(null);
-    try {
-      const isEdit = editingConnectorId !== null;
-      const targetUrl = isEdit
-        ? `/api/connectors/${encodeURIComponent(editingConnectorId)}`
-        : "/api/connectors";
-      const res = await apiFetch(targetUrl, {
-        method: isEdit ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        throw await extractApiError(res, `${isEdit ? "Update" : "Create"} failed (${res.status})`);
+    if (editingConnectorId !== null && totalOverrideCount > 0) {
+      const existing = connectors.find((c) => c.id === editingConnectorId);
+      if (connectorEditInvalidatesData(existing, payload)) {
+        setPendingAction({
+          type: "update_connector",
+          connectorId: editingConnectorId,
+          connectorName: name,
+          payload,
+        });
+        return;
       }
-      const json: {
-        connectors?: SupplierConnectorSummary[];
-        connector?: SupplierConnectorSummary;
-      } = await res.json();
-      if (Array.isArray(json.connectors)) {
-        setConnectors(json.connectors);
-      } else {
-        await loadConnectors();
-      }
-      setConnectorsLoaded(true);
-      setConnectorNotice(
-        isEdit
-          ? `Updated connector "${json.connector?.name ?? name}".`
-          : `Added connector "${json.connector?.name ?? name}". Click Refresh to fetch items.`
-      );
-      setEditingConnectorId(null);
-      setConnectorForm(EMPTY_CONNECTOR_FORM);
-      setShowFieldMapping(false);
-      if (isEdit) {
-        onFeedsUpdated();
-      }
-    } catch (err) {
-      setConnectorError(err instanceof Error ? err.message : "Failed to save connector");
-    } finally {
-      setSavingConnector(false);
     }
+
+    await performSaveConnector(payload, editingConnectorId);
   };
 
-  const handleRefreshConnector = async (connector: SupplierConnectorSummary) => {
+  const performRefreshConnector = async (connector: SupplierConnectorSummary) => {
     setRefreshingConnectorId(connector.id);
     setConnectorError(null);
     setConnectorNotice(null);
@@ -397,6 +479,8 @@ export function ImportSupplierProductsModal({
       const json: {
         connector?: SupplierConnectorSummary;
         connectors?: SupplierConnectorSummary[];
+        cached?: boolean;
+        datasetEpoch?: number;
       } = await res.json();
       if (Array.isArray(json.connectors)) {
         setConnectors(json.connectors);
@@ -407,7 +491,10 @@ export function ImportSupplierProductsModal({
       setConnectorNotice(
         `Refreshed "${connector.name}" (${count.toLocaleString()} item${count === 1 ? "" : "s"}).`
       );
-      onFeedsUpdated();
+      if (!json.cached && didEpochBump(json.datasetEpoch)) {
+        onDatasetResetConfirmed?.(json.datasetEpoch, "Supplier connector refreshed");
+        onFeedsUpdated();
+      }
     } catch (err) {
       setConnectorError(err instanceof Error ? err.message : "Connector refresh failed");
       await loadConnectors();
@@ -416,8 +503,39 @@ export function ImportSupplierProductsModal({
     }
   };
 
+  const handleRefreshConnector = async (connector: SupplierConnectorSummary) => {
+    if (totalOverrideCount > 0) {
+      setPendingAction({ type: "refresh_connector", connector });
+      return;
+    }
+    await performRefreshConnector(connector);
+  };
+
   const executePendingAction = async () => {
     if (!pendingAction) return;
+    if (pendingAction.type === "refresh_connector") {
+      const target = pendingAction.connector;
+      setBusy(true);
+      setPendingAction(null);
+      try {
+        await performRefreshConnector(target);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    if (pendingAction.type === "update_connector") {
+      const { connectorId, payload } = pendingAction;
+      setBusy(true);
+      setPendingAction(null);
+      try {
+        await performSaveConnector(payload, connectorId);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -496,9 +614,13 @@ export function ImportSupplierProductsModal({
         reason = "Supplier connector removed";
       }
 
+      const shouldNotifyReset =
+        pendingAction.type !== "delete_connector" || didEpochBump(json.datasetEpoch);
       setPendingAction(null);
-      onDatasetResetConfirmed?.(json.datasetEpoch, reason);
-      onFeedsUpdated();
+      if (shouldNotifyReset) {
+        onDatasetResetConfirmed?.(json.datasetEpoch, reason);
+        onFeedsUpdated();
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Feed operation failed";
       if (pendingAction.type === "delete_connector") {
@@ -1160,7 +1282,11 @@ export function ImportSupplierProductsModal({
             ? "Remove Supplier Feed & Reset"
             : pendingAction?.type === "delete_connector"
               ? "Delete API Connector & Reset"
-              : "Update Supplier Feed & Reset"
+              : pendingAction?.type === "refresh_connector"
+                ? "Refresh API Connector & Reset"
+                : pendingAction?.type === "update_connector"
+                  ? "Update API Connector & Reset"
+                  : "Update Supplier Feed & Reset"
         }
         actionDetail={
           pendingAction?.type === "upload"
@@ -1171,14 +1297,22 @@ export function ImportSupplierProductsModal({
                 ? `Removing "${pendingAction.feedName}" will update supplier matches.`
                 : pendingAction?.type === "delete_connector"
                   ? `Deleting "${pendingAction.connectorName}" will remove its cached items and update supplier matches.`
-                  : ""
+                  : pendingAction?.type === "refresh_connector"
+                    ? `Refreshing "${pendingAction.connector.name}" will update supplier matches and reset local quantity overrides.`
+                    : pendingAction?.type === "update_connector"
+                      ? `Updating "${pendingAction.connectorName}" will clear its cached items and update supplier matches.`
+                      : ""
         }
         confirmButtonLabel={
           pendingAction?.type === "remove"
             ? "Remove & Reset All"
             : pendingAction?.type === "delete_connector"
               ? "Delete & Reset All"
-              : "Apply Feed & Reset All"
+              : pendingAction?.type === "refresh_connector"
+                ? "Refresh & Reset All"
+                : pendingAction?.type === "update_connector"
+                  ? "Update & Reset All"
+                  : "Apply Feed & Reset All"
         }
       />
     </Modal>

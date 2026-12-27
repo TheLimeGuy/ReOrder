@@ -278,6 +278,7 @@ export function useDeviceSession({
         if (wasReconnect) {
           onCartUpdatedRef.current?.();
           onOrdersUpdatedRef.current?.();
+          onSupplierSettingsUpdatedRef.current?.();
         }
       });
 
@@ -343,6 +344,7 @@ export function useDeviceSession({
       void fetchSessionSnapshot(true);
       onCartUpdatedRef.current?.();
       onOrdersUpdatedRef.current?.();
+      onSupplierSettingsUpdatedRef.current?.();
     };
     document.addEventListener("visibilitychange", handleWake);
     window.addEventListener("focus", handleWake);
